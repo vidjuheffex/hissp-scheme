@@ -213,6 +213,9 @@ which take the vector first.
 in `hissp_scheme/macro/keywords.py`, since they build Python keyword-argument
 calls, which Scheme has no spelling for.
 
+`(srfi 215)` provides the Central Log Exchange. Its default callback retains
+the most recent 64 messages and replays them in order when a callback is installed.
+
 The SRFI modules are written as Scheme libraries using a single
 `(define-library ...)` form. Base dependencies are declared in the library's
 own `(import (scheme base))` clause; no duplicate top-level base import is
@@ -330,7 +333,7 @@ Implemented or usable:
 - Rest parameters: dotted and variadic `define`/`lambda` forms bind Scheme
   `Pair` lists, not Python tuples.
 - SRFI modules: `(srfi 1)`, `(srfi 18)`, `(srfi 28)`, `(srfi 64)`,
-  `(srfi 69)`, `(srfi 132)`, and `(srfi 177)`.
+  `(srfi 69)`, `(srfi 132)`, `(srfi 177)`, and `(srfi 215)`.
 
 Partial or intentionally explicit errors:
 

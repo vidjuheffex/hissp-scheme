@@ -18,7 +18,7 @@ _IMPLEMENTATION = (
     "python",
 )
 
-_SRFIS = ("srfi-1", "srfi-18", "srfi-28", "srfi-64", "srfi-69", "srfi-132", "srfi-177")
+_SRFIS = ("srfi-1", "srfi-18", "srfi-28", "srfi-64", "srfi-69", "srfi-132", "srfi-177", "srfi-215")
 
 
 def _platform_features():
