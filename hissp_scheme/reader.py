@@ -380,6 +380,20 @@ class SchemeParser(Parser):
                 return number
         return super().bare(v)
 
+    def _scheme_string(self, token: str) -> str:
+        """Translate Scheme hex escapes before Hissp reads the string."""
+        def translate(match: re.Match[str]) -> str:
+            digits = match[1]
+            if digits is None:
+                return match[0]
+            value = int(digits, 16)
+            if value > 0x10FFFF or 0xD800 <= value <= 0xDFFF:
+                raise SyntaxError("invalid Unicode scalar value", self.position())
+            return f"\\U{value:08x}"
+
+        # Match other escape pairs too, so an escaped backslash stays literal.
+        return self._unicode(re.sub(r"\\x([0-9a-fA-F]+);|\\[\s\S]", translate, token))
+
     def _template(self, v: str):
         if not getattr(self.lissp, "scheme_quote_lists", False):
             return super()._template(v)
@@ -434,7 +448,7 @@ class SchemeParser(Parser):
             elif k == "tag":
                 form = self._tag(self._pull(v), v)
             elif k == "unicode":
-                form = self._unicode(v)
+                form = self._scheme_string(v)
             elif k == "fragment":
                 form = self._fragment(v)
             elif k == "continue":
