@@ -3,7 +3,7 @@ name = "hissp-scheme"
 version = "0.1.0"
 description = "Scheme reader, runtime, and bundled R7RS/SRFI libraries for Hissp."
 readme = "README.md"
-requires-python = ">=3.12,<3.13"
+requires-python = ">=3.12,<3.15"
 dependencies = [
     "hissp>=0.5.0",
 ]

@@ -113,3 +113,22 @@
                (terminated-thread-exception? terminated-error))
 
   (thread-yield!))
+
+;; Independent tile checksums exercise compiled arithmetic and tail calls.
+(define (tile-checksum seed cells)
+  (let loop ((left cells) (value seed))
+    (if (= left 0)
+        value
+        (loop (- left 1) (modulo (+ (* value 1664525) 1013904223) 4294967296)))))
+
+(define (sequential-tiles cells)
+  (list (tile-checksum 17 cells) (tile-checksum 31 cells)))
+
+(define (concurrent-tiles cells)
+  (let* ((a (thread-start! (make-thread (lambda () (tile-checksum 17 cells)))))
+         (b (thread-start! (make-thread (lambda () (tile-checksum 31 cells))))))
+    (list (thread-join! a) (thread-join! b))))
+
+(test-equal "independent SRFI 18 tile workers"
+            (sequential-tiles 4096)
+            (concurrent-tiles 4096))
