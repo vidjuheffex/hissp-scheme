@@ -21,7 +21,7 @@ build-backend = "setuptools.build_meta"
 include = ["hissp_scheme*"]
 
 [tool.setuptools.package-data]
-hissp_scheme = ["scheme/*", "srfi/*", "net/*.sld"]
+hissp_scheme = ["scheme/*", "srfi/*", "net/*.sld", "concurrency/*.sld"]
 
 [dependency-groups]
 dev = [

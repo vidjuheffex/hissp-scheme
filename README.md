@@ -18,11 +18,12 @@ There is no extra bundle namespace in Scheme source.
 
 **The Fetch MVP is available.** Games can use `(net fetch)` to send HTTP(S)
 requests, follow redirects, and read JSON, text, bytevectors, or a streaming
-binary port. To keep the game loop responsive, run both the request and the
-JSON read on an SRFI 18 worker.
+binary port. Calling `fetch` directly returns a response. Wrapping an
+expression in `async` starts it on an SRFI 18 worker and immediately returns
+a **future**, a handle the game can check while it keeps drawing.
 
 ```scheme
-(import (scheme base) (net fetch) (srfi 18))
+(import (scheme base) (net fetch) (concurrency futures))
 
 (define (load-level url)
   (let ((r (fetch url)))
@@ -30,20 +31,41 @@ JSON read on an SRFI 18 worker.
         (response-json r)
         (error "Level download failed" (response-status r) (response-text r)))))
 
-;; Start once when entering the loading screen, using the game's level URL.
-(define download
-  (thread-start! (make-thread (lambda () (load-level level-url)))))
+;; Start once when entering the loading screen.
+(define download (async (load-level level-url)))
 
 ;; Run once per frame while the loading screen is active.
-(let ((level (thread-join! download 0 'pending)))
-  (if (eq? level 'pending)
-      (draw-loading-screen)
-      (start-level! level)))
+(if (future-ready? download)
+    (start-level! (await download))
+    (draw-loading-screen))
 ```
 
-The zero timeout lets the frame continue immediately. Once the worker finishes,
-`thread-join!` returns the parsed level on success or raises an SRFI 18
-uncaught-exception object on failure.
+`future-ready?` checks immediately. `await` waits if necessary, then returns
+the saved values or raises the original error. Repeated calls observe the
+same outcome. To download several levels concurrently, start each task with
+`async` and collect one result per task in input order.
+
+```scheme
+(await-all (list (async (load-level url-a))
+                 (async (load-level url-b))
+                 (async (load-level url-c))))
+```
+
+In this MVP, `(async expr)` expands to `(spawn (lambda () expr))`. Use
+`spawn` directly for an existing zero-argument procedure. Each call starts
+one SRFI 18 thread. The `future?` predicate recognizes the returned handle.
+
+<details>
+<summary>Using SRFI 18 threads directly</summary>
+
+```scheme
+(import (srfi 18))
+(define worker (thread-start! (make-thread (lambda () (load-level level-url)))))
+(let ((level (thread-join! worker 0 'pending)))
+  (if (eq? level 'pending) (draw-loading-screen) (start-level! level)))
+```
+
+</details>
 
 **The next priority is more complete server-side Fetch support**, including
 request cancellation, request and response cloning, and multipart form data.
@@ -74,6 +96,7 @@ hissp_scheme/
   scheme/            bundled `(scheme ...)` source libraries
   srfi/              bundled `(srfi ...)` source libraries
   net/               bundled `(net ...)` source libraries
+  concurrency/       bundled `(concurrency ...)` source libraries
   runtime/           Python runtime helpers used by Scheme libraries
   macro/             macro expander implementation helpers
   test.py            package test runner
@@ -178,6 +201,7 @@ language, SRFIs, and optional libraries must be imported explicitly:
 (import (scheme file))
 (import (scheme load))
 (import (net fetch))
+(import (concurrency futures))
 (import (scheme repl))
 (import (scheme char))
 (import (scheme cxr))

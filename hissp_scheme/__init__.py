@@ -20,6 +20,7 @@ CORE_LIBRARY_PATHS = (
     ("scheme", "scheme_char.sld"),
     ("srfi", "srfi1.sld"),
     ("srfi", "srfi18.sld"),
+    ("concurrency", "concurrency_futures.sld"),
     ("srfi", "srfi28.sld"),
     ("srfi", "srfi64.sld"),
     ("srfi", "srfi69.sld"),

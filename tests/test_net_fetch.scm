@@ -1,4 +1,4 @@
-(import (scheme base) (net fetch) (srfi 64) (srfi 180)
+(import (scheme base) (net fetch) (concurrency futures) (srfi 64) (srfi 180)
         (only fetch_fixture call-with-fetch-server))
 
 (define (raises-fetch-error? thunk)
@@ -18,6 +18,15 @@
     (let ((r (get "/gated")))
       (release-body)
       (test-equal "returns after headers, before the body" "ready" (response-text r)))
+    (test-equal "fetch and parse a level in a future" '((level . 4) (tiles . #(1 2)))
+      (await (async (response-json (get "/level")))))
+    (test-assert "await preserves fetch-error?" (raises-fetch-error?
+      (lambda () (await (async (get "/disconnect"))))))
+    (let ((responses (await-all (list (async (get "/together/a"))
+                                     (async (get "/together/b"))
+                                     (async (get "/together/c"))))))
+      (test-equal "three requests overlap and return responses in input order"
+        '("a" "b" "c") (map response-text responses)))
     (let* ((r (get "/level")) (headers (response-headers r)))
       (test-assert "response metadata" (and (response? r) (response-ok? r)
         (= (response-status r) 200) (string=? (response-status-text r) "OK")

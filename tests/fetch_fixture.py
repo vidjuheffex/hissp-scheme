@@ -42,6 +42,12 @@ class _Handler(BaseHTTPRequestHandler):
             headers = [("X-Item", "one"), ("X-Item", "two")]
         elif path == "/gated":
             data = b"ready"
+        elif path.startswith("/together/"):
+            try:
+                self.server.together.wait()
+                data = path.removeprefix("/together/").encode()
+            except threading.BrokenBarrierError:
+                status, data = 503, b"requests did not overlap"
         elif path in ("/gzip", "/broken-gzip"):
             headers = [("Content-Encoding", "gzip")]
             data = gzip.compress(b"abc" * 1000) if path == "/gzip" else b"invalid gzip"
@@ -110,6 +116,7 @@ def call_with_fetch_server(proc):
     with _origin() as (server, url), _origin() as (_, other_url):
         server.other_origin = other_url
         server.release_body = threading.Event()
+        server.together = threading.Barrier(3, timeout=5)
         try:
             return proc(url, server.release_body.set)
         finally:

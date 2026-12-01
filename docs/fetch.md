@@ -112,8 +112,23 @@ behaviors, including credential removal when the origin changes.
 [urllib3 streaming](https://urllib3.readthedocs.io/en/stable/advanced-usage.html#streaming-and-i-o) ·
 [Fetch conformance tests](https://github.com/web-platform-tests/wpt/tree/master/fetch)
 
-The call and subsequent port reads are synchronous. A game can run both
-`fetch` and `response-json` on an existing SRFI 18 worker and retrieve the
-result when ready. A future `(concurrency futures)` library can schedule
-ordinary thunks independently. This design works with hissp-scheme's
-same-thread, escape-only continuations.
+The call and subsequent port reads are synchronous. With `(concurrency futures)`,
+`(async (response-json (fetch url)))` runs both on a new SRFI 18 thread.
+Use `future-ready?` to poll from a frame callback and `await` to retrieve the
+result. Put per-request `parameterize` bindings inside the future because
+parameter bindings are local to the thread.
+
+```scheme
+(import (scheme base) (net fetch) (concurrency futures))
+
+(define (fetch-three url-a url-b url-c)
+  (await-all (list (async (fetch url-a))
+                   (async (fetch url-b))
+                   (async (fetch url-c)))))
+```
+
+The result is a list of responses in URL order. At this point each request
+has its response headers. To read the bodies concurrently too, put the body
+reader inside each `async`. If a task fails, `await-all` raises its error
+when it reaches that task. The other tasks continue running. The README shows
+a level loader that also checks the HTTP status. [Game example](../README.md#current-project--server-side-fetch)

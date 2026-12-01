@@ -32,6 +32,7 @@ TEST_FILES = (
     TEST_DIR / "test_library_imports.scm",
     TEST_DIR / "test_srfi1.scm",
     TEST_DIR / "test_srfi18.scm",
+    TEST_DIR / "test_futures.scm",
     TEST_DIR / "test_srfi28.scm",
     TEST_DIR / "test_srfi64.scm",
     TEST_DIR / "test_srfi69.scm",
