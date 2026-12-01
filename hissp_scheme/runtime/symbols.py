@@ -60,7 +60,16 @@ def symbol_to_string(symbol):
 def string_to_symbol(string):
     if not isinstance(string, str):
         raise TypeError(f"string->symbol expected a string, got {string!r}")
-    return intern(hissp.munge(string))
+    spelling = hissp.munge(string)
+    try:
+        if hissp.demunge(spelling) == string:
+            return intern(spelling)
+    except OverflowError:
+        # A literal Quotez ordinal can be too large for Hissp's chr() call.
+        pass
+    # Preserve data symbols containing literal escapes or characters that
+    # Hissp normalizes when it reads source identifiers.
+    return intern("".join(f"Qz{ord(char):#X}_" for char in string))
 
 
 def symbol_eq_q(first, *rest):

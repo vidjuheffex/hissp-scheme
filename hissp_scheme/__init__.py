@@ -27,6 +27,7 @@ CORE_LIBRARY_PATHS = (
     ("scheme", "scheme_python.sld"),
     ("scheme", "scheme_file.sld"),
     ("srfi", "srfi177.sld"),
+    ("srfi", "srfi180.sld"),
     ("srfi", "srfi215.sld"),
 )
 

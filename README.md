@@ -135,6 +135,7 @@ language, SRFIs, and optional libraries must be imported explicitly:
 (import (srfi 69))
 (import (srfi 132))
 (import (srfi 177))
+(import (srfi 180))
 (import (scheme write))
 (import (scheme inexact))
 (import (scheme read))
@@ -229,6 +230,30 @@ which take the vector first.
 `define-syntax` using the `syntax-case` transformer hook. The transformers are
 in `hissp_scheme/macro/keywords.py`, since they build Python keyword-argument
 calls, which Scheme has no spelling for.
+
+`(srfi 180)` reads and writes JSON. Objects become association lists with
+symbol keys, arrays become vectors, and JSON null is the symbol `null`.
+`json-read` consumes one value from a textual port or character generator.
+`json-generator` and `json-fold` can process large arrays incrementally.
+Object keys in the event stream are strings. Both the event stream and the
+association list preserve the order of repeated keys.
+
+```scheme
+(import (scheme base) (srfi 180))
+(define input (open-input-string "{\"level\":4} [true,null]"))
+(cdr (assq 'level (json-read input)))  ; => 4
+(json-read input)                     ; => #(#t null)
+```
+
+`json-write` validates the whole value before writing to a textual port or
+character/string accumulator. Use `json-accumulator` to write a stream of
+events. The input parameters `json-number-of-character-limit` and
+`json-nesting-depth-limit` default to `+inf.0`.
+Integers are exact. Fractional and exponent literals use finite Python floats.
+`json-lines-read` reads one JSON value per line. `json-sequence-read` reads
+RS-delimited RFC 7464 records and resumes at the next RS after malformed input.
+The [Scheme Fetch design](docs/fetch.md) describes how the next release will
+consume JSON response bodies. [SRFI 180](https://srfi.schemers.org/srfi-180/srfi-180.html)
 
 `(srfi 215)` provides the Central Log Exchange. Its default callback retains
 the most recent 64 messages and replays them in order when a callback is installed.
@@ -350,7 +375,7 @@ Implemented or usable:
 - Rest parameters: dotted and variadic `define`/`lambda` forms bind Scheme
   `Pair` lists, not Python tuples.
 - SRFI modules: `(srfi 1)`, `(srfi 18)`, `(srfi 28)`, `(srfi 64)`,
-  `(srfi 69)`, `(srfi 132)`, `(srfi 177)`, and `(srfi 215)`.
+  `(srfi 69)`, `(srfi 132)`, `(srfi 177)`, `(srfi 180)`, and `(srfi 215)`.
 
 Partial or intentionally explicit errors:
 
