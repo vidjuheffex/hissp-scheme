@@ -122,7 +122,9 @@ def method_name(method):
         raise ValueError("invalid HTTP request method")
     if method.upper() in ("CONNECT", "TRACE", "TRACK"):
         raise ValueError("forbidden Fetch request method")
-    return method.upper()
+    if method.upper() in ("DELETE", "GET", "HEAD", "OPTIONS", "POST", "PUT"):
+        return method.upper()
+    return method
 
 
 class _Upload:
@@ -286,6 +288,10 @@ def send(url, method, fields, body, received):
                 raise FetchError("redirect limit exceeded")
             if len(locations) != 1:
                 raise FetchError("redirect has multiple Location fields")
+            if isinstance(body, _Upload) and raw.status != 303:
+                raise FetchError(
+                    "cannot follow this redirect with a streamed request body"
+                )
             try:
                 target = http_url(urljoin(url, locations[0]))
             except (ValueError, urllib3.exceptions.LocationParseError) as error:

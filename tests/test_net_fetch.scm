@@ -85,6 +85,13 @@
       '("/r/307" "/r/308"))
     (test-assert "307 cannot replay input port" (raises-fetch-error?
       (lambda () (fetch (request "/r/307" "POST" '() (open-input-bytevector (bytevector 9)))))))
+    (test-assert "302 rejects a streamed upload before rewriting POST" (raises-fetch-error?
+      (lambda () (fetch (request "/r/302" "POST" '() (open-input-bytevector (bytevector 9)))))))
+    (let ((r (fetch (request "/r/303" "POST" '() (open-input-bytevector (bytevector 9))))))
+      (test-equal "303 can discard a streamed upload" '("GET" "")
+        (list (content r "x-method") (response-text r))))
+    (test-equal "custom methods preserve case" "Custom"
+      (request-method (make-request (url "/echo") "Custom")))
     (let ((r (fetch (request "/cross" "GET" '(("authorization" . "private") ("cookie" . "a=b")) #f))))
       (test-equal "cross-origin redirect removes credentials" '("" "")
         (list (content r "x-auth") (content r "x-cookie")))

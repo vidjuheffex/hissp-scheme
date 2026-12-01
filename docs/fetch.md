@@ -54,8 +54,8 @@ are follow-up work.
 - Follow redirects by default, up to 20 hops. Support a configurable limit,
   error mode, and manual mode returning the actual redirect response. Apply
   Fetch's method rewriting and removal of credentials on cross-origin
-  redirects. A redirect requiring replay of a consumed upload port raises
-  an error.
+  redirects. For a streamed upload, 303 can discard the body and continue
+  with GET. Following the other redirect statuses raises a Fetch error.
 - This server-side profile excludes browser CORS enforcement, service
   workers, browser caching, and an automatic cookie store. Manual redirect
   handling and configurable transport limits follow server-side precedents.
