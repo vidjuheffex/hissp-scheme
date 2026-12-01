@@ -14,6 +14,15 @@ Consumer projects depend on this Python package, but Scheme imports stay clean:
 
 There is no extra bundle namespace in Scheme source.
 
+## Current project — server-side Fetch
+
+**Finishing `(net fetch)` is the project's next priority.** The JSON library
+`(srfi 180)` is implemented. The HTTP client is still at the design stage.
+
+The first milestone covers HTTP requests, redirects, and streaming response
+bodies. Broader server-side Fetch support will also need request cancellation,
+request and response cloning, and multipart form data. [Fetch design](docs/fetch.md)
+
 ## Running Tests
 
 ```sh
@@ -252,8 +261,7 @@ events. The input parameters `json-number-of-character-limit` and
 Integers are exact. Fractional and exponent literals use finite Python floats.
 `json-lines-read` reads one JSON value per line. `json-sequence-read` reads
 RS-delimited RFC 7464 records and resumes at the next RS after malformed input.
-The [Scheme Fetch design](docs/fetch.md) describes how the next release will
-consume JSON response bodies. [SRFI 180](https://srfi.schemers.org/srfi-180/srfi-180.html)
+[SRFI 180](https://srfi.schemers.org/srfi-180/srfi-180.html)
 
 `(srfi 215)` provides the Central Log Exchange. Its default callback retains
 the most recent 64 messages and replays them in order when a callback is installed.
