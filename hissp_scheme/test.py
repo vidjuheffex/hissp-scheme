@@ -38,6 +38,7 @@ TEST_FILES = (
     TEST_DIR / "test_srfi132.scm",
     TEST_DIR / "test_srfi177.scm",
     TEST_DIR / "test_srfi180.scm",
+    TEST_DIR / "test_net_fetch.scm",
     TEST_DIR / "test_srfi215.scm",
     TEST_DIR / "test_syntax_rules.scm",
     TEST_DIR / "test_reader.scm",
@@ -218,6 +219,7 @@ def _record_import_helper_error_checks() -> None:
 
 def main() -> int:
     build_core_libraries(BUILD_DIR)
+    sys.path.insert(0, str(TEST_DIR))  # Scheme suites can import local fixtures.
 
     main_module = hissp.repl.force_main()
     env = main_module.__dict__

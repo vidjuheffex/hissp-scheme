@@ -16,12 +16,23 @@ There is no extra bundle namespace in Scheme source.
 
 ## Current project — server-side Fetch
 
-**Finishing `(net fetch)` is the project's next priority.** The JSON library
-`(srfi 180)` is implemented. The HTTP client is still at the design stage.
+**The Fetch MVP is available.** Games can use `(net fetch)` to send HTTP(S)
+requests, follow redirects, and read JSON, text, bytevectors, or a streaming
+binary port. For example, a level loader can take its URL from game configuration.
 
-The first milestone covers HTTP requests, redirects, and streaming response
-bodies. Broader server-side Fetch support will also need request cancellation,
-request and response cloning, and multipart form data. [Fetch design](docs/fetch.md)
+```scheme
+(import (scheme base) (net fetch))
+
+(define (load-level url)
+  (let ((r (fetch url)))
+    (if (response-ok? r)
+        (response-json r)
+        (error "Level download failed" (response-status r) (response-text r)))))
+```
+
+**The next priority is more complete server-side Fetch support**, including
+request cancellation, request and response cloning, and multipart form data.
+[MVP API and examples](docs/fetch.md)
 
 ## Running Tests
 
@@ -47,6 +58,7 @@ hissp_scheme/
   reader.py          Scheme-aware Hissp reader/transpiler
   scheme/            bundled `(scheme ...)` source libraries
   srfi/              bundled `(srfi ...)` source libraries
+  net/               bundled `(net ...)` source libraries
   runtime/           Python runtime helpers used by Scheme libraries
   macro/             macro expander implementation helpers
   test.py            package test runner
@@ -150,6 +162,7 @@ language, SRFIs, and optional libraries must be imported explicitly:
 (import (scheme read))
 (import (scheme file))
 (import (scheme load))
+(import (net fetch))
 (import (scheme repl))
 (import (scheme char))
 (import (scheme cxr))

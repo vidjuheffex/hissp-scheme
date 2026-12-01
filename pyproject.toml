@@ -6,6 +6,7 @@ readme = "README.md"
 requires-python = ">=3.12,<3.15"
 dependencies = [
     "hissp>=0.5.0",
+    "urllib3>=2.6.3,<3",
 ]
 
 [project.scripts]
@@ -20,7 +21,7 @@ build-backend = "setuptools.build_meta"
 include = ["hissp_scheme*"]
 
 [tool.setuptools.package-data]
-hissp_scheme = ["scheme/*", "srfi/*"]
+hissp_scheme = ["scheme/*", "srfi/*", "net/*.sld"]
 
 [dependency-groups]
 dev = [
