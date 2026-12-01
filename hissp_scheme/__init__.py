@@ -15,6 +15,8 @@ CORE_LIBRARY_PATHS = (
     ("scheme", "scheme_cxr.sld"),
     ("scheme", "scheme_write.sld"),
     ("scheme", "scheme_read.sld"),
+    ("scheme", "scheme_load.sld"),
+    ("scheme", "scheme_repl.sld"),
     ("scheme", "scheme_char.sld"),
     ("srfi", "srfi1.sld"),
     ("srfi", "srfi18.sld"),

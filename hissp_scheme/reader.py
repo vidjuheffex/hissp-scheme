@@ -36,6 +36,7 @@ from hissp_scheme.macro.quote import (
     list_form,
 )
 from hissp_scheme.runtime.numeric_syntax import number_literal
+from hissp_scheme.runtime.scheme_bootstrap_runtime import compiling_source
 
 
 SCHEME_PRELUDE_TAG = "scheme..prelude#:"
@@ -67,34 +68,17 @@ def _needs_implicit_scheme_prelude(code: str, filename: str | None = None) -> bo
     )
 
 
-def _set_current_source_file(path: Path) -> None:
-    """Tell bootstrap macros which source file is currently compiling.
-
-    Hissp macros run as Python functions in the module where they were defined,
-    so the bootstrap runtime cannot infer the caller's source path from Python
-    globals. `define-library` and top-level `include` need that path for R7RS
-    include resolution relative to the containing source file.
-    """
-
-    try:
-        from hissp_scheme.runtime import scheme_bootstrap_runtime
-    except (ModuleNotFoundError, SyntaxError):
-        # The bootstrap module itself is being generated; it does not use
-        # `define-library`, so no include resolution is needed yet. SyntaxError
-        # covers stale generated bootstrap modules from a previous bad compile.
-        return
-
-    scheme_bootstrap_runtime.currentQzH_sourceQzH_file = str(path)
+def _source_text(path: Path) -> str:
+    """Read UTF-8 source, skipping an initial interpreter line."""
+    return re.sub(r"^#!.*\n", "", path.read_text("utf8"))
 
 
 def read_scheme_source_forms(path: Path | str) -> tuple:
     """Read a Scheme source fragment as forms without evaluating it."""
 
     path = Path(path).resolve(strict=True)
-    reader = SchemeLissp(evaluate=False, filename=str(path))
-    reader.scheme_quote_lists = True
-    reader.scheme_symbols = True
-    return tuple(reader.reads(re.sub(r"^#!.*\n", "", path.read_text("utf8"))))
+    reader = SchemeFragmentLissp(filename=str(path))
+    return tuple(reader.reads(_source_text(path)))
 
 
 def _quote_atom(form, symbols=False):
@@ -498,15 +482,39 @@ class SchemeLissp(Lissp):
         self.scheme_symbols = (
             self.scheme_quote_lists and SCHEME_BOOTSTRAP_PRELUDE_TAG not in code
         )
-        if self.filename:
-            _set_current_source_file(Path(self.filename))
         if _needs_implicit_scheme_prelude(code, self.filename):
             code = f"{SCHEME_PRELUDE_TAG}\n{code}"
         try:
-            return super().compile(code)
+            with compiling_source(self.filename):
+                return super().compile(code)
         finally:
             self.scheme_quote_lists = previous
             self.scheme_symbols = previous_symbols
+
+
+class SchemeFragmentLissp(SchemeLissp):
+    """Read Scheme in an existing environment, preserving its macro bindings."""
+
+    scheme_quote_lists = True
+    scheme_symbols = True
+
+    def compile(self, code: str) -> str:
+        with compiling_source(self.filename):
+            return Lissp.compile(self, code)
+
+
+def evaluate_scheme_file(path: Path, env: dict) -> None:
+    """Read, compile, and execute successive forms in the given Scheme globals."""
+    path = path.resolve(strict=True)
+    filename = str(path)
+    reader = SchemeFragmentLissp(
+        env=env, qualname=env.get("__name__", "__main__"), filename=filename
+    )
+    with compiling_source(filename):
+        for form in reader.reads(_source_text(path)):
+            # Execute directly so Scheme handlers receive errors from loaded code.
+            python = reader.compiler.compile([form])
+            exec(compile(python, filename, "exec"), env)
 
 
 def transpile_scheme_file(
@@ -530,7 +538,6 @@ def transpile_scheme_file(
     # Resolve strictly so generated `.py` files always sit next to a real source
     # file, matching Hissp's own transpiler behavior.
     path = Path(path).resolve(strict=True)
-    _set_current_source_file(path)
 
     # Hissp uses the module qualname during macro qualification and gensym
     # generation. For `src/foo.sld`, the default qualname is `foo`.
@@ -542,7 +549,7 @@ def transpile_scheme_file(
     reader.env["__file__"] = str(path)
 
     # Preserve the standard shebang-stripping behavior from Hissp's transpiler.
-    python = reader.compile(re.sub(r"^#!.*\n", "", path.read_text("utf8")))
+    python = reader.compile(_source_text(path))
 
     # The generated Python is an implementation artifact. `.gitignore` keeps it
     # out of source control for project-owned Lissp modules.

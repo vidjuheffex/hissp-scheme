@@ -11,14 +11,14 @@ from pathlib import Path
 
 import hissp.repl
 from hissp.compiler import CompileError
-from hissp.reader import Lissp, SoftSyntaxError
+from hissp.reader import SoftSyntaxError
 
 from hissp_scheme.build import DEFAULT_BUILD_DIR, build_core_libraries
 from hissp_scheme.runtime.printer import write_string
 from hissp_scheme.reader import (
     SCHEME_PRELUDE_TAG,
+    SchemeFragmentLissp,
     SchemeLissp,
-    _set_current_source_file,
 )
 
 
@@ -33,23 +33,6 @@ def _sys_ps1() -> str:
 
 def _sys_ps2() -> str:
     return str(getattr(sys, "ps2", PS2))
-
-
-class SchemeFragmentLissp(SchemeLissp):
-    """Compile interactive Scheme fragments without reinjecting the prelude."""
-
-    def compile(self, code: str) -> str:
-        previous = getattr(self, "scheme_quote_lists", False)
-        previous_symbols = getattr(self, "scheme_symbols", False)
-        self.scheme_quote_lists = True
-        self.scheme_symbols = True
-        if self.filename:
-            _set_current_source_file(Path(self.filename))
-        try:
-            return Lissp.compile(self, code)
-        finally:
-            self.scheme_quote_lists = previous
-            self.scheme_symbols = previous_symbols
 
 
 class SchemeREPL(InteractiveConsole):

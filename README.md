@@ -139,6 +139,8 @@ language, SRFIs, and optional libraries must be imported explicitly:
 (import (scheme inexact))
 (import (scheme read))
 (import (scheme file))
+(import (scheme load))
+(import (scheme repl))
 (import (scheme char))
 (import (scheme cxr))
 (import (scheme python))
@@ -169,6 +171,21 @@ identifier case (not strings or characters) in the included forms.
 and in bodies. Feature requirements can test feature identifiers from
 `(features)` (`r7rs`, `ratios`, `full-unicode`, `python`, `srfi-1`, the OS and
 CPU, ...), `(library (srfi 1))`, and `and`/`or`/`not`.
+
+`(scheme load)` lets a program compute a filename at runtime and evaluate
+the Scheme source in that file.
+
+```scheme
+(import (scheme base) (scheme load))
+(define level "forest")
+(load (string-append "levels/" level ".scm"))
+```
+
+`load` reads UTF-8 source and evaluates each form in order. Relative filenames
+resolve from the process working directory. Definitions and macros are
+available in the importing program, library, or REPL after the load.
+To select a different top-level environment, pass a specifier obtained there
+from `(interaction-environment)` in `(scheme repl)` as the second argument.
 
 ## SRFIs
 

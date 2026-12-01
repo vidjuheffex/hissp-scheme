@@ -13,6 +13,9 @@ from __future__ import annotations
 import ast
 import builtins
 import importlib
+from contextlib import contextmanager
+from contextvars import ContextVar
+from functools import partial
 from pathlib import Path
 
 
@@ -20,8 +23,17 @@ from hissp_scheme import names
 from hissp_scheme.runtime.symbols import Symbol
 
 
-current_source_file: str | None = None
-currentQzH_sourceQzH_file: str | None = None
+_source_file: ContextVar[str | None] = ContextVar("scheme_source_file", default=None)
+
+
+@contextmanager
+def compiling_source(filename: str | None):
+    """Resolve includes against this source for the duration of compilation."""
+    token = _source_file.set(filename)
+    try:
+        yield
+    finally:
+        _source_file.reset(token)
 
 
 def _scheme_py_name(symbol):
@@ -210,12 +222,31 @@ def _scheme_import_plan(spec):
 IMPORTED_VALUES = "_Qzscheme_imported"
 
 
+class InteractionEnvironment:
+    """An opaque Scheme specifier for a module's mutable top-level bindings."""
+
+    def __init__(self, bindings: dict):
+        self.bindings = bindings
+
+
+class InteractionProcedure(partial):
+    """A procedure with an implicit interaction environment supplied at import."""
+
+    def bind(self, env):
+        """Bind to this importer, including when a library re-exports the procedure."""
+        key = "_Qzscheme_interaction_environment"
+        environment = env.setdefault(key, InteractionEnvironment(env))
+        return type(self)(self.func, environment)
+
+
 def install_import(env, spec):
     """Install an import spec directly into the caller's global environment."""
 
     value_exports, macro_exports = _scheme_import_plan(spec)
     imported = env.setdefault(IMPORTED_VALUES, {})
     for local_name, value in value_exports.items():
+        if isinstance(value, InteractionProcedure):
+            value = value.bind(env)
         env[local_name] = value
         imported[local_name] = value
 
@@ -306,7 +337,7 @@ def _scheme_literal_string(value):
 def _scheme_current_source_dir():
     """Return the directory of the source file currently being compiled."""
 
-    source = currentQzH_sourceQzH_file or current_source_file
+    source = _source_file.get()
     if not source:
         raise SyntaxError("cannot resolve include without a current source file")
     return Path(source).resolve().parent
