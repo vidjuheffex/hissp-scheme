@@ -18,17 +18,32 @@ There is no extra bundle namespace in Scheme source.
 
 **The Fetch MVP is available.** Games can use `(net fetch)` to send HTTP(S)
 requests, follow redirects, and read JSON, text, bytevectors, or a streaming
-binary port. For example, a level loader can take its URL from game configuration.
+binary port. To keep the game loop responsive, run both the request and the
+JSON read on an SRFI 18 worker.
 
 ```scheme
-(import (scheme base) (net fetch))
+(import (scheme base) (net fetch) (srfi 18))
 
 (define (load-level url)
   (let ((r (fetch url)))
     (if (response-ok? r)
         (response-json r)
         (error "Level download failed" (response-status r) (response-text r)))))
+
+;; Start once when entering the loading screen, using the game's level URL.
+(define download
+  (thread-start! (make-thread (lambda () (load-level level-url)))))
+
+;; Run once per frame while the loading screen is active.
+(let ((level (thread-join! download 0 'pending)))
+  (if (eq? level 'pending)
+      (draw-loading-screen)
+      (start-level! level)))
 ```
+
+The zero timeout lets the frame continue immediately. Once the worker finishes,
+`thread-join!` returns the parsed level on success or raises an SRFI 18
+uncaught-exception object on failure.
 
 **The next priority is more complete server-side Fetch support**, including
 request cancellation, request and response cloning, and multipart form data.
