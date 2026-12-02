@@ -218,8 +218,8 @@ def _record_import_helper_error_checks() -> None:
         _record_result("import bad rename clause", False, SyntaxError, "no error")
 
 
-def main() -> int:
-    build_core_libraries(BUILD_DIR)
+def run_suites(files, *, check_compiler=False) -> int:
+    """Run the selected SRFI-64 suites against the libraries on sys.path."""
     sys.path.insert(0, str(TEST_DIR))  # Scheme suites can import local fixtures.
 
     main_module = hissp.repl.force_main()
@@ -235,17 +235,23 @@ def main() -> int:
         TEST_DIR / "<begin>.scm",
     )
 
-    for test_file in TEST_FILES:
+    for test_file in files:
         _compile(reader, test_file.read_text(encoding="utf8"), test_file)
 
-    _record_compile_error_checks(reader)
-    _record_compile_success_checks(reader)
-    _record_shadowing_library_checks(reader)
-    _record_import_helper_error_checks()
+    if check_compiler:
+        _record_compile_error_checks(reader)
+        _record_compile_success_checks(reader)
+        _record_shadowing_library_checks(reader)
+        _record_import_helper_error_checks()
 
     _compile(reader, '(test-end "scheme")\n', TEST_DIR / "<end>.scm")
 
     return _srfi64_attr("testQzH_exitQzH_code")()
+
+
+def main() -> int:
+    build_core_libraries(BUILD_DIR)
+    return run_suites(TEST_FILES, check_compiler=True)
 
 
 if __name__ == "__main__":

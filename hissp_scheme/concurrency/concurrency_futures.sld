@@ -1,5 +1,5 @@
 (define-library (concurrency futures)
-  (export async spawn await await-all future? future-ready?)
+  (export future make-future future? touch async spawn await await-all future-ready?)
   (import (scheme base)
           (only (srfi 18) make-thread thread-start! thread-join!))
   (begin
@@ -27,6 +27,12 @@
 
     (define (await f)
       ((thread-join! (future-worker f))))
+
+    (define-syntax future
+      (syntax-rules ()
+        ((_ expression) (spawn (lambda () expression)))))
+    (define make-future spawn)
+    (define touch await)
 
     (define (await-all tasks)
       (unless (list? tasks) (error "await-all expects a proper list"))

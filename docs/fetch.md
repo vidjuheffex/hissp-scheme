@@ -1,10 +1,9 @@
 # Scheme Fetch
 
-`(net fetch)` is the synchronous HTTP(S) MVP shipped with hissp-scheme. Its
+`(net fetch)` provides synchronous HTTP(S) requests for Scheme. Its
 request, redirect, and response semantics use the
 [WHATWG Fetch snapshot of 30 November 2026](https://fetch.spec.whatwg.org/commit-snapshots/d6b1dec85d149401525a3b0f16fe1022a8733218/)
-as the comparison baseline. Cancellation, cloning, and multipart form data
-are follow-up work.
+as the comparison baseline.
 
 ## Send JSON
 
@@ -27,7 +26,7 @@ are follow-up work.
 
 ## Requests and responses
 
-- `(fetch url-or-request)` takes an absolute HTTP(S) URL string or a request
+- `(fetch url-or-request [signal])` takes an absolute HTTP(S) URL string or a request
   record. It returns a response record as soon as the final headers arrive.
   Requests default to GET. HTTP statuses, including 404 and 500, are available
   through `response-status`. `response-ok?` recognizes statuses 200 through 299.
@@ -35,12 +34,13 @@ are follow-up work.
   the body reaches the consuming procedure.
 - Request and response headers use a headers record with case-insensitive
   names and support for repeated fields. Fetched response headers are
-  immutable. Request bodies accept UTF-8 strings, bytevectors, or binary
+  immutable. Request bodies accept UTF-8 strings, bytevectors, form data, or binary
   input ports. GET and HEAD reject a supplied body.
-- `(make-request url [method [headers [body]]])` accepts a method string, a
-  headers record or a list of dotted string pairs, and an optional body
-  (`#f` means absent). It copies the headers and bytevector data. A string
-  body gets a default Content-Type of `text/plain;charset=UTF-8`. A binary
+- `(make-request url [method [headers [body [signal]]]])` accepts a method
+  string, a headers record or list of dotted string pairs, a body, and an
+  abort signal. Use `#f` for an absent body or signal. The request copies
+  the headers and snapshots bytevectors and form data. A string body gets
+  a default Content-Type of `text/plain;charset=UTF-8`. A binary
   upload port is single-use and the caller owns its lifetime. The transport
   sets Host, Content-Length and Transfer-Encoding.
 - Use `request?`, `request-url`, `request-method`, and `request-headers` to
@@ -65,7 +65,12 @@ are follow-up work.
 
 ## Consuming a body
 
-`response-body` exposes a binary input port, or `#f` for a null body.
+`request-body` and `response-body` expose a binary port or `#f`. Sending
+a request with a body claims it for that send. To repeat a POST, clone it
+before the first send. A request with an absent body can be reused.
+`request-body-used?`, `request-bytevector`, `request-text`, `request-json`,
+and `request-form-data` work like their response counterparts.
+
 Direct port reads and the bytevector, text, and JSON consumers share the
 same one-shot body. A whole-body consumer raises if reading has already
 started. Reading to EOF releases the connection. Closing a partially read
@@ -85,6 +90,63 @@ top-level value, or trailing non-whitespace raises a JSON error. Content-Type
 does not gate parsing. Standalone `json-read` deliberately leaves subsequent
 input on its port. To send JSON, serialize a Scheme value with `json-write`
 and set the request Content-Type to `application/json`.
+
+## Cloning and cancellation
+
+`(request-clone r)` and `(response-clone r)` preserve metadata and give each
+copy an independently readable body. Request headers are copied. Stream
+cloning is lazy, so cloning a response returns before the server finishes
+sending it. A slower reader buffers the bytes its sibling has read. Close
+an unused branch to release its buffer. Cloning a used or closed body raises
+a Fetch error. [Fetch body cloning](https://fetch.spec.whatwg.org/#concept-body-clone)
+
+```scheme
+(import (scheme base) (net fetch) (concurrency futures))
+
+(define controller (make-abort-controller))
+(define download
+  (future (response-text (fetch level-url (abort-controller-signal controller)))))
+
+;; When the player leaves the loading screen:
+(abort! controller)
+(guard (e ((abort-error? e) 'cancelled)) (touch download))
+```
+
+A signal can govern several requests, their redirects, and their cloned
+responses. `abort!` is idempotent and wakes blocked HTTP readers, including
+ones waiting for response headers. Aborting during DNS or TLS setup releases
+the caller while the connector finishes and closes. Signalled requests use
+a dedicated connection with a 30-second socket timeout during setup. Caller-owned upload
+ports govern their own blocking reads. An abort error also satisfies
+`fetch-error?`. Use `abort-controller?`, `abort-signal?`, and
+`abort-signal-aborted?` to inspect these objects. `request-signal` returns
+the attached signal or `#f`. An explicit signal passed to `fetch` applies
+to that call.
+
+## Form data
+
+```scheme
+(define form (make-form-data))
+(form-data-append! form "level" "four")
+(form-data-append! form "asset" (make-form-file "tiles.bin" tile-bytes))
+(define uploaded (fetch (make-request upload-url "POST" '() form)))
+```
+
+Pass a form as the request body to generate a multipart Content-Type with
+its matching boundary. `form-data-append!` preserves duplicate names.
+`form-data-set!` replaces all entries for a name at its first position,
+and `form-data-delete!` removes them. `form-data-ref` returns the first
+value or `#f`. `form-data-values` returns all values for a name and
+`form-data->alist` returns all entries in order.
+
+`(make-form-file filename bytevector [media-type])` snapshots the bytes.
+Its media type defaults to `application/octet-stream`. Read files with
+`form-file-name`, `form-file-type`, and `form-file-bytevector`. Use
+`form-file?` and `form-data?` to distinguish these values.
+
+`response-form-data` and `request-form-data` consume the body and use its
+Content-Type to parse multipart or URL-encoded forms. Text fields decode
+as UTF-8. File fields preserve their bytes.
 
 ## Transport and concurrency
 

@@ -13,7 +13,7 @@ class _Handler(BaseHTTPRequestHandler):
         # Closing unread bodies and redirects can reset an idle keep-alive socket.
         try:
             super().handle_one_request()
-        except ConnectionResetError:
+        except (ConnectionResetError, BrokenPipeError):
             self.close_connection = True
 
     def do_GET(self):
@@ -42,6 +42,19 @@ class _Handler(BaseHTTPRequestHandler):
             headers = [("X-Item", "one"), ("X-Item", "two")]
         elif path == "/gated":
             data = b"ready"
+        elif path in ("/wait-headers", "/wait-body"):
+            gate, release = self.server.gates[path]
+            if path == "/wait-body":
+                self.send_response(200)
+                self.send_header("Content-Length", "5")
+                self.end_headers()
+            gate.set()
+            if not release.wait(5):
+                self.close_connection = True
+                return
+            if path == "/wait-body":
+                self.wfile.write(b"ready")
+                return
         elif path.startswith("/together/"):
             try:
                 self.server.together.wait()
@@ -54,6 +67,7 @@ class _Handler(BaseHTTPRequestHandler):
         elif path == "/echo":
             data = body
             headers = [
+                ("Content-Type", self.headers.get("Content-Type", "")),
                 ("X-Method", self.command),
                 ("X-Type", self.headers.get("Content-Type", "")),
                 ("X-Auth", self.headers.get("Authorization", "")),
@@ -67,6 +81,8 @@ class _Handler(BaseHTTPRequestHandler):
             status, headers = 302, [("Location", "/loop")]
         elif path == "/invalid-location":
             status, headers = 302, [("Location", "file:///tmp/invalid")]
+        elif path == "/two-locations":
+            status, headers = 302, [("Location", "/echo"), ("Location", "/level")]
         elif path == "/extra":
             data = b"1 2"
         elif path == "/empty":
@@ -117,7 +133,17 @@ def call_with_fetch_server(proc):
         server.other_origin = other_url
         server.release_body = threading.Event()
         server.together = threading.Barrier(3, timeout=5)
+        server.gates = {
+            path: (threading.Event(), threading.Event())
+            for path in ("/wait-headers", "/wait-body")
+        }
+
+        def wait_for_request(path):
+            return server.gates[path][0].wait(5)
+
         try:
-            return proc(url, server.release_body.set)
+            return proc(url, server.release_body.set, wait_for_request)
         finally:
             server.release_body.set()
+            for _, release in server.gates.values():
+                release.set()

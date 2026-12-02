@@ -16,7 +16,7 @@ There is no extra bundle namespace in Scheme source.
 
 ## Current project — server-side Fetch
 
-**The Fetch MVP is available.** Games can use `(net fetch)` to send HTTP(S)
+Games can use `(net fetch)` to send HTTP(S)
 requests, follow redirects, and read JSON, text, bytevectors, or a streaming
 binary port. Calling `fetch` directly returns a response. Wrapping an
 expression in `async` starts it on an SRFI 18 worker and immediately returns
@@ -51,9 +51,12 @@ same outcome. To download several levels concurrently, start each task with
                  (async (load-level url-c))))
 ```
 
-In this MVP, `(async expr)` expands to `(spawn (lambda () expr))`. Use
+`(async expr)` expands to `(spawn (lambda () expr))`. Use
 `spawn` directly for an existing zero-argument procedure. Each call starts
-one SRFI 18 thread. The `future?` predicate recognizes the returned handle.
+one SRFI 18 thread. The same handles support Guile's four futures operations.
+`future` starts one expression, `make-future` starts a thunk, `future?` checks
+a handle, and `touch` retrieves its values or raises its error.
+[Guile futures reference](https://www.gnu.org/software/guile/manual/guile.pdf#page=488)
 
 <details>
 <summary>Using SRFI 18 threads directly</summary>
@@ -67,15 +70,20 @@ one SRFI 18 thread. The `future?` predicate recognizes the returned handle.
 
 </details>
 
-**The next priority is more complete server-side Fetch support**, including
-request cancellation, request and response cloning, and multipart form data.
-[MVP API and examples](docs/fetch.md)
+Use an abort controller to cancel a download when a player leaves the loading
+screen. Clone a request before sending it twice, or clone a response before
+reading its body twice. Form data supports ordered text fields and binary
+file uploads. [Fetch API and examples](docs/fetch.md)
 
 ## Running Tests
 
 ```sh
 uv run scheme-test
 ```
+
+To run the focused Fetch and futures suites, transport tests, and 100%
+coverage check for both libraries and the Fetch runtime, run
+`uv run --with coverage python tests/cover_fetch_futures.py`.
 
 ## REPL
 

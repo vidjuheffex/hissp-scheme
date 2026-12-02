@@ -5,6 +5,15 @@
   (test-assert "library discovery"
     (cond-expand ((library (concurrency futures)) #t) (else #f)))
   (test-assert "raw threads are distinct from futures" (not (future? (current-thread))))
+  (let ((job (make-future (lambda () (touch (future (values 2 3)))))))
+    (test-assert "make-future returns a future" (future? job))
+    (test-equal "touch nested futures with multiple values" '(2 3)
+      (call-with-values (lambda () (touch job)) list))
+    (test-equal "await the same Guile-style future" '(2 3)
+      (call-with-values (lambda () (await job)) list)))
+  (test-eq "touch propagates the error from async" 'broken
+    (guard (reason (else reason)) (touch (async (raise 'broken)))))
+  (test-equal "procedure result stays a procedure" 'called ((touch (future (lambda () 'called)))))
   (let ((gate (make-mutex)) (runs (vector 0)))
     (mutex-lock! gate)
     (let* ((job (async
