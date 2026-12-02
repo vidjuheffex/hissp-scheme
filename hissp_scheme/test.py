@@ -102,6 +102,31 @@ COMPILE_ERROR_CASES = (
         SyntaxError,
         "import requires",
     ),
+    (
+        "only rejects a missing export at import",
+        "(import (scheme base) (scheme write) (only (scheme base) car no-such-name))",
+        SyntaxError,
+        "only import set has no binding for no-such-name",
+    ),
+    (
+        "except checks the exports of the nested import set",
+        "(import (except (only (scheme base) car) cdr))",
+        SyntaxError,
+        "except import set has no binding for cdr",
+    ),
+    (
+        "rename checks names after prefixing",
+        "(import (rename (prefix (scheme base) base-) (when my-when)))",
+        SyntaxError,
+        "rename import set has no binding for when",
+    ),
+    (
+        "library import rejects a private binding",
+        "(define-library (test private-import)\n"
+        "  (import (only (srfi 177) call/kw-transformer)))",
+        SyntaxError,
+        "only import set has no binding for call/kw-transformer",
+    ),
 )
 
 COMPILE_SUCCESS_CASES = (

@@ -226,7 +226,7 @@ def _scheme_quasiquote(form, *, in_list=False, symbols=False):
     return ("scheme_pairs..scheme_append", *segments)
 
 
-def _scheme_form(form, symbols=False):
+def _scheme_form(form, symbols=False, *, lower_lambda=True):
     """Rewrite parsed forms that need Scheme-level reader semantics.
 
     `symbols` selects Scheme quote semantics (see `_scheme_quote`).
@@ -254,11 +254,11 @@ def _scheme_form(form, symbols=False):
             return value
         if not isinstance(value, tuple):
             return value
-        if value and value[0] in ("quote", QUOTE):
+        if value and value[0] in ("quote", QUOTE, "import"):
             return value
         value = tuple(rewrite_lambda_forms(item) for item in value)
         value = _collapse_question_suffix_symbols(value)
-        if value and value[0] == "lambda":
+        if lower_lambda and value and value[0] == "lambda":
             return ("schemeQzH_lambda", *value[1:])
         return value
 
@@ -464,7 +464,11 @@ class SchemeParser(Parser):
                 form = self.bare(v)
 
             if getattr(self.lissp, "scheme_quote_lists", False):
-                form = _scheme_form(form, symbols)
+                # In Scheme source, wait for the enclosing form to distinguish
+                # a lambda expression from an import rename such as (lambda fn).
+                form = _scheme_form(
+                    form, symbols, lower_lambda=not (symbols and self.depth)
+                )
             yield form
         if literal_prefix is not None:
             yield _scheme_form(self.bare(literal_prefix), symbols)

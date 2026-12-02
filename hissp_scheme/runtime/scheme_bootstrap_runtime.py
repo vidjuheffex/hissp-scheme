@@ -162,15 +162,22 @@ def _scheme_import_plan(spec):
 
     value_exports, macro_exports = _scheme_import_plan(spec[1])
 
+    def exported_name(identifier):
+        source = _scheme_source_name(identifier)
+        name = names.munge(source)
+        if name not in value_exports and name not in macro_exports:
+            raise SyntaxError(f"{operator} import set has no binding for {source}")
+        return name
+
     if operator == "only":
-        selected = {names.munge(_scheme_source_name(name)) for name in spec[2:]}
+        selected = {exported_name(name) for name in spec[2:]}
         return (
             {name: value for name, value in value_exports.items() if name in selected},
             {name: value for name, value in macro_exports.items() if name in selected},
         )
 
     if operator == "except":
-        excluded = {names.munge(_scheme_source_name(name)) for name in spec[2:]}
+        excluded = {exported_name(name) for name in spec[2:]}
         return (
             {
                 name: value
@@ -185,19 +192,26 @@ def _scheme_import_plan(spec):
         )
 
     if operator == "rename":
+        replaced = set()
         renamed_values = {}
         renamed_macros = {}
         for clause in spec[2:]:
             if not isinstance(clause, tuple) or len(clause) != 2:
                 raise SyntaxError("rename clauses must be (old new) pairs")
             old, new = clause
-            old_name = names.munge(_scheme_source_name(old))
+            old_name = exported_name(old)
             new_name = names.munge(_scheme_source_name(new))
+            replaced.add(old_name)
             if old_name in value_exports:
                 renamed_values[new_name] = value_exports[old_name]
             if old_name in macro_exports:
                 renamed_macros[new_name] = macro_exports[old_name]
-        return renamed_values, renamed_macros
+        return (
+            {name: value for name, value in value_exports.items() if name not in replaced}
+            | renamed_values,
+            {name: macro for name, macro in macro_exports.items() if name not in replaced}
+            | renamed_macros,
+        )
 
     if operator == "prefix":
         if len(spec) != 3:
@@ -239,10 +253,21 @@ class InteractionProcedure(partial):
         return type(self)(self.func, environment)
 
 
-def install_import(env, spec):
-    """Install an import spec directly into the caller's global environment."""
+def _declaration_exports(specs):
+    """Resolve every import set before installing any of its bindings."""
+    values = {}
+    macros = {}
+    for spec in specs:
+        value_exports, macro_exports = _scheme_import_plan(spec)
+        values.update(value_exports)
+        macros.update(macro_exports)
+    return values, macros
 
-    value_exports, macro_exports = _scheme_import_plan(spec)
+
+def _install_exports(env, value_exports, macro_exports):
+    macro_namespace = env.get("_macro_")
+    if macro_exports and macro_namespace is None:
+        raise SyntaxError("cannot import macros before a prelude creates _macro_")
     imported = env.setdefault(IMPORTED_VALUES, {})
     for local_name, value in value_exports.items():
         if isinstance(value, InteractionProcedure):
@@ -250,12 +275,28 @@ def install_import(env, spec):
         env[local_name] = value
         imported[local_name] = value
 
-    macro_namespace = env.get("_macro_")
-    if macro_exports and macro_namespace is None:
-        raise SyntaxError("cannot import macros before a prelude creates _macro_")
     for local_name, value in macro_exports.items():
         setattr(macro_namespace, local_name, value)
-    return None
+
+
+def install_import(env, spec, *more_specs):
+    """Install the declaration into the globals of the executing module."""
+    _install_exports(env, *_declaration_exports((spec, *more_specs)))
+
+
+def import_form(specs, env=None):
+    """Validate the declaration during expansion and emit its runtime import."""
+    if not specs:
+        raise SyntaxError("import requires at least one import set")
+    values, macros = _declaration_exports(specs)
+    if env is not None:
+        # A library's imports must be visible while its body is expanded.
+        _install_exports(env, values, macros)
+    return (
+        "hissp_scheme.runtime.scheme_bootstrap_runtime..install_import",
+        ("builtins..globals",),
+        *(("quote", spec) for spec in specs),
+    )
 
 
 def _scheme_export_spec(spec):
@@ -395,15 +436,8 @@ def library_form(env, name, clauses):
                 seen_exports.add(external_source)
                 exports.append(export)
         elif operator == "import":
-            # A `define-library` expansion is compiled as one Hissp form. If we
-            # only emitted `(import ...)` as the first child form, macros from
-            # that import would not be visible while compiling later child
-            # forms in the same expansion. Install imports into the active
-            # compiler environment immediately, then also emit ordinary import
-            # forms so evaluating the generated module has the same bindings.
-            for spec in body:
-                install_import(env, spec)
-            forms.extend(("import", spec) for spec in body)
+            if body:
+                forms.append(import_form(body, env))
         elif operator == "begin":
             forms.extend(body)
         elif operator == "include":

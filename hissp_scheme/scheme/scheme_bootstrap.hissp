@@ -104,12 +104,6 @@ hissp..prelude#:
   ;; `(scheme python)` as `attribute-set!`.
   (tuple (@ 'set@ target value)))
 
-(defun import-form (spec)
-  (tuple
-    (@ 'hissp_scheme.runtime.scheme_bootstrap_runtime..install_import
-       (tuple (@ 'builtins..globals))
-       (tuple (@ 'quote spec)))))
-
 (defmacro import (.#"*specs")
   ;; R7RS-shaped import declaration backed by Python importlib.
   ;;
@@ -120,12 +114,7 @@ hissp..prelude#:
   ;;   (import (except json dump))
   ;;   (import (rename json (dumps json-dumps)))
   ;;   (import (prefix json json-))
-  (unless specs
-    (throw (SyntaxError "import requires at least one import set")))
-  (tuple
-    (itertools..chain
-      (@ 'hissp.macros.._macro_.progn)
-      (map import-form specs))))
+  (hissp_scheme.runtime.scheme_bootstrap_runtime..import_form specs))
 
 (defmacro include (.#"*paths")
   ;; R7RS source include for programs and top-level library implementation
