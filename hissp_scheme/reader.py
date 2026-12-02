@@ -27,9 +27,11 @@ from contextvars import ContextVar
 from hashlib import sha256
 from pathlib import Path, PurePath
 
+from hissp.compiler import Compiler
 from hissp.reader import Comment, Kwarg, Lexer, Lissp, Parser, _Unquote
 
 from hissp_scheme import names
+from hissp_scheme.compiler import SchemeCompiler
 from hissp_scheme.macro.quote import (
     BYTEVECTOR_LITERAL,
     QUOTE,
@@ -479,6 +481,9 @@ class SchemeLissp(Lissp):
     """
 
     def parse(self, tokens: Lexer) -> SchemeParser:
+        compiler = SchemeCompiler if getattr(self, "scheme_symbols", False) else Compiler
+        if type(self.compiler) is not compiler:
+            self.compiler = compiler(self.qualname, self.env, self.compiler.evaluate)
         return SchemeParser(self, tokens)
 
     def compile(self, code: str) -> str:

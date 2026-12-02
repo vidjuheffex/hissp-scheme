@@ -27,7 +27,9 @@ from __future__ import annotations
 import ast
 import itertools
 
-from hissp.compiler import ENV, Compiler
+from hissp.compiler import ENV
+
+from hissp_scheme.compiler import SchemeCompiler
 
 _let_counter = itertools.count(1)
 
@@ -36,7 +38,7 @@ def compile_subform(form, env=None):
     """Python code for `form`, compiled in the current module's environment."""
 
     env = ENV.get() if env is None else env
-    compiler = Compiler(
+    compiler = SchemeCompiler(
         qualname=env.get("__name__", "__main__"), env=env, evaluate=False
     )
     code = compiler.compile_form(form)

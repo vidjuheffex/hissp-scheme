@@ -112,8 +112,8 @@ def _global_value(head):
         return value
     if not head.isidentifier() or head in _LOCALS.get():
         return _MISSING
-    # Only trust a bare name bound by a Scheme `import`. Python's builtins
-    # provide names like `filter` that a later Scheme definition may take over.
+    # Only trust a bare name bound by a Scheme `import`. A forward reference
+    # may resolve to a Scheme procedure that needs the trampoline.
     env = ENV.get(None) or {}
     value = env.get(head, _MISSING)
     if (

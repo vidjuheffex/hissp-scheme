@@ -28,6 +28,7 @@ from hissp.compiler import ENV
 import scheme_pairs
 
 from hissp_scheme import names
+from hissp_scheme.compiler import LIBRARY_BUILTINS
 from hissp_scheme.runtime import arithmetic
 from hissp_scheme.macro.inline import compile_subform
 
@@ -64,7 +65,9 @@ _CELL_REF = re.compile(r"_Qzcell_\d+_\w+\[0\]\Z")
 def _atom(form):
     """Python source for an operand that compiles to itself, else None."""
 
-    if type(form) is str and (form.isidentifier() or _CELL_REF.match(form)):
+    if type(form) is str and form not in LIBRARY_BUILTINS and (
+        form.isidentifier() or _CELL_REF.match(form)
+    ):
         return form
     if type(form) is int or (
         type(form) is float and form == form and abs(form) != float("inf")

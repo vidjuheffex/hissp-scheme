@@ -231,6 +231,10 @@ Scheme libraries declare their public surface with R7RS-shaped
 value exports and macro exports into the caller, so SRFI macros live with their
 SRFI modules instead of being hidden inside the base prelude.
 
+Bare names shared by a bundled Scheme procedure and a Python builtin require
+a binding. For example, `filter` raises an unbound-identifier error until it
+is imported or defined. Use `builtins..filter` to access Python's iterator.
+
 Supported library clauses are `export`, `import`, `begin`, `include`,
 `include-ci`, `include-library-declarations`, and `cond-expand`. `include`
 splices source forms from files relative to the containing `.sld` or `.scm`

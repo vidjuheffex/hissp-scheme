@@ -155,7 +155,16 @@
               (caddr my-list))
   (test-error "srfi-1 iota is not base" NameError
               (iota 3))
-  (test-error "srfi-28 format is not base" ValueError
+  (test-error "srfi-1 filter is not base" NameError
+              (filter odd? '(1 2 3)))
+  (test-error "unbound filter as a value" NameError filter)
+  (test-error "unbound filter in an integrated comparison" NameError
+              (= 1 0 filter))
+  (test-equal "locally bound filter" '(1 2 3)
+              ((lambda (filter) (filter 1 2 3)) list))
+  (test-equal "explicit Python filter" #(1 3)
+              (builtins..list (builtins..filter odd? '(1 2 3))))
+  (test-error "srfi-28 format is not base" NameError
               (format "~a" "x"))
   (test-error "srfi-177 call/kw is not base" NameError
               (call/kw dict (name "terrain")))
