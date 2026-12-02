@@ -77,6 +77,9 @@
        (acc 0 (+ acc i)))
       ((= i n) acc)))
 
+(define (tc-do-exit n)
+  (do () (#t (if (= n 0) 'done (tc-do-exit (- n 1))))))
+
 (define (tc-apply-loop n)
   (if (= n 0)
     'apply-done
@@ -105,6 +108,17 @@
   (test-equal "let body tail" 'let-done (tc-let-loop 100000))
   (test-equal "let* body tail" 'let*-done (tc-let*-loop 100000))
   (test-equal "do loop" 4999950000 (tc-do-sum 100000))
+  (test-equal "tail call from do exit" 'done (tc-do-exit 200000))
+  (test-equal "do updates bindings simultaneously" '(2 1)
+    (do ((i 0 (+ i 1)) (x 1 y) (y 2 x)) ((= i 3) (list x y))))
+  (test-equal "do uses fresh mutable bindings for closures" '(12 11 10)
+    (let ((saved '()))
+      (do ((i 0 (+ i 1)) (x 0 (+ i 1)))
+          ((= i 3) (map (lambda (get) (get)) saved))
+        (set! saved (cons (lambda () x) saved))
+        (set! x (+ x 10)))))
+  (test-equal "do preserves a tuple-valued exit in argument position" '(1 ())
+    (list (do () (0 1)) (do () (#t '()))))
   (test-equal "apply tail" 'apply-done (tc-apply-loop 100000))
   (test-equal "immediate lambda tail" 'lambda-done (tc-lambda-loop 100000)))
 
@@ -375,5 +389,9 @@
               (vector 'done)
               (builtins..list (builtins..map tc-count-down (vector 50000))))
   (test-assert "procedures are callable" (callable tc-count-down))
+  (let ((f (lambda (x) "Returns its argument." x)))
+    (test-equal "closure metadata" '("lambda" "lambda" "Returns its argument.")
+      (list (getattr f "__qualname__") (getattr (getattr f "__code__") "co_name")
+            (getattr f "__doc__"))))
   (test-assert "procedure?" (procedure? tc-count-down))
   (test-equal "procedure name" "tc-count-down" (hissp..demunge (getattr tc-count-down "__name__"))))

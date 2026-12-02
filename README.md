@@ -91,8 +91,9 @@ coverage check for both libraries and the Fetch runtime, run
 uv run scheme-repl
 ```
 
-The REPL builds the bundled libraries into `.scheme-build`, imports
-`(scheme base)`, and evaluates Scheme forms interactively. Use `--no-base` to
+The REPL caches the bundled libraries in `.scheme-build`. Later launches reuse
+them when the compiler, source files, includes, and generated modules still match.
+It then imports `(scheme base)` and evaluates Scheme forms interactively. Use `--no-base` to
 start with only the bootstrap language, or `--show-python` to echo compiled
 Python before each form is evaluated.
 

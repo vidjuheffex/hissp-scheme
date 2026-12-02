@@ -14,7 +14,11 @@ from urllib3.util import parse_url
 from hissp_scheme.runtime import fetch_abort, fetch_form, ports
 from hissp_scheme.runtime.fetch_body import BodyPort, FetchError
 from hissp_scheme.runtime.control_runtime import Parameter
-from hissp_scheme.runtime.srfi180_runtime import JsonError, json_read
+from hissp_scheme.runtime.srfi180_runtime import (
+    JsonError as JsonError,
+    json_read as json_read,
+    read_json_body,
+)
 from hissp_scheme.runtime.symbols import Symbol, string_to_symbol
 
 _pool = urllib3.PoolManager()
@@ -292,13 +296,4 @@ def body_text(port):
 
 
 def body_json(port):
-    with io.StringIO(body_text(port)) as text:
-        value = json_read(text)
-        if value is ports.EOF:
-            raise JsonError("empty JSON response body")
-        ch = ports.read_char(text)
-        while ch in (" ", "\t", "\r", "\n"):
-            ch = ports.read_char(text)
-        if ch is not ports.EOF:
-            raise JsonError("extra data after JSON response")
-        return value
+    return read_json_body(body_text(port))

@@ -314,6 +314,11 @@ def count(pred, clist1, *clists):
 
 def fold(kons, knil, clist1, *clists):
     acc = knil
+    if not clists:
+        while clist1.__class__ is Pair:
+            acc = kons(clist1.car, acc)
+            clist1 = clist1.cdr
+        return acc
     for row in _rows((clist1, *clists)):
         acc = kons(*row, acc)
     return acc

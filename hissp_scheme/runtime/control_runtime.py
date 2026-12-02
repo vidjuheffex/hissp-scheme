@@ -83,7 +83,19 @@ _PROCEDURE_CODE = make_procedure(lambda: None).__code__
 TAIL_CALL_NAME = "_Qzscheme_tail_call"
 
 
-def compiled_procedure(raw):
+def run_do(step, *args):
+    """Drive a compiled do loop, giving closures a fresh frame per iteration.
+
+    The step returns a tuple of simultaneous updates or a one-item list
+    containing the exit value (which can itself be a pending tail call).
+    """
+    result = step(*args)
+    while type(result) is tuple:
+        result = step(*result)
+    return result[0]
+
+
+def compiled_procedure(raw, qualname=None, doc=None):
     """Procedure for a body compiled by `procedure_form`.
 
     A body that never makes a tail call can't return a `TailCall`, so it needs
@@ -92,6 +104,12 @@ def compiled_procedure(raw):
     or a function nested in it uses it.
     """
 
+    if qualname is not None:
+        name = qualname.rsplit(".", 1)[-1]
+        raw.__name__ = name
+        raw.__qualname__ = qualname
+        raw.__doc__ = doc
+        raw.__code__ = raw.__code__.replace(co_name=name)
     if TAIL_CALL_NAME not in raw.__code__.co_freevars:
         raw._scheme_procedure = True
         return raw

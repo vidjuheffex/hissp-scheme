@@ -104,14 +104,18 @@ def list_to_py(value, *, require_proper=True):
         seen.add(id(value))
         result.append(value.car)
         value = value.cdr
-    if require_proper and not null_q(value):
-        if value is start:
-            hint = ' (Python lists are Scheme vectors)' if isinstance(value, list) else ''
-            raise TypeError(
-                f'expected a list, got {type(value).__name__} {value!r}{hint}'
-            )
-        raise TypeError(f'expected proper list, got dotted tail {value!r}')
+    if require_proper:
+        _require_list_end(start, value)
     return result, value
+
+
+def _require_list_end(start, tail):
+    if null_q(tail):
+        return
+    if tail is start:
+        hint = ' (Python lists are Scheme vectors)' if isinstance(tail, list) else ''
+        raise TypeError(f'expected a list, got {type(tail).__name__} {tail!r}{hint}')
+    raise TypeError(f'expected proper list, got dotted tail {tail!r}')
 
 
 def list_star(*items):
@@ -129,7 +133,21 @@ def py_to_list(items, tail=()):
 
 
 def scheme_length(value):
-    return len(list_to_py(value)[0])
+    # Count with the fast pointer. The slow pointer detects cycles in constant space.
+    slow = fast = value
+    count = 0
+    while isinstance(fast, Pair):
+        fast = fast.cdr
+        count += 1
+        if not isinstance(fast, Pair):
+            break
+        fast = fast.cdr
+        slow = slow.cdr
+        count += 1
+        if fast is slow:
+            raise ValueError('circular list')
+    _require_list_end(value, fast)
+    return count
 
 
 def list_ref(value, index):

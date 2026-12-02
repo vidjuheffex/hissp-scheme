@@ -23,6 +23,8 @@ Scheme needs a trailing-`=` symbol: operator position.
 from __future__ import annotations
 
 import re
+from contextvars import ContextVar
+from hashlib import sha256
 from pathlib import Path, PurePath
 
 from hissp.reader import Comment, Kwarg, Lexer, Lissp, Parser, _Unquote
@@ -44,6 +46,9 @@ SCHEME_BOOTSTRAP_PRELUDE_TAG = "scheme_bootstrap..prelude#:"
 SCHEME_PRELUDE_TAGS = (SCHEME_PRELUDE_TAG, SCHEME_BOOTSTRAP_PRELUDE_TAG)
 SCHEME_SOURCE_SUFFIXES = {".scm", ".sld"}
 _LITERAL_PREFIXES = {"#", "#u8"}
+source_dependencies: ContextVar[dict[str, str] | None] = ContextVar(
+    "source_dependencies", default=None
+)
 
 
 def _uses_scheme_language(code: str, filename: str | None = None) -> bool:
@@ -70,14 +75,17 @@ def _needs_implicit_scheme_prelude(code: str, filename: str | None = None) -> bo
 
 def _source_text(path: Path) -> str:
     """Read UTF-8 source, skipping an initial interpreter line."""
-    return re.sub(r"^#!.*\n", "", path.read_text("utf8"))
+    source = path.read_text("utf8")
+    if (dependencies := source_dependencies.get()) is not None:
+        dependencies[str(path.absolute())] = sha256(source.encode("utf8")).hexdigest()
+    return re.sub(r"^#!.*\n", "", source)
 
 
 def read_scheme_source_forms(path: Path | str) -> tuple:
     """Read a Scheme source fragment as forms without evaluating it."""
 
-    path = Path(path).resolve(strict=True)
-    reader = SchemeFragmentLissp(filename=str(path))
+    path = Path(path)
+    reader = SchemeFragmentLissp(filename=str(path.resolve(strict=True)))
     return tuple(reader.reads(_source_text(path)))
 
 

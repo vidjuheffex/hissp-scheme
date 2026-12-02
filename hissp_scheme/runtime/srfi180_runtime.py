@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import json
 import math
 import re
@@ -260,6 +261,53 @@ def _read_value(reader):
 def json_read(source=None):
     """Read one Scheme value, or EOF when the input contains only whitespace."""
     return _read_value(_Reader(_Characters(source)))
+
+
+def _scheme_json_value(value):
+    """Convert a decoded value, including nulls and strings inside vectors."""
+    if value is None:
+        return _NULL
+    if type(value) is list:
+        for index, item in enumerate(value):
+            value[index] = _scheme_json_value(item)
+    elif type(value) is str:
+        return _unicode_string(value)
+    elif type(value) is float and not math.isfinite(value):
+        raise JsonError("JSON number exceeds the finite numeric range")
+    return value
+
+
+def _object_from_pairs(pairs):
+    result = ()
+    for key, value in reversed(pairs):
+        entry = Pair(string_to_symbol(_unicode_string(key)), _scheme_json_value(value))
+        result = Pair(entry, result)
+    return result
+
+
+def read_json_body(text):
+    """Decode a complete Fetch body with the SRFI-180 representation and limits."""
+    if (
+        json_number_of_character_limit() == math.inf
+        and json_nesting_depth_limit() == math.inf
+    ):
+        try:
+            return _scheme_json_value(json.loads(text, object_pairs_hook=_object_from_pairs))
+        except (ValueError, JsonError, RecursionError):
+            # The iterative reader handles deep documents and supplies the same
+            # Scheme diagnostics for malformed text as it does for streams.
+            pass
+
+    with io.StringIO(text) as port:
+        value = json_read(port)
+        if value is ports.EOF:
+            raise JsonError("empty JSON response body")
+        ch = ports.read_char(port)
+        while ch in _WHITESPACE:
+            ch = ports.read_char(port)
+        if ch is not ports.EOF:
+            raise JsonError("extra data after JSON response")
+        return value
 
 
 def _records(chars, delimiter):

@@ -18,10 +18,11 @@ import sys
 from contextvars import ContextVar
 from types import SimpleNamespace
 
+from hissp import is_hissp_string
 from hissp.compiler import Compiler, ENV, macroexpand1
 
 from hissp_scheme.runtime import control_runtime
-from hissp_scheme.macro.inline import compile_subform, fresh_let_name, sequence_form
+from hissp_scheme.macro.inline import compile_subform, fresh_let_name, if_form, sequence_form
 from hissp_scheme.macro.syntax_rules import (
     _formal_names,
     assigned_locals,
@@ -41,8 +42,6 @@ TAIL = "hissp_scheme.macro.tail.._macro_.tail"
 # Bound once around each procedure so tail calls use a closure variable instead
 # of a module lookup through `__import__` on every call.
 TAIL_CALL = control_runtime.TAIL_CALL_NAME
-
-_gensym_counter = itertools.count(1)
 
 _IF = {
     ("scheme_bootstrap", "_macro_.if"),
@@ -69,7 +68,6 @@ _EXPAND = {
         "letQzSTAR_",
         "letrec",
         "letrecQzSTAR_",
-        "do",
         "letQzH_syntax",
         "letrecQzH_syntax",
         "case",
@@ -171,6 +169,9 @@ def _wrap(form):
 def _mark_macro_tail(form, macro):
     key = _macro_key(macro)
 
+    if key == (_CORE, "_macro_.do") and len(form) >= 3:
+        return do_form(form[1], form[2], form[3:], tail_position=True)
+
     if key in _IF or key in _IF_ELSE:
         if len(form) != 4:
             return form
@@ -210,7 +211,13 @@ def scope(formal_names, form):
 
 SCOPE = "hissp_scheme.macro.tail.._macro_.scope"
 
-_macro_ = SimpleNamespace(tail=tail, scope=scope)
+
+def do_steps(*steps):
+    """Evaluate the next iteration's arguments together in the current frame."""
+    return "(" + "".join(f"({compile_subform(step)}),\n" for step in steps) + ")"
+
+
+_macro_ = SimpleNamespace(tail=tail, scope=scope, do_steps=do_steps, do_if=if_form)
 
 
 # ---------------------------------------------------------------------------
@@ -234,12 +241,11 @@ def procedure_form(name, formals, body):
     `name` is the munged Python name for `define`, or `None` for `lambda`.
     """
 
-    raw = (
-        "hissp.macros.._macro_.fun",
-        name if name is not None else "lambda",
-        scheme_formals(formals),
-        *procedure_body(formals, body),
-    )
+    body = procedure_body(formals, body)
+    doc = None
+    if body and is_hissp_string(body[0]):
+        doc, *body = body
+    raw = ("lambda", scheme_formals(formals), *body)
     return (
         "hissp.macros.._macro_.let",
         (TAIL_CALL, "hissp_scheme.runtime.control_runtime..TailCall"),
@@ -248,6 +254,8 @@ def procedure_form(name, formals, body):
             # A procedure's own name counts as local in its body, since the
             # global may still hold an imported value it's replacing.
             (SCOPE, tuple(sorted(_formal_names(formals) | {name} - {None})), raw),
+            ("quote", name or "lambda"),
+            doc,
         ),
     )
 
@@ -365,7 +373,7 @@ def _check_bindings_shape(bindings, form_name):
         raise SyntaxError(f"{form_name} bindings must be (parameter value) pairs")
 
 
-def do_form(specs, exit_clause, commands):
+def do_form(specs, exit_clause, commands, *, tail_position=False):
     if not isinstance(specs, tuple):
         raise SyntaxError("do variable specs must be a list")
     if not (isinstance(exit_clause, tuple) and exit_clause):
@@ -379,10 +387,20 @@ def do_form(specs, exit_clause, commands):
             raise SyntaxError("do variable specs must be (variable init [step])")
         bindings.append((spec[0], spec[1]))
         steps.append(spec[2] if len(spec) == 3 else spec[0])
-    loop = f"_Qzdo_loop_{next(_gensym_counter)}"
+    names = tuple(name for name, _ in bindings)
+    begin = f"{_CORE}.._macro_.begin"
     test, *results = exit_clause
-    finish = ("begin", *results) if results else False
-    again = (loop, *steps)
+    finish = (begin, *results) if results else False
+    if tail_position:
+        finish = _wrap(finish)
+    again = ("hissp_scheme.macro.tail.._macro_.do_steps", *steps)
     if commands:
-        again = ("begin", *commands, again)
-    return ("let", loop, tuple(bindings), ("if", test, finish, again))
+        again = (begin, *commands, again)
+    iteration = (
+        "hissp_scheme.macro.tail.._macro_.do_if",
+        test,
+        ("hissp.macros.._macro_.QzAT_", finish),
+        again,
+    )
+    step = ("lambda", names, *box_assigned_locals(names, (iteration,)))
+    return (f"{_CONTROL}run_do", (SCOPE, names, step), *(init for _, init in bindings))

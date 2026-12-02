@@ -181,6 +181,10 @@ def _formal_names(formals):
 
 
 CELL_PREFIX = "_Qzcell_"
+# Capture the setter alongside the cells so a loop can mutate a local without
+# looking up its runtime module on each iteration.
+_CELL_SET = "_Qzscheme_cell_set"
+_CELL_SET_BINDING = (_CELL_SET, "hissp_scheme.macro.syntax_rules..cell_set")
 
 
 def _new_cell_name(name):
@@ -432,7 +436,7 @@ def _rewrite_internal_definition_references(form, cells):
     ):
         if form[1] in cells:
             return (
-                "hissp_scheme.macro.syntax_rules..cell_set",
+                f"({_CELL_SET})",
                 cells[form[1]],
                 _rewrite_internal_definition_references(form[2], cells),
             )
@@ -549,7 +553,7 @@ def box_assigned_locals(names, body):
     rewritten = tuple(
         _rewrite_internal_definition_references(form, cells) for form in body
     )
-    return (("hissp.macros.._macro_.let", bindings, *rewritten),)
+    return (("hissp.macros.._macro_.let", (*_CELL_SET_BINDING, *bindings), *rewritten),)
 
 
 class _AllIdentifiers:
@@ -1193,7 +1197,7 @@ def _expand_internal_runtime_definitions(body):
     )
     initializers = tuple(
         (
-            "hissp_scheme.macro.syntax_rules..cell_set",
+            f"({_CELL_SET})",
             cells[name],
             _rewrite_internal_definition_references(
                 _definition_value_form(form), cells
@@ -1204,7 +1208,12 @@ def _expand_internal_runtime_definitions(body):
     rewritten_body = tuple(
         _rewrite_internal_definition_references(form, cells) for form in body_forms
     )
-    return (("hissp.macros.._macro_.let", bindings, *initializers, *rewritten_body),)
+    return ((
+        "hissp.macros.._macro_.let",
+        (*_CELL_SET_BINDING, *bindings),
+        *initializers,
+        *rewritten_body,
+    ),)
 
 
 def expand_body_definitions(body, stable_identifiers=None):

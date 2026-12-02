@@ -12,6 +12,7 @@
   (define (request path method headers body)
     (make-request (url path) method headers body))
   (define (content r name) (headers-ref (response-headers r) name))
+  (define (parse-body text) (request-json (request "/echo" "POST" '() text)))
 
   (test-group "net fetch"
     (test-assert "library discovery" (cond-expand ((library (net fetch)) #t) (else #f)))
@@ -45,6 +46,20 @@
         (list (response-status r) (response-ok? r) (response-text r))))
     (test-equal "UTF-8 replacement" "foo�" (response-text (get "/text")))
     (test-assert "extra JSON value" (invalid-response-json? (get "/extra")))
+    (test-equal "buffered JSON preserves duplicate keys, nulls and nested vectors"
+      '((a . null) (a . #(#(null) ((b . null)))))
+      (parse-body "{\"a\":null,\"a\":[[null],{\"b\":null}]}"))
+    (for-each (lambda (text)
+                (test-assert text
+                  (guard (e ((json-error? e) #t)) (parse-body text) #f)))
+              '("[NaN]" "{\"a\":1e999}" "[\"\\uD800\"]" "{\"\\uDC00\":0}"))
+    (parameterize ((json-number-of-character-limit 3) (json-nesting-depth-limit 1))
+      (test-equal "trailing whitespace is outside the JSON value budget" #(1)
+        (parse-body "[1]   "))
+      (test-assert "buffered JSON character limit"
+        (guard (e ((json-error? e) #t)) (parse-body " [1]") #f))
+      (test-assert "buffered JSON depth limit"
+        (guard (e ((json-error? e) #t)) (parse-body "[[]]") #f)))
     (let ((r (get "/empty")))
       (test-assert "null response body" (and (not (response-body r))
         (equal? (response-bytevector r) (bytevector)) (invalid-response-json? r))))

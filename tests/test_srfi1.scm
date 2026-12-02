@@ -80,6 +80,8 @@
 (test-group "srfi-1 miscellaneous"
   (test-equal "length+" 3 (length+ '(1 2 3)))
   (test-equal "length+ circular" #f (length+ (circular-list 1 2)))
+  (test-error "length detects a cycle after a proper prefix"
+              ValueError (length (cons 0 (circular-list 1 2 3))))
   (test-equal "concatenate" '(1 2 3 4) (concatenate '((1) (2 3) () (4))))
   (test-equal "concatenate empty" '() (concatenate '()))
   (test-equal "append!" '(1 2 3) (append! (list 1) (list 2 3)))
