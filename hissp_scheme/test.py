@@ -109,6 +109,18 @@ COMPILE_ERROR_CASES = (
         "only import set has no binding for no-such-name",
     ),
     (
+        "only rejects a missing Python attribute",
+        "(import (only builtins __no_such_attribute__))",
+        SyntaxError,
+        "only import set has no binding for __no_such_attribute__",
+    ),
+    (
+        "nested only respects the inner Python selection",
+        "(import (only (only builtins getattr) __import__))",
+        SyntaxError,
+        "only import set has no binding for __import__",
+    ),
+    (
         "except checks the exports of the nested import set",
         "(import (except (only (scheme base) car) cdr))",
         SyntaxError,

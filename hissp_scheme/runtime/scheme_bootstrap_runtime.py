@@ -101,11 +101,22 @@ def library_module_name(spec):
     raise SyntaxError("library names must be lists or identifiers")
 
 
-def _scheme_export_tables(module):
-    """Return value and macro export tables for a Scheme or Python module."""
-
+def _scheme_import_tables(spec, only=None):
+    """Return the bindings available from a Scheme library or Python module."""
+    module = importlib.import_module(library_module_name(spec))
     value_exports = getattr(module, "__scheme_exports__", None)
     macro_exports = getattr(module, "__scheme_macros__", None)
+    if only is not None and value_exports is None and macro_exports is None:
+        # An explicit Python import uses attribute lookup, including private
+        # names. Keep the requested spelling as the local Scheme binding.
+        selected = {}
+        missing = object()
+        for name in only:
+            value = getattr(module, _scheme_py_name(name), missing)
+            if value is not missing:
+                selected[name] = value
+        return selected, {}
+
     if value_exports is None:
         value_exports = {
             _scheme_local_name(name): getattr(module, name)
@@ -125,19 +136,6 @@ def _scheme_export_tables(module):
         }
 
     return value_exports, macro_exports
-
-
-def _scheme_import_tables(spec):
-    """Return value/macro export tables for an import spec."""
-
-    library_module_name = _scheme_library_module_name(spec)
-    if library_module_name is not None:
-        module = importlib.import_module(library_module_name)
-        return _scheme_export_tables(module)
-
-    module_name = _scheme_module_name(spec)
-    module = importlib.import_module(module_name)
-    return _scheme_export_tables(module)
 
 
 def _scheme_import_plan(spec):
@@ -160,7 +158,10 @@ def _scheme_import_plan(spec):
             f"import set {names.demunge(operator)} requires a nested import set"
         )
 
-    value_exports, macro_exports = _scheme_import_plan(spec[1])
+    if operator == "only" and isinstance(spec[1], str):
+        value_exports, macro_exports = _scheme_import_tables(spec[1], only=spec[2:])
+    else:
+        value_exports, macro_exports = _scheme_import_plan(spec[1])
 
     def exported_name(identifier):
         source = _scheme_source_name(identifier)

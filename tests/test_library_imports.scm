@@ -1,6 +1,9 @@
 (import (scheme base)
         (srfi 64))
 (import (only math sqrt sin))
+(import (only builtins getattr __import__ slice object len))
+(import (rename (only builtins __build_class__) (__build_class__ build-class)))
+(import (only os _exit))
 (import (except (only math cos tan) cos))
 (import (rename (only math floor) (floor math-floor)))
 (import (prefix (only math ceil) math-))
@@ -39,6 +42,14 @@
   (test-equal "only import-set"
               4.0
               (sqrt 16))
+
+  (test-assert "only binds __import__ in the importing module"
+               (eq? (operator..getitem (builtins..globals) "__import__")
+                    builtins..__import__))
+  (test-assert "use explicitly imported Python attributes"
+               (eq? (getattr (__import__ "os") "_exit") _exit))
+  (test-assert "rename an explicitly imported dunder"
+               (eq? build-class builtins..__build_class__))
 
   (test-equal "except import-set keeps remaining names"
               0.0

@@ -226,6 +226,10 @@ Python modules:
 (import (prefix json json-))
 ```
 
+With a Python module, `only` looks up each requested attribute by name. For
+example, `(import (only builtins __import__))` binds `__import__` in the
+caller. Importing a whole Python module uses its public names.
+
 Scheme libraries declare their public surface with R7RS-shaped
 `(define-library ...)` and `(export ...)` forms. The import layer installs both
 value exports and macro exports into the caller, so SRFI macros live with their
