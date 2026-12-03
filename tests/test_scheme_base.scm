@@ -61,6 +61,9 @@
 
   (test-equal "if consequent" "yes" (if (> 3 2) "yes" "no"))
   (test-equal "if alternate" "no" (if (< 3 2) "yes" "no"))
+  (test-equal "one-armed if returns its consequent" 'yes (if 0 'yes))
+  (test-equal "one-armed if skips its consequent when false" 'done
+              (begin (if #f (error "unexpected consequent")) 'done))
 
   (test-equal "let"
               7

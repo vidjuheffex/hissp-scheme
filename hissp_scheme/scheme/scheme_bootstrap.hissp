@@ -68,11 +68,8 @@ hissp..prelude#:
       (@ 'hissp.macros.._macro_.progn)
       body)))
 
-(defmacro if (test consequent alternate)
-  ;; Scheme `if` requires an alternate here. Only `#f` is false in Scheme, so
-  ;; this can't use Hissp's `if-else`, which follows Python truthiness (where
-  ;; 0, "", and the empty list `()` are false). The expansion is a Python
-  ;; conditional expression; see `hissp_scheme/macro/inline.py`.
+(defmacro if (test consequent : alternate None)
+  ;; Only #f is false. With no alternate, None represents the unspecified result.
   (hissp_scheme.macro.inline..if_form test consequent alternate))
 
 (defun let-pair (binding)

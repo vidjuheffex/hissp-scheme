@@ -173,9 +173,7 @@ def _mark_macro_tail(form, macro):
         return do_form(form[1], form[2], form[3:], tail_position=True)
 
     if key in _IF or key in _IF_ELSE:
-        if len(form) != 4:
-            return form
-        return (form[0], form[1], _wrap(form[2]), _wrap(form[3]))
+        return (*form[:2], *map(_wrap, form[2:]))
 
     if key in _SEQUENCE:
         if len(form) < 2:

@@ -312,6 +312,9 @@
   (test-equal '(x "x") (let ((sym 'x) (str "x")) (list sym str))))
 
 (test-group "r7rs tail calls"
+  (test-equal "one-armed if preserves tail calls" 'done
+              (let loop ((n 150000))
+                (if n (if (zero? n) 'done (loop (- n 1))))))
   (test-equal 'done (r7-param-shadows-global 50000 r7-param-shadows-global))
   (test-equal 'done (r7-apply-loop 50000))
   (test-equal '(3 2 1) (r7-tail-builtin 3))
