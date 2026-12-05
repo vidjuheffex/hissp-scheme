@@ -1055,6 +1055,13 @@ def make_transformer_from_form(
                 )
             }
 
+        # Syntax-only bindings live in Hissp's macro namespace. Qualify them
+        # at the definition site so exported macros can use private helpers.
+        namespace = env.get("_macro_")
+        if namespace is not None and isinstance(module_name, str):
+            for symbol in vars(namespace).keys() - env.keys() - DEFAULT_STABLE_IDENTIFIERS:
+                qualified_identifiers[symbol] = f"{module_name}.._macro_.{symbol}"
+
     literals, rules = _syntax_rules_form_parts(transformer_form)
     return make_syntax_rules_transformer(
         name, literals, rules, stable_identifiers, qualified_identifiers

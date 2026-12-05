@@ -19,15 +19,19 @@
   (include "include_value.scm"))
 
 (define-library (scheme test-local-syntax)
-  (export twice-result)
+  (export twice-result four-times-result)
   (import (scheme base))
   (begin
     (define-syntax twice
       (syntax-rules () ((_ x) (+ x x))))
-    (define twice-result (twice 21))))
+    (define-syntax four-times
+      (syntax-rules () ((_ x) (twice (twice x)))))
+    (define twice-result (twice 21))
+    (define four-times-result (four-times 10))))
 
 (test-group "library/import"
   (test-equal "use syntax defined earlier in a library" 42 twice-result)
+  (test-equal "compose library-local macros" 40 four-times-result)
 
   (test-equal "define-library include value"
               41
