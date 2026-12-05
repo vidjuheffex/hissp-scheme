@@ -37,6 +37,17 @@
               (vector "terrain" "azure" 18)
               (call/kw describe "terrain" (size 18 color "azure")))
 
+  (define/kw (measure (wave-height)) wave-height)
+  (test-equal "define/kw hyphenated keyword" 42
+              (call/kw measure (wave-height 42)))
+
+  (define heights
+    (lambda/kw ((wave-height wave_height)) (vector wave-height wave_height)))
+  (test-equal "lambda/kw keeps hyphen and underscore distinct" (vector 42 7)
+              (call/kw heights (wave_height 7 wave-height 42)))
+  (test-equal "omitted hyphenated keyword" (vector #f 7)
+              (call/kw heights (wave_height 7)))
+
   (define scale-by
     (lambda/kw (x (factor))
       (if factor

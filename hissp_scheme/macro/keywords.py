@@ -17,9 +17,33 @@ def _python_name(symbol):
     return names.demunge(symbol).replace("-", "_")
 
 
-def _keyword_mapping_form(spec):
+def scheme_keyword_procedure(function):
+    """Mark a procedure whose keyword parameters use Scheme binding names."""
+    function.__scheme_keyword_procedure__ = True
+    return function
+
+
+def keyword_target(function, spellings):
+    """Adapt explicit Scheme keywords when calling a Python procedure."""
+    if getattr(function, "__scheme_keyword_procedure__", False) is True:
+        return function
+    aliases = dict(spellings)
+
+    def call(*args, **keywords):
+        translated = {}
+        for name, value in keywords.items():
+            key = aliases.get(name, name)
+            if key in translated:
+                raise TypeError(f"duplicate Python keyword: {key}")
+            translated[key] = value
+        return function(*args, **translated)
+
+    return call
+
+
+def _keyword_call(function, positional, spec):
     if isinstance(spec, tuple) and len(spec) == 2 and spec[0] == "QzSTAR_QzSTAR_":
-        return spec[1]
+        return (function, *positional, ":", ":**", spec[1])
     if not isinstance(spec, tuple):
         raise SyntaxError(
             "call/kw keyword arguments must be a final list: "
@@ -28,14 +52,19 @@ def _keyword_mapping_form(spec):
     if len(spec) % 2:
         raise SyntaxError("call/kw keyword argument list must contain name/value pairs")
     items = []
+    spellings = []
     seen = set()
     for symbol, value in zip(spec[::2], spec[1::2]):
         name = _python_name(symbol)
-        if name in seen:
+        if symbol in seen:
             raise SyntaxError(f"duplicate call/kw keyword: {names.demunge(symbol)}")
-        seen.add(name)
-        items += [f"({name!r})", value]
-    return (f"{_HISSP}QzPCENT_", *items)
+        seen.add(symbol)
+        if name != symbol:
+            spellings.append((symbol, name))
+        items += [f"({str(symbol)!r})", value]
+    if spellings:
+        function = (__name__ + "..keyword_target", function, ("quote", tuple(spellings)))
+    return (function, *positional, ":", ":**", (f"{_HISSP}QzPCENT_", *items))
 
 
 def _keyword_formals(formals):
@@ -58,14 +87,19 @@ def call_kw_form(function, *args):
     if not args:
         raise SyntaxError("call/kw requires a final keyword argument list")
     *positional, keywords = args
-    return (function, *positional, ":", ":**", _keyword_mapping_form(keywords))
+    return _keyword_call(function, positional, keywords)
 
 
 def lambda_kw_form(formals, *body):
-    return (f"{_HISSP}fun", "lambdaQzSOL_kw", _keyword_formals(formals), *body)
+    return _procedure_form("lambdaQzSOL_kw", formals, body)
 
 
 def define_kw_form(head, *body):
     if not (isinstance(head, tuple) and head):
         raise SyntaxError("define/kw requires a function head")
-    return (f"{_HISSP}defun", head[0], _keyword_formals(head[1:]), *body)
+    return (f"{_HISSP}define", head[0], _procedure_form(head[0], head[1:], body))
+
+
+def _procedure_form(name, formals, body):
+    procedure = (f"{_HISSP}fun", name, _keyword_formals(formals), *body)
+    return (__name__ + "..scheme_keyword_procedure", procedure)
