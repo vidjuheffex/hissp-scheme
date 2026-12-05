@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib
+import subprocess
 import sys
 import types
 from pathlib import Path
@@ -288,7 +289,9 @@ def run_suites(files, *, check_compiler=False) -> int:
 
 def main() -> int:
     build_core_libraries(BUILD_DIR)
-    return run_suites(TEST_FILES, check_compiler=True)
+    local_result = run_suites(TEST_FILES, check_compiler=True)
+    chibi_result = subprocess.run([sys.executable, str(TEST_DIR / "chibi" / "run.py")])
+    return local_result or chibi_result.returncode
 
 
 if __name__ == "__main__":

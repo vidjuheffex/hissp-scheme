@@ -465,3 +465,21 @@
   (test-equal '(procedure 5) (r7-mac2 5))
   (test-equal '((procedure 6)) (map r7-mac2 '(6)))
   (test-equal 'still-macro (when #t 'still-macro)))
+
+(test-group "rectangular numeric syntax"
+  (test-equal "exact components exceed float precision"
+              1+1/3i (- 9007199254740993+1/3i 9007199254740992))
+  (test-equal "exact complex product collapses to an integer" 5 (* 1+2i 1-2i))
+  (test-equal "exact complex division" 1/5-2/5i (/ 1 1+2i))
+  (test-equal "negative integer power" -1/4 (expt 0+2i -2))
+  (test-assert "mixed arithmetic is inexact" (inexact? (+ 1+2i 1.0)))
+  (test-assert "exact and inexact complex values differ under eqv?"
+               (not (eqv? 1+2i 1.0+2.0i)))
+  (test-equal "exact decimal components" 1/10+1/5i #e0.1+0.2i)
+  (test-equal "exponent signs inside rectangular components"
+              0.01-0.003i (string->number "1e-2-3d-3i"))
+  (test-equal "hexadecimal e is a digit" 30+15i (string->number "#x1e+fi"))
+  (test-equal "radix round trip" 30+15i
+              (string->number (number->string 30+15i 16) 16))
+  (test-equal "malformed rectangular number" #f (string->number "1+-2i"))
+  (test-error "division by exact zero" ZeroDivisionError (/ 1+2i 0)))

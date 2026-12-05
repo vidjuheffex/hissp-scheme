@@ -85,4 +85,6 @@ def from_form(form):
     form = names.restore_keyword(form)
     if form == "schemeQzH_lambda":
         form = "lambda"
+    if form.startswith("Qz0X"):
+        return string_to_symbol(hissp.demunge(form))
     return intern(form)

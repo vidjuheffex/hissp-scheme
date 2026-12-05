@@ -30,3 +30,16 @@
   (define quasiquote-splice (list 2 3))
   (test-equal "quasiquote unquote" '(1 9 3) `(1 ,quasiquote-value 3))
   (test-equal "quasiquote splice" '(1 2 3 4) `(1 ,@quasiquote-splice 4)))
+
+(test-group "quasiquote nesting"
+  (let ((x 7) (xs '(1 2)))
+    (test-equal "quoted abbreviations are ordinary data"
+                '(quasiquote (a (unquote x) (unquote-splicing xs)))
+                '`(a ,x ,@xs))
+    (test-equal "nested unquote evaluates at its own depth"
+                '(quasiquote ((unquote x) (unquote 7)))
+                ``(,x ,,x))
+    (test-equal "explicit splice in a vector"
+                #(0 1 2 3)
+                (quasiquote #(0 (unquote-splicing xs) 3)))
+    (test-equal "active unquote in dotted tail" '(a . 7) `(a . ,x))))

@@ -130,9 +130,12 @@ def procedure_q(obj):
 
 def _apply_raw(procedure, *args):
     if not args:
-        return TailCall(procedure)
+        raise TypeError("apply requires a final argument list")
+    from scheme_pairs import list_to_py
+
     *leading, rest = args
-    return TailCall(procedure, *leading, *rest)
+    trailing, _ = list_to_py(rest)
+    return TailCall(procedure, *leading, *trailing)
 
 
 apply = make_procedure(_apply_raw, "apply")

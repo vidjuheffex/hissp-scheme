@@ -29,7 +29,7 @@ from hashlib import sha256
 from pathlib import Path, PurePath
 
 from hissp.compiler import Compiler
-from hissp.reader import Comment, Kwarg, Lexer, Lissp, Parser, _Unquote
+from hissp.reader import TOKENS, Comment, Kwarg, Lexer, Lissp, Parser, _Unquote
 
 from hissp_scheme import names
 from hissp_scheme.compiler import SchemeCompiler
@@ -151,7 +151,7 @@ def _scheme_list_expr(items, tail=()):
     return list_form(tuple(items), tail)
 
 
-def _scheme_quasiquote(form, *, in_list=False, symbols=False):
+def _scheme_quasiquote(form, *, in_list=False, symbols=False, depth=1):
     """Lower Scheme quasiquote into runtime Pair construction.
 
     Hissp's reader already recognizes backtick, comma, and comma-at, but its
@@ -161,7 +161,8 @@ def _scheme_quasiquote(form, *, in_list=False, symbols=False):
         `(1 ,x 3)    -> (cons 1 (cons x (cons 3 ())))
         `(1 ,@xs 4)  -> (append (list 1) xs (list 4))
 
-    Splicing is only valid inside list context.
+    Nested templates increase the depth. Each comma removes one level, and
+    active splices contribute elements to the surrounding list or vector.
     """
 
     if type(form) is _Unquote:
@@ -173,28 +174,37 @@ def _scheme_quasiquote(form, *, in_list=False, symbols=False):
             raise SyntaxError("unquote-splicing not in list")
         raise SyntaxError(f"unsupported unquote target: {form.target}")
 
-    if isinstance(form, tuple) and form and form[0] == VECTOR_LITERAL:
-        items = _scheme_quasiquote(form[1:], symbols=symbols)
-        return ("scheme_pairs..list_to_vector", items)
-    if isinstance(form, tuple) and form and form[0] == BYTEVECTOR_LITERAL:
-        return form
-
     if not isinstance(form, tuple):
         return _quote_atom(form, symbols)
-
     if not form:
         return ()
 
-    if len(form) >= 3 and form[-2] == ".":
-        tail = _scheme_quasiquote(form[-1], symbols=symbols)
-        items = form[:-2]
-    elif "." in form:
+    head = form[0]
+    if head == BYTEVECTOR_LITERAL:
+        return form
+    vector = head == VECTOR_LITERAL
+    items = form[1:] if vector else form
+    tail = ()
+    if symbols and head in ("quasiquote", "unquote", "unquoteQzH_splicing"):
+        if len(form) != 2:
+            raise SyntaxError(f"{head} requires one operand")
+        if head != "quasiquote" and depth == 1:
+            value = _scheme_form(form[1], symbols=True, lower_templates=True)
+            if head == "unquote":
+                return value
+            if not in_list:
+                raise SyntaxError("unquote-splicing not in list or vector")
+            return _Unquote(":*", value)
+        depth += 1 if head == "quasiquote" else -1
+    elif head == QUOTE:
+        items = ("quote", *form[1:])
+    if not vector and len(items) >= 3 and items[-2] == ".":
+        tail = _scheme_quasiquote(items[-1], symbols=symbols, depth=depth)
+        items = items[:-2]
+    elif "." in items:
         raise SyntaxError(
             "dot may only appear before the final tail in quasiquoted lists"
         )
-    else:
-        tail = ()
-        items = form
 
     segments = []
     normal_items = []
@@ -206,7 +216,7 @@ def _scheme_quasiquote(form, *, in_list=False, symbols=False):
             normal_items.clear()
 
     for item in items:
-        lowered = _scheme_quasiquote(item, in_list=True, symbols=symbols)
+        lowered = _scheme_quasiquote(item, in_list=True, symbols=symbols, depth=depth)
         if type(lowered) is _Unquote and lowered.target == ":*":
             saw_splice = True
             flush_normal_items()
@@ -215,19 +225,20 @@ def _scheme_quasiquote(form, *, in_list=False, symbols=False):
             normal_items.append(lowered)
 
     if not saw_splice:
-        return _scheme_list_expr(normal_items, tail)
+        result = _scheme_list_expr(normal_items, tail)
+    else:
+        flush_normal_items()
+        if tail != ():
+            segments.append(tail)
+        result = (
+            segments[0]
+            if len(segments) == 1
+            else ("scheme_pairs..scheme_append", *segments)
+        )
+    return ("scheme_pairs..list_to_vector", result) if vector else result
 
-    flush_normal_items()
-    if tail != ():
-        segments.append(tail)
-    if not segments:
-        return ()
-    if len(segments) == 1:
-        return segments[0]
-    return ("scheme_pairs..scheme_append", *segments)
 
-
-def _scheme_form(form, symbols=False, *, lower_lambda=True):
+def _scheme_form(form, symbols=False, *, lower_lambda=True, lower_templates=False):
     """Rewrite parsed forms that need Scheme-level reader semantics.
 
     `symbols` selects Scheme quote semantics (see `_scheme_quote`).
@@ -245,25 +256,42 @@ def _scheme_form(form, symbols=False, *, lower_lambda=True):
         if is_string_literal_form(form[1]):
             return form[1]
 
-    def rewrite_lambda_forms(value):
-        # Only lambda needs recursive source rewriting. Do not recursively apply
-        # quote lowering here: quasiquote already returns executable constructor
-        # forms, and ordinary quoted data must stay data.
+    def rewrite_expression(value):
+        # Leave datum structure intact until its enclosing quotation is known.
         if type(value) is Kwarg and value.v in {"QzQUERY_", "?"}:
             return f"{value.k}QzEQ_QzQUERY_"
         if type(value) is _Unquote or type(value) is Kwarg:
             return value
         if not isinstance(value, tuple):
             return value
-        if value and value[0] in ("quote", QUOTE, "import"):
+        if symbols and value and value[0] == "quasiquote":
+            if not lower_templates:
+                return value
+            if len(value) != 2:
+                raise SyntaxError("quasiquote requires one operand")
+            return _scheme_quasiquote(value[1], symbols=True)
+        if (
+            symbols
+            and lower_templates
+            and value
+            and value[0] in ("unquote", "unquoteQzH_splicing")
+        ):
+            raise SyntaxError("unquote outside of template")
+        if value and value[0] in (
+            "quote",
+            QUOTE,
+            "import",
+            VECTOR_LITERAL,
+            BYTEVECTOR_LITERAL,
+        ):
             return value
-        value = tuple(rewrite_lambda_forms(item) for item in value)
+        value = tuple(rewrite_expression(item) for item in value)
         value = _collapse_question_suffix_symbols(value)
         if lower_lambda and value and value[0] == "lambda":
             return ("schemeQzH_lambda", *value[1:])
         return value
 
-    return rewrite_lambda_forms(form)
+    return rewrite_expression(form)
 
 
 def _collapse_question_suffix_symbols(items: tuple) -> tuple:
@@ -316,6 +344,32 @@ def _character_literal(token):
     raise SyntaxError(f"unknown character name: {token}")
 
 
+class SchemeLexer(Lexer):
+    """Recognize Scheme bar identifiers before the Hissp fragment rule."""
+
+    _bar_identifier = re.compile(r"\|(?:[^|\\]|\\[\s\S])*\|")
+
+    def _it(self):
+        pos = 0
+        while pos < len(self.code):
+            if self.code[pos] == "|":
+                match = self._bar_identifier.match(self.code, pos)
+                if match is None:
+                    raise SyntaxError("unterminated bar identifier", self.position(pos))
+                kind = "bar_identifier"
+            else:
+                match = TOKENS.match(self.code, pos)
+                kind = match.lastgroup
+            pos = match.end()
+            if kind == "kwarg" and self.code.startswith("?", pos):
+                suffix = TOKENS.match(self.code, pos)
+                if suffix.group() == "?":
+                    pos = suffix.end()
+                    yield "bare", match.group() + "?", pos
+                    continue
+            yield kind, match.group(), pos
+
+
 class SchemeParser(Parser):
     """Parser variant that recovers trailing-`=` symbols in call position.
 
@@ -345,6 +399,12 @@ class SchemeParser(Parser):
     That is the normal munged symbol for `list=`, followed by the comparator
     `=` and the list arguments.
     """
+
+    def __next__(self):
+        form = super().__next__()
+        if getattr(self.lissp, "scheme_symbols", False):
+            return _scheme_form(form, symbols=True, lower_templates=True)
+        return form
 
     def _open(self) -> tuple:
         # Delegate normal parenthesized-form parsing to Hissp first. This keeps
@@ -431,9 +491,13 @@ class SchemeParser(Parser):
             elif k == "close":
                 return self._close()
             elif k == "template":
-                form = self._template(v)
+                form = ("quasiquote", self._pull(v)) if symbols else self._template(v)
             elif k == "unquote":
-                form = self._unquote(v)
+                if symbols:
+                    head = "unquote" if v == "," else "unquoteQzH_splicing"
+                    form = (head, self._pull(v))
+                else:
+                    form = self._unquote(v)
             elif k == "quote":
                 form = "quote", self._pull(v)
             elif k == "inject":
@@ -447,6 +511,16 @@ class SchemeParser(Parser):
                 form = self._tag(self._pull(v), v)
             elif k == "unicode":
                 form = self._scheme_string(v)
+            elif k == "bar_identifier":
+                from hissp_scheme.runtime.datum_reader import read
+                from hissp_scheme.runtime.ports import open_input_string
+
+                symbol = read(open_input_string(v))
+                form = str(symbol)
+                # Keep punctuation such as the dotted-tail marker and the
+                # boolean spellings distinct from reader syntax.
+                if not form.isidentifier() or form in {"QzHASH_t", "QzHASH_f"}:
+                    form = "".join(f"Qz{ord(char):#X}_" for char in symbol.name)
             elif k == "fragment":
                 form = self._fragment(v)
             elif k == "continue":
@@ -471,7 +545,7 @@ class SchemeParser(Parser):
                 # In Scheme source, wait for the enclosing form to distinguish
                 # a lambda expression from an import rename such as (lambda fn).
                 form = _scheme_form(
-                    form, symbols, lower_lambda=not (symbols and self.depth)
+                    form, symbols, lower_lambda=not symbols
                 )
             yield form
         if literal_prefix is not None:
@@ -487,6 +561,11 @@ class SchemeLissp(Lissp):
     package. Code that imports Hissp directly remains unchanged; only our
     launcher opts into this dialect.
     """
+
+    def reads(self, code: str) -> SchemeParser:
+        if getattr(self, "scheme_symbols", False):
+            return self.parse(SchemeLexer(code, self.filename))
+        return super().reads(code)
 
     def parse(self, tokens: Lexer) -> SchemeParser:
         compiler = SchemeCompiler if getattr(self, "scheme_symbols", False) else Compiler

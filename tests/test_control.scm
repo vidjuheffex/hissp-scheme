@@ -395,3 +395,19 @@
             (getattr f "__doc__"))))
   (test-assert "procedure?" (procedure? tc-count-down))
   (test-equal "procedure name" "tc-count-down" (hissp..demunge (getattr tc-count-down "__name__"))))
+
+(test-group "apply final argument"
+  (test-equal "empty argument list" 0 (apply + '()))
+  (test-error "a vector is not an argument list" TypeError (apply + #(1 2))))
+
+(test-group "case recipient"
+  (let ((calls 0))
+    (test-equal "recipient receives the key" 5
+      (case (begin (set! calls (+ calls 1)) 4)
+        ((3) => (error "unselected recipient"))
+        ((4) => (lambda (key) (+ key 1)))))
+    (test-equal "key evaluated once" 1 calls))
+  (let loop ((n 10000))
+    (case n
+      ((0) (test-assert "recipient call stays in tail position" #t))
+      (else => (lambda (key) (loop (- key 1)))))))

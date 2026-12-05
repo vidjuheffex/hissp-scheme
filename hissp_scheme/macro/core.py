@@ -176,8 +176,13 @@ def _case_dispatch(key_name, clauses):
     if not (isinstance(clause, tuple) and clause):
         raise SyntaxError("case clauses must be non-empty lists")
     labels, *body = clause
+    result = ("begin", *body)
+    if body[:1] == ["QzEQ_QzGT_"]:
+        if len(body) != 2:
+            raise SyntaxError("case => requires one recipient")
+        result = (body[1], key_name)
     if labels == "else":
-        return ("begin", *body)
+        return result
     if not isinstance(labels, tuple):
         raise SyntaxError("case datum labels must be a list")
     return (
@@ -187,7 +192,7 @@ def _case_dispatch(key_name, clauses):
             key_name,
             (f"{_HISSP}QzAT_", *((QUOTE, label) for label in labels)),
         ),
-        ("begin", *body),
+        result,
         _case_dispatch(key_name, remaining),
     )
 

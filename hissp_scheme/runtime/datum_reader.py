@@ -22,12 +22,9 @@ from __future__ import annotations
 
 import weakref
 
-import hissp
-from scheme_pairs import Pair
-
 from hissp_scheme.runtime.numeric_syntax import string_to_number
 from hissp_scheme.runtime.ports import EOF, _input, _push_back, _read
-from hissp_scheme.runtime.symbols import intern
+from hissp_scheme.runtime.symbols import string_to_symbol
 
 _DELIMITERS = frozenset(' \t\n\r\f\v()";|')
 _CHARACTER_NAMES = {
@@ -74,10 +71,6 @@ def _set_fold_case(port, fold):
         _fold_case_ports[port] = fold
     except TypeError:
         _fold_case_unweakrefable[id(port)] = (port, fold)
-
-
-def _symbol(name):
-    return intern(hissp.munge(name))
 
 
 class _Dot:
@@ -234,13 +227,15 @@ class _DatumReader:
             if char == '"':
                 return self.escaped_text('"', "string")
             if char == "|":
-                return _symbol(self.escaped_text("|", "|symbol|"))
+                return string_to_symbol(self.escaped_text("|", "|symbol|"))
             if char in "'`,":
                 if char == "," and self.peek() == "@":
                     self.next()
                     char = ",@"
+                from scheme_pairs import Pair
+
                 datum = self.required_datum(char)
-                return Pair(_symbol(_ABBREVIATIONS[char]), Pair(datum, ()))
+                return Pair(string_to_symbol(_ABBREVIATIONS[char]), Pair(datum, ()))
             return self.atom(self.token(char))
 
     def atom(self, token):
@@ -249,9 +244,11 @@ class _DatumReader:
         number = string_to_number(token)
         if number is not False:
             return number
-        return _symbol(token.casefold() if self.fold_case else token)
+        return string_to_symbol(token.casefold() if self.fold_case else token)
 
     def list_tail(self):
+        from scheme_pairs import Pair
+
         items = []
         tail = ()
         while True:
@@ -370,6 +367,8 @@ class _DatumReader:
 
 def _patch(datum, placeholder, value):
     """Replace `placeholder` with `value` throughout `datum`'s structure."""
+
+    from scheme_pairs import Pair
 
     seen = set()
     stack = [datum]

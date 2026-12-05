@@ -177,4 +177,73 @@
             '(() (5))
             (rows () (5)))
 
+(test-equal "macro combines a captured parameter with a caller argument"
+            '(outer inner)
+            ((lambda (x)
+               (let-syntax ((combine (syntax-rules ()
+                                       ((_ arg) (list x arg)))))
+                 ((lambda (x) (combine x)) 'inner)))
+             'outer))
+
+(test-equal "macro reads and writes the definition-site location"
+            '(after caller)
+            (let ((x 'before))
+              (define-syntax set-outer!
+                (syntax-rules () ((_ value) (set! x value))))
+              (define-syntax get-outer (syntax-rules () ((_) x)))
+              (let ((x 'caller))
+                (set-outer! 'after)
+                (list (get-outer) x))))
+
+(test-equal "template bindings, pattern variables and quoted names keep their scopes"
+            '(local arg x outer)
+            (let ((x 'outer))
+              (let-syntax ((collect
+                             (syntax-rules ()
+                               ((_ arg) (list (let ((x 'local)) x) arg 'x))))
+                           (outer (syntax-rules () ((_) x))))
+                (append (collect 'arg) (list (outer))))))
+
+(define hygiene-global 'global)
+(define-syntax read-hygiene-global (syntax-rules () ((_) hygiene-global)))
+(test-equal "top-level macro keeps its module binding" 'global
+            ((lambda (hygiene-global) (read-hygiene-global)) 'caller))
+
+(test-equal "local macro retains its global procedure" 3
+            (let-syntax ((add (syntax-rules () ((_) (+ 1 2)))))
+              (let ((+ *)) (add))))
+
+(test-equal "nearest internal definition wins" 'inner
+            (let ((x 'outer))
+              (let ()
+                (define-syntax get (syntax-rules () ((_) x)))
+                (define x 'inner)
+                (let ((x 'caller)) (get)))))
+
+(test-equal "nested transformer calls its definition-site keyword" 42
+            (let-syntax ((select (syntax-rules (a) ((_ a) 42) ((_ arg) 0))))
+              (let-syntax ((inner (syntax-rules () ((_ arg) (select arg)))))
+                (let ((select #f)) (inner a)))))
+
+(test-equal "pattern variable shadows an enclosing binding in its rule" '(caller outer)
+            (let ((x 'outer))
+              (let-syntax ((m (syntax-rules ()
+                                ((_ x) x)
+                                ((_) x))))
+                (list (m 'caller) (m)))))
+
+(begin
+  (define-syntax batch-increment
+    (syntax-rules () ((_ x) (+ x 1))))
+  (define batch-incremented (batch-increment 10)))
+(test-equal "begin makes syntax available inside and after the definition group"
+            12 (batch-increment batch-incremented))
+
+(define-syntax tails-of
+  (syntax-rules more ()
+    ((_ (head . tail) more) (list 'tail more))))
+(test-equal "custom ellipsis repeats dotted patterns"
+            '(() (b c) d) (tails-of (a) (a b c) (a . d)))
+(test-equal "custom ellipsis permits zero repetitions" '() (tails-of))
+
 (test-end "syntax-rules")

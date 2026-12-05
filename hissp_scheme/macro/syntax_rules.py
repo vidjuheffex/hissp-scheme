@@ -7,6 +7,8 @@ bindings, and the small procedural `syntax-case` hook.
 
 import builtins
 import itertools
+from contextvars import ContextVar
+from dataclasses import dataclass
 
 from hissp.compiler import ENV
 
@@ -118,9 +120,13 @@ def _is_symbol(value):
     return isinstance(value, str)
 
 
+_ellipsis_identifier = ContextVar("syntax_rules_ellipsis", default=Ellipsis)
+_NO_ELLIPSIS = object()
+
+
 def _is_ellipsis(value):
     # The Hissp reader turns source `...` into Python's Ellipsis singleton.
-    return value is Ellipsis
+    return value == _ellipsis_identifier.get()
 
 
 def _is_literal_string_form(value):
@@ -270,6 +276,19 @@ def _keyword_formal_names(formals):
     return names
 
 
+def _body_definition_names(body):
+    """Names bound throughout a Scheme body by its internal definitions."""
+    bound = set()
+    for form in body:
+        if _is_define_form(form):
+            bound.add(_definition_name(form))
+        elif _is_define_syntax_form(form):
+            bound.add(form[1])
+        elif isinstance(form, tuple) and form and form[0] == "begin":
+            bound.update(_body_definition_names(form[1:]))
+    return bound
+
+
 def _scoped_parts(form):
     """Describe the lexical scopes of a Scheme binding form.
 
@@ -280,9 +299,31 @@ def _scoped_parts(form):
 
     operator = form[0]
 
+    if operator == "syntaxQzH_rules":
+        literals, rules = _syntax_rules_form_parts(form)
+        literal_names = set(literals)
+        parts = []
+        for pattern, template in rules:
+            # The leading pattern identifier denotes the macro keyword.
+            arguments = pattern[1:] if isinstance(pattern, tuple) else ()
+            parts.append((template, _pattern_variables(arguments, literal_names)))
+        return parts
+
     if operator in {"schemeQzH_lambda", "lambda"} and len(form) >= 3:
-        shadowed = _formal_names(form[1])
+        shadowed = _formal_names(form[1]) | _body_definition_names(form[2:])
         return [(item, shadowed) for item in form[2:]]
+
+    if operator in {"letQzH_syntax", "letrecQzH_syntax"} and len(form) >= 3:
+        if not isinstance(form[1], tuple) or not all(
+            isinstance(binding, tuple) and len(binding) == 2 for binding in form[1]
+        ):
+            return None
+        bound = set(_binding_pair_names(form[1]))
+        init_scope = bound if operator == "letrecQzH_syntax" else set()
+        body_scope = bound | _body_definition_names(form[2:])
+        return [(rules, init_scope) for _, rules in form[1]] + [
+            (item, body_scope) for item in form[2:]
+        ]
 
     if operator == CALL_KW and len(form) >= 3:
         return [(item, set()) for item in _call_kw_expressions(form)]
@@ -309,7 +350,7 @@ def _scoped_parts(form):
         if not isinstance(bindings, tuple):
             return None
         names = _binding_pair_names(bindings)
-        all_names = set(names) | ({form[1]} if named else set())
+        all_names = set(names) | _body_definition_names(body) | ({form[1]} if named else set())
         parts = []
         for index, binding in enumerate(bindings):
             if not (isinstance(binding, tuple) and len(binding) == 2):
@@ -344,6 +385,18 @@ def _rebuild_scoped(form, rewrite):
 
     operator = form[0]
 
+    if operator == "syntaxQzH_rules":
+        clauses = []
+        prefix = 2 if isinstance(form[1], tuple) else 3
+        for rule, (template, variables) in zip(form[prefix:], _scoped_parts(form)):
+            clauses.append((rule[0], rewrite(template, variables)))
+        return (*form[:prefix], *clauses)
+
+    if operator in {"letQzH_syntax", "letrecQzH_syntax"}:
+        parts = iter(_scoped_parts(form))
+        bindings = tuple((name, rewrite(*next(parts))) for name, _ in form[1])
+        return (operator, bindings, *(rewrite(item, scope) for item, scope in parts))
+
     if operator == CALL_KW:
         function, *positional, keywords = form[1:]
         if _is_keyword_mapping(keywords):
@@ -373,7 +426,7 @@ def _rebuild_scoped(form, rewrite):
         bindings = form[2] if named else form[1]
         body = form[3:] if named else form[2:]
         names = _binding_pair_names(bindings)
-        all_names = set(names) | ({form[1]} if named else set())
+        all_names = set(names) | _body_definition_names(body) | ({form[1]} if named else set())
         new_bindings = []
         for index, binding in enumerate(bindings):
             if not (isinstance(binding, tuple) and len(binding) == 2):
@@ -418,6 +471,57 @@ def _rebuild_scoped(form, rewrite):
     raise AssertionError(f"not a binding form: {operator!r}")
 
 
+class _LexicalReference(str):
+    """Compiler name of a template identifier resolved at its definition site."""
+
+
+@dataclass(eq=False, frozen=True)
+class _LocalKeyword:
+    """A local syntax binding retained until a nested template is instantiated."""
+
+    table: dict
+    name: str
+
+
+def _rewrite_rules(form, renames):
+    """Attach definition-site bindings to free occurrences in rule templates."""
+    captures = {
+        name: _LexicalReference(value) if isinstance(value, str) else value
+        for name, value in renames.items()
+    }
+    return _rebuild_scoped(
+        form, lambda item, shadowed: rename_locals(item, _without(captures, shadowed))
+    )
+
+
+def syntax_captures(body, candidates):
+    """Find enclosing variables referenced freely by local syntax-rules templates."""
+    found = set()
+
+    def visit(form, visible, in_template=False):
+        if not visible:
+            return
+        if isinstance(form, str):
+            if in_template and form in visible:
+                found.add(form)
+            return
+        if not isinstance(form, tuple) or not form or form[0] in _QUOTE_HEADS:
+            return
+        in_template = in_template or form[0] == "syntaxQzH_rules"
+        parts = _scoped_parts(form)
+        if parts is None:
+            for item in form:
+                visit(item, visible, in_template)
+        else:
+            for item, shadowed in parts:
+                visit(item, visible - shadowed, in_template)
+
+    visible = set(candidates) - _body_definition_names(body)
+    for form in body:
+        visit(form, visible)
+    return found
+
+
 def _rewrite_internal_definition_references(form, cells):
     if isinstance(form, str):
         return _rewrite_internal_definition_symbol(form, cells)
@@ -428,6 +532,11 @@ def _rewrite_internal_definition_references(form, cells):
     operator = form[0]
     if operator in _QUOTE_HEADS:
         return form
+
+    if operator == "syntaxQzH_rules":
+        return _rewrite_rules(
+            form, {name: cell_ref_form(cell) for name, cell in cells.items()}
+        )
 
     if (
         operator in {"setQzBANG_", "set!"}
@@ -506,12 +615,19 @@ def rename_locals(form, renames):
             return renames[form]
         for name, new_name in renames.items():
             prefix = f"{name}."
-            if form.startswith(prefix) and not form.startswith(f"{name}.."):
+            if isinstance(new_name, str) and form.startswith(prefix) and not form.startswith(f"{name}.."):
                 return new_name + form[len(name) :]
         return form
 
     if not isinstance(form, tuple) or not form or form[0] in _QUOTE_HEADS:
         return form
+
+    if isinstance(form[0], str) and form[0] in renames:
+        # A lexical procedure can have the spelling of a binding form.
+        return (renames[form[0]], *(rename_locals(item, renames) for item in form[1:]))
+
+    if form[0] == "syntaxQzH_rules":
+        return _rewrite_rules(form, renames)
 
     if _scoped_parts(form) is not None:
         return _rebuild_scoped(
@@ -609,7 +725,7 @@ def _pattern_variables(pattern, literals):
             if not _is_ellipsis(item):
                 result.update(_pattern_variables(item, literals))
         return result
-    if _is_symbol(pattern) and pattern != WILDCARD and pattern not in literals:
+    if _is_symbol(pattern) and pattern not in (WILDCARD, ".") and pattern not in literals:
         return {pattern}
     return set()
 
@@ -631,11 +747,11 @@ def _append_repeated_bindings(bindings, repeated_vars, local_bindings):
 def _match_atom(pattern, form, literals, bindings):
     # Match one non-list pattern atom.
     if _is_symbol(pattern):
-        if pattern == WILDCARD:
-            return
         if pattern in literals:
             if pattern != form:
                 raise MatchFailure
+            return
+        if pattern == WILDCARD:
             return
         _bind_variable(bindings, pattern, form)
         return
@@ -654,6 +770,22 @@ def _match_sequence(pattern, form, literals, bindings):
     # binding shape must remain regular. Later template expansion validates that
     # repeated variables are only used under a compatible number of ellipses.
     if not isinstance(form, tuple):
+        raise MatchFailure
+
+    if len(pattern) >= 2 and pattern[-2] == ".":
+        fixed, tail_pattern = pattern[:-2], pattern[-1]
+        dotted = len(form) >= 2 and form[-2] == "."
+        items, tail = (form[:-2], form[-1]) if dotted else (form, ())
+        count = len(items) if any(map(_is_ellipsis, fixed)) else len(fixed)
+        if count > len(items):
+            raise MatchFailure
+        _match_sequence(fixed, items[:count], literals, bindings)
+        rest = items[count:]
+        if dotted:
+            rest = (*rest, ".", tail) if rest else tail
+        _match(tail_pattern, rest, literals, bindings)
+        return
+    if "." in form:
         raise MatchFailure
 
     ellipsis_positions = [
@@ -745,6 +877,9 @@ def _validate_template_ellipsis(template, bindings, depth=0):
             raise SyntaxError(f"repeated variable {template!r} used outside ellipsis")
         return
 
+    if len(template) == 2 and _is_ellipsis(template[0]):
+        return
+
     index = 0
     while index < len(template):
         item = template[index]
@@ -813,11 +948,12 @@ def _expand_atom(
     repeat_path,
     introduced,
     stable_identifiers,
-    qualified_identifiers,
 ):
     # Replace a pattern variable with its matched form. Non-pattern symbols are
     # either stable global/core identifiers or introduced identifiers that must
     # be renamed to avoid accidental capture.
+    if isinstance(template, _LexicalReference):
+        return str(template)
     if _is_symbol(template) and template in bindings:
         value = bindings[template]
         if isinstance(value, list):
@@ -832,8 +968,6 @@ def _expand_atom(
                 )
             return value
         return value
-    if _is_symbol(template) and template in qualified_identifiers:
-        return qualified_identifiers[template]
     if _is_symbol(template) and not _is_stable_identifier(template, stable_identifiers):
         return _introduced_identifier(template, introduced)
     return template
@@ -845,7 +979,6 @@ def _expand_sequence(
     repeat_path,
     introduced,
     stable_identifiers,
-    qualified_identifiers,
 ):
     # Expand one template tuple, splicing repeated template fragments into the
     # surrounding tuple when followed by `...`.
@@ -866,7 +999,6 @@ def _expand_sequence(
                         repeat_path + (repeated_index,),
                         introduced,
                         stable_identifiers,
-                        qualified_identifiers,
                     )
                 )
             index += 2
@@ -879,7 +1011,6 @@ def _expand_sequence(
                 repeat_path,
                 introduced,
                 stable_identifiers,
-                qualified_identifiers,
             )
         )
         index += 1
@@ -893,30 +1024,31 @@ def _expand(
     repeat_path=(),
     introduced=None,
     stable_identifiers=None,
-    qualified_identifiers=None,
 ):
     # Dispatch between atom and tuple template expansion.
     if introduced is None:
         introduced = {}
     if stable_identifiers is None:
         stable_identifiers = syntax_rules_stable_identifiers()
-    if qualified_identifiers is None:
-        qualified_identifiers = {}
     if isinstance(template, tuple):
+        if len(template) == 2 and _is_ellipsis(template[0]):
+            token = _ellipsis_identifier.set(_NO_ELLIPSIS)
+            try:
+                return _expand(template[1], bindings, repeat_path, introduced, stable_identifiers)
+            finally:
+                _ellipsis_identifier.reset(token)
         if not repeat_path:
             _validate_template_ellipsis(template, bindings)
         if template and template[0] in _QUOTE_HEADS:
             # Quoted template data names symbols, not bindings: substitute
             # pattern variables but leave every other identifier as written.
             stable_identifiers = _ALL_IDENTIFIERS
-            qualified_identifiers = {}
         return _expand_sequence(
             template,
             bindings,
             repeat_path,
             introduced,
             stable_identifiers,
-            qualified_identifiers,
         )
     return _expand_atom(
         template,
@@ -924,48 +1056,47 @@ def _expand(
         repeat_path,
         introduced,
         stable_identifiers,
-        qualified_identifiers,
     )
 
 
 def make_syntax_rules_transformer(
-    name, literals, rules, stable_identifiers=None, qualified_identifiers=None
+    name, literals, rules, stable_identifiers=None, qualified_identifiers=None, *, ellipsis=Ellipsis
 ):
     # Build a Hissp macro function implementing one syntax-rules transformer.
     #
     # Hissp macro functions receive only the call arguments, not the operator
     # itself. Scheme syntax-rules patterns include the keyword in the first
     # position, so we reconstruct `(name . args)` before matching.
-    if not isinstance(literals, tuple):
-        raise SyntaxError("syntax-rules literals must be a list")
-
+    transformer_form = ("syntaxQzH_rules", literals, *rules)
+    if qualified_identifiers:
+        transformer_form = _rewrite_rules(transformer_form, qualified_identifiers)
+    literals, rules = _syntax_rules_form_parts(transformer_form)
     stable_identifiers = syntax_rules_stable_identifiers(stable_identifiers or ())
-    qualified_identifiers = qualified_identifiers or {}
     literal_set = set(literals)
-    literal_set.add(name)
 
-    if not rules:
-        raise SyntaxError("syntax-rules requires at least one rule")
-
-    for rule in rules:
-        if not isinstance(rule, tuple) or len(rule) != 2:
-            raise SyntaxError("each syntax-rules clause must be (pattern template)")
-
-    def transformer(*args):
-        form = (name, *args)
+    def expand_call(args):
         for pattern, template in rules:
             bindings = {}
             try:
-                _match(pattern, form, literal_set, bindings)
+                if not isinstance(pattern, tuple) or not pattern:
+                    raise SyntaxError("macro pattern requires a leading keyword")
+                _match(pattern[1:], args, literal_set, bindings)
             except MatchFailure:
                 continue
             return _expand(
                 template,
                 bindings,
                 stable_identifiers=stable_identifiers,
-                qualified_identifiers=qualified_identifiers,
             )
         raise SyntaxError(f"no syntax-rules pattern matched for {name}")
+
+    def transformer(*args):
+        marker = _NO_ELLIPSIS if ellipsis in literal_set else ellipsis
+        token = _ellipsis_identifier.set(marker)
+        try:
+            return expand_call(args)
+        finally:
+            _ellipsis_identifier.reset(token)
 
     transformer.__name__ = str(name)
     return transformer
@@ -982,7 +1113,15 @@ def _syntax_rules_form_parts(transformer_form):
         raise SyntaxError("expected a syntax-rules transformer")
     if len(transformer_form) < 3:
         raise SyntaxError("syntax-rules requires literals and at least one rule")
-    return transformer_form[1], transformer_form[2:]
+    start = 1 if isinstance(transformer_form[1], tuple) else 2
+    literals, *rules = transformer_form[start:]
+    if not isinstance(literals, tuple):
+        raise SyntaxError("syntax-rules literals must be a list")
+    if not rules:
+        raise SyntaxError("syntax-rules requires at least one rule")
+    if any(not isinstance(rule, tuple) or len(rule) != 2 for rule in rules):
+        raise SyntaxError("each syntax-rules clause must be (pattern template)")
+    return literals, rules
 
 
 def _syntax_case_transformer(name, transformer_form, env):
@@ -1024,7 +1163,7 @@ def _plain_forms(form):
 
 
 def make_transformer_from_form(
-    name, transformer_form, stable_identifiers=None, env=None
+    name, transformer_form, stable_identifiers=None, env=None, *, local_names=()
 ):
     # Shared constructor for `define-syntax` and `let-syntax`.
     if (
@@ -1034,38 +1173,38 @@ def make_transformer_from_form(
     ):
         return _syntax_case_transformer(name, transformer_form, env)
 
-    qualified_identifiers = {}
-    if env is not None:
-        # Names already bound where the macro is defined should keep that
-        # definition-site spelling in the expansion. This is the practical piece
-        # of Scheme hygiene that lets a macro like SRFI-64 `test-group` expand
-        # to its helper procedures (`test-begin`, `test-end`, etc.) without
-        # treating them as caller-local identifiers to be gensymed.
-        stable_identifiers = set(stable_identifiers or ()).union(env.keys())
-        module_name = env.get("__name__")
-        if isinstance(module_name, str) and module_name != "__main__":
-            qualified_identifiers = {
-                symbol: f"{module_name}..{symbol}"
-                for symbol in env
-                if (
-                    isinstance(symbol, str)
-                    and symbol not in DEFAULT_STABLE_IDENTIFIERS
-                    and not symbol.startswith("__")
-                    and symbol not in {"_macro_"}
-                )
-            }
-
-        # Syntax-only bindings live in Hissp's macro namespace. Qualify them
-        # at the definition site so exported macros can use private helpers.
-        namespace = env.get("_macro_")
-        if namespace is not None and isinstance(module_name, str):
-            for symbol in vars(namespace).keys() - env.keys() - DEFAULT_STABLE_IDENTIFIERS:
-                qualified_identifiers[symbol] = f"{module_name}.._macro_.{symbol}"
-
     literals, rules = _syntax_rules_form_parts(transformer_form)
-    return make_syntax_rules_transformer(
-        name, literals, rules, stable_identifiers, qualified_identifiers
-    )
+    qualified = {}
+    if env is not None and isinstance(module := env.get("__name__"), str):
+        namespace = env.get("_macro_")
+        macros = vars(namespace) if namespace is not None else {}
+        for symbol, value in env.items():
+            if not isinstance(symbol, str):
+                continue
+            if symbol.startswith("__") or symbol == "_macro_" or symbol in local_names:
+                continue
+            if symbol in DEFAULT_STABLE_IDENTIFIERS and not callable(value):
+                continue
+            qualified[symbol] = f"{module}..{symbol}"
+        for symbol in (
+            macros.keys() - env.keys() - DEFAULT_STABLE_IDENTIFIERS - set(local_names)
+        ):
+            qualified[symbol] = f"{module}.._macro_.{symbol}"
+
+    marker = Ellipsis if isinstance(transformer_form[1], tuple) else transformer_form[1]
+    return make_syntax_rules_transformer(name, literals, rules, stable_identifiers, qualified, ellipsis=marker)
+
+
+def rename_let_bindings(bindings, body, extra_names):
+    """Give selected let bindings unique names before expanding their body."""
+    from hissp_scheme.macro.inline import fresh_let_name
+
+    shadowed = _macro_names() | extra_names
+    aliases = {name: fresh_let_name(name) for name, _ in bindings if name in shadowed}
+    if not aliases:
+        return bindings, body
+    bindings = tuple((aliases.get(name, name), value) for name, value in bindings)
+    return bindings, tuple(rename_locals(item, aliases) for item in body)
 
 
 def _expand_local_macros(form, local_macros):
@@ -1079,12 +1218,31 @@ def _expand_local_macros(form, local_macros):
     if operator in _QUOTE_HEADS:
         return form
 
+    if isinstance(operator, _LocalKeyword):
+        return _expand_local_macros(operator.table[operator.name](*form[1:]), local_macros)
     if isinstance(operator, str) and operator in local_macros:
         # A local transformer can expand into another local macro call. Because
         # recursive expansion uses the same completed `local_macros` table,
         # `letrec-syntax`-style mutual references work here.
         return _expand_local_macros(local_macros[operator](*form[1:]), local_macros)
 
+    # Resolve caller-written keyword references before inserting templates
+    # that may use the same spelling for definition-site syntax.
+    if operator == "let" and len(form) >= 3 and isinstance(form[1], tuple):
+        bindings, body = rename_let_bindings(form[1], form[2:], local_macros.keys())
+        form = (operator, bindings, *body)
+
+    if operator == "syntaxQzH_rules":
+        return _rewrite_rules(
+            form, {name: _LocalKeyword(local_macros, name) for name in local_macros}
+        )
+    if _scoped_parts(form) is not None:
+        return _rebuild_scoped(
+            form,
+            lambda item, shadowed: _expand_local_macros(
+                item, _without(local_macros, shadowed)
+            ),
+        )
     return tuple(_expand_local_macros(item, local_macros) for item in form)
 
 
@@ -1102,11 +1260,13 @@ def _local_macro_table(bindings, stable_identifiers, procedure):
         and len(binding) == 2
         and isinstance(binding[0], str)
     }
+    recursive_names = local_names if procedure != "let-syntax" else set()
     stable_identifiers = syntax_rules_stable_identifiers(stable_identifiers).union(
-        local_names
+        recursive_names
     )
 
     local_macros = {}
+    recursive_keywords = {name: _LocalKeyword(local_macros, name) for name in recursive_names}
     for binding in bindings:
         if not isinstance(binding, tuple) or len(binding) != 2:
             raise SyntaxError(f"{procedure} bindings must be (name transformer) pairs")
@@ -1115,8 +1275,14 @@ def _local_macro_table(bindings, stable_identifiers, procedure):
             raise SyntaxError(f"{procedure} binding names must be symbols")
         if name in local_macros:
             raise SyntaxError(f"duplicate {procedure} binding: {name}")
+        if (
+            recursive_keywords
+            and isinstance(transformer_form, tuple)
+            and transformer_form[:1] == ("syntaxQzH_rules",)
+        ):
+            transformer_form = _rewrite_rules(transformer_form, recursive_keywords)
         local_macros[name] = make_transformer_from_form(
-            name, transformer_form, stable_identifiers
+            name, transformer_form, stable_identifiers, ENV.get(), local_names=recursive_names
         )
     return local_macros
 
@@ -1157,7 +1323,8 @@ def _split_internal_syntax_definitions(body):
             syntax_forms.append(form)
             continue
 
-        scanning_definitions = False
+        if not _is_define_form(form):
+            scanning_definitions = False
         if _is_define_syntax_form(form):
             raise SyntaxError(
                 "internal define-syntax must appear before body expressions"
@@ -1185,7 +1352,7 @@ def _split_internal_runtime_definitions(body):
     return tuple(definition_forms), tuple(body_forms)
 
 
-def _expand_internal_runtime_definitions(body):
+def _expand_internal_runtime_definitions(body, cells=None):
     definition_forms, body_forms = _split_internal_runtime_definitions(body)
     if not definition_forms:
         return body
@@ -1194,7 +1361,8 @@ def _expand_internal_runtime_definitions(body):
     if len(set(names)) != len(names):
         raise SyntaxError("duplicate internal define name")
 
-    cells = {name: _new_cell_name(name) for name in names}
+    cells = dict(cells or {})
+    cells.update((name, _new_cell_name(name)) for name in names if name not in cells)
     cell_names = tuple(cells.values())
     cell_values = tuple(
         ("hissp_scheme.macro.syntax_rules..cell", "QzHASH_f") for _ in cell_names
@@ -1230,18 +1398,20 @@ def expand_body_definitions(body, stable_identifiers=None):
     # Hissp. Runtime definitions remain ordinary body forms; only
     # `define-syntax` is consumed here because it is a compile-time binding.
     stable_identifiers = syntax_rules_stable_identifiers(stable_identifiers or ())
-    syntax_forms, body_forms = _split_internal_syntax_definitions(
-        _splice_begin_forms(body)
-    )
+    cells = {}
+    while True:
+        syntax_forms, body_forms = _split_internal_syntax_definitions(_splice_begin_forms(body))
+        if not syntax_forms:
+            return _expand_internal_runtime_definitions(body_forms, cells)
 
-    if not syntax_forms:
-        return _expand_internal_runtime_definitions(body_forms)
-
-    local_macros = _internal_syntax_table(syntax_forms, stable_identifiers)
-    expanded_body = tuple(
-        _expand_local_macros(form, local_macros) for form in body_forms
-    )
-    return _expand_internal_runtime_definitions(expanded_body)
+        definition_names = {_definition_name(form) for form in body_forms if _is_define_form(form)}
+        captured = syntax_captures(syntax_forms, definition_names)
+        cells.update((name, _new_cell_name(name)) for name in sorted(captured - cells.keys()))
+        if cells:
+            syntax_forms = tuple(_rewrite_internal_definition_references(form, cells) for form in syntax_forms)
+        local_macros = _internal_syntax_table(syntax_forms, stable_identifiers)
+        # Expansion may produce new definitions, directly or inside begin.
+        body = tuple(_expand_local_macros(form, local_macros) for form in body_forms)
 
 
 def _splice_begin_forms(body):
@@ -1273,16 +1443,22 @@ def expand_sequence(body, stable_identifiers=None):
     if not syntax_forms:
         return body_forms
     local_macros = _internal_syntax_table(syntax_forms, stable_identifiers)
-    return tuple(_expand_local_macros(form, local_macros) for form in body_forms)
+    expanded = tuple(_expand_local_macros(form, local_macros) for form in body_forms)
+    if all(_is_define_form(form) for form in body_forms):
+        # Publish the syntax bindings too. Execute in source order so a
+        # transformer constructed at run time sees preceding helper values.
+        values = iter(expanded)
+        return tuple(form if _is_define_syntax_form(form) else next(values) for form in body)
+    return expanded
 
 
 def expand_let_syntax(bindings, body, stable_identifiers=None):
     # Expand a Scheme `(let-syntax ((name transformer) ...) body ...)`.
     #
     # The expansion is lexical and non-leaking. For this subset, transformer
-    # initializers are syntax-rules data, so there is no runtime initializer
-    # scope distinction from `letrec-syntax`; body expansion gets the completed
-    # local table.
+    # initializers are syntax-rules data with no runtime initializer
+    # expressions to evaluate. Their free references still use the enclosing
+    # environment, including an outer binding with the same name.
     return _expand_local_syntax("let-syntax", bindings, body, stable_identifiers)
 
 

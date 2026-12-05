@@ -19,11 +19,14 @@ from scheme_pairs import Pair, py_to_list
 
 from hissp_scheme.runtime import control_runtime
 from hissp_scheme.runtime.arithmetic import mul
+from hissp_scheme.runtime.exact_complex import ExactComplex
+from hissp_scheme.runtime.printer import write_string
 from hissp_scheme.runtime.numeric_syntax import _normalize
 from hissp_scheme.runtime.symbols import Symbol
 
 _EXACT_TYPES = (int, Fraction)
-_NUMBER_TYPES = (int, Fraction, float, complex)
+_NUMBER_TYPES = (int, Fraction, float, complex, ExactComplex)
+_EXACT_NUMBERS = (*_EXACT_TYPES, ExactComplex)
 
 
 # Equivalence
@@ -35,7 +38,7 @@ def number_q(value):
 
 def exact_q(value):
     _check_number(value, "exact?")
-    return isinstance(value, _EXACT_TYPES)
+    return isinstance(value, _EXACT_NUMBERS)
 
 
 def eq_q(first, second):
@@ -56,7 +59,7 @@ def eqv_q(first, second):
         return False
     if isinstance(first, _NUMBER_TYPES) and isinstance(second, _NUMBER_TYPES):
         return (
-            isinstance(first, _EXACT_TYPES) == isinstance(second, _EXACT_TYPES)
+            isinstance(first, _EXACT_NUMBERS) == isinstance(second, _EXACT_NUMBERS)
             and first == second
         )
     if first_type is str and second_type is str:
@@ -100,7 +103,7 @@ def complex_q(value):
 
 
 def real_q(value):
-    return number_q(value) and not isinstance(value, complex)
+    return number_q(value) and not isinstance(value, (complex, ExactComplex))
 
 
 def rational_q(value):
@@ -121,7 +124,7 @@ def integer_q(value):
 
 def inexact_q(value):
     _check_number(value, "inexact?")
-    return not isinstance(value, _EXACT_TYPES)
+    return not isinstance(value, _EXACT_NUMBERS)
 
 
 def exact_integer_q(value):
@@ -279,8 +282,8 @@ round_ = _rounder(round)
 
 def inexact(value):
     _check_number(value, "inexact")
-    if isinstance(value, complex):
-        return value
+    if isinstance(value, (complex, ExactComplex)):
+        return complex(value)
     return float(value)
 
 
@@ -341,7 +344,10 @@ def sqrt(value):
         root = _exact_sqrt(value)
         if root is not None:
             return root
-    if isinstance(value, complex) or value < 0:
+    if isinstance(value, (complex, ExactComplex)) or value < 0:
+        # Follow the principal root on the negative real axis.
+        if isinstance(value, complex) and value.imag == 0 and value.real < 0:
+            value = complex(value.real, 0.0)
         result = cmath.sqrt(value)
         if isinstance(value, _EXACT_TYPES) and result.real == 0:
             root = _exact_sqrt(-value)
@@ -370,12 +376,12 @@ def expt(base, exponent):
 
 
 def exp(value):
-    return cmath.exp(value) if isinstance(value, complex) else math.exp(value)
+    return cmath.exp(value) if isinstance(value, (complex, ExactComplex)) else math.exp(value)
 
 
 def _real_or_complex(real_function, complex_function):
     def function(value):
-        if isinstance(value, complex):
+        if isinstance(value, (complex, ExactComplex)):
             return complex_function(value)
         try:
             return real_function(value)
@@ -395,13 +401,13 @@ acos = _real_or_complex(math.acos, cmath.acos)
 
 def atan(y, x=None):
     if x is None:
-        return cmath.atan(y) if isinstance(y, complex) else math.atan(y)
+        return cmath.atan(y) if isinstance(y, (complex, ExactComplex)) else math.atan(y)
     return math.atan2(y, x)
 
 
 def log(value, base=None):
     if base is None:
-        if isinstance(value, complex) or value < 0:
+        if isinstance(value, (complex, ExactComplex)) or value < 0:
             return cmath.log(value)
         return math.log(value)
     return log(value) / log(base)
@@ -433,15 +439,13 @@ def number_to_string(value, radix=10):
             f"{_int_to_string(value.numerator, radix)}"
             f"/{_int_to_string(value.denominator, radix)}"
         )
+    if isinstance(value, ExactComplex):
+        real = number_to_string(value.real, radix)
+        imag = number_to_string(abs(value.imag), radix)
+        return real + ("-" if value.imag < 0 else "+") + imag + "i"
     if radix != 10:
         raise ValueError("number->string: inexact numbers only support radix 10")
-    if isinstance(value, float):
-        if math.isnan(value):
-            return "+nan.0"
-        if math.isinf(value):
-            return "+inf.0" if value > 0 else "-inf.0"
-        return repr(value)
-    return repr(value)
+    return write_string(value)
 
 
 # Lists

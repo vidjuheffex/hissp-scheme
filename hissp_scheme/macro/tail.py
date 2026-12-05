@@ -29,6 +29,8 @@ from hissp_scheme.macro.syntax_rules import (
     box_assigned_locals,
     expand_body_definitions,
     rename_locals,
+    rename_let_bindings,
+    syntax_captures,
     syntax_rules_stable_identifiers,
 )
 from hissp_scheme.runtime.scheme_bootstrap_runtime import (
@@ -226,6 +228,13 @@ _macro_ = SimpleNamespace(tail=tail, scope=scope, do_steps=do_steps, do_if=if_fo
 def procedure_body(formals, body):
     """Expand a Scheme body into the Hissp body of a procedure's raw lambda."""
 
+    captured = syntax_captures(body, _formal_names(formals))
+    if captured:
+        # Keep the public formals and give captured values distinct lexical
+        # bindings inside the procedure, including dotted rest parameters.
+        doc = body[:1] if body and is_hissp_string(body[0]) else ()
+        bindings = tuple((name, name) for name in sorted(captured))
+        body = (*doc, ("let", bindings, *body[len(doc):]))
     expanded = expand_body_definitions(body, syntax_rules_stable_identifiers())
     boxed = box_assigned_locals(_formal_names(formals), expanded)
     if boxed:
@@ -267,6 +276,9 @@ def let_form(bindings, body):
     """
 
     _check_bindings(bindings, "let")
+    names = [name for name, _ in bindings]
+    captured = syntax_captures(body, names)
+    bindings, body = rename_let_bindings(bindings, body, captured)
     names = [name for name, _ in bindings]
     expanded = expand_body_definitions(body, syntax_rules_stable_identifiers())
     if assigned_locals(names, expanded):

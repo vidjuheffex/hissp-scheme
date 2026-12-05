@@ -81,6 +81,8 @@ file uploads. [Fetch API and examples](docs/fetch.md)
 uv run scheme-test
 ```
 
+The default command also runs the [pinned Chibi R7RS overlap suite](tests/chibi/README.md) in addition to the local tests. The [exclusion guide](tests/chibi/README.md#why-some-upstream-cases-are-excluded) lists the omitted cases and explains each dependency or behavior difference.
+
 To run the focused Fetch and futures suites, transport tests, and 100%
 coverage check for both libraries and the Fetch runtime, run
 `uv run --with coverage python tests/cover_fetch_futures.py`.
@@ -419,7 +421,8 @@ Implemented or usable:
 - Parameters: `make-parameter` and `parameterize`.
 - Macro system: `define-syntax`, `syntax-rules`, `let-syntax`,
   `letrec-syntax`, and the internal `syntax-case` hook used for procedural
-  transformers. Quoted data in a `syntax-rules` template keeps its symbols as
+  transformers. A local macro can read and update a variable from its definition
+  site even when its caller binds the same name. Quoted data in a `syntax-rules` template keeps its symbols as
   written (`'(tag x)` expands to the symbol `tag`, with `x` substituted).
 - Data basics: booleans, quoted/quasiquoted Scheme lists, mutable pairs, core
   selectors/mutators, and mutable vectors. `(scheme base)` has the two-level
@@ -433,7 +436,7 @@ Implemented or usable:
 - Equivalence: R7RS `eq?`, `eqv?` (exactness-aware for numbers), and
   `equal?` (structural over pairs, vectors, and strings). `case` uses `eqv?`.
 - Numbers: exact integers and rationals (`fractions.Fraction`, reader syntax
-  `1/2`), inexact floats and complex numbers, `+inf.0`/`-inf.0`/`+nan.0`, and
+  `1/2`), exact rectangular complex numbers such as `1/2+3/4i`, inexact floats and complex numbers, `+inf.0`/`-inf.0`/`+nan.0`, and
   `#x`/`#b`/`#o`/`#e`/`#i` prefixes. `/` of exact numbers stays exact.
   Arithmetic and comparisons are variadic. Base has the R7RS numeric
   procedures (`exact`, `inexact`, `quotient`, `floor/`, `exact-integer-sqrt`,

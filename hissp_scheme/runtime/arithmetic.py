@@ -11,7 +11,7 @@ from __future__ import annotations
 import math
 from fractions import Fraction
 
-from hissp_scheme.runtime.numeric_syntax import _normalize
+from hissp_scheme.runtime.numeric_syntax import ExactComplex, _normalize
 
 _EXACT_TYPES = (int, Fraction)
 
@@ -56,7 +56,7 @@ def _divide(first, second):
     try:
         return first / second
     except ZeroDivisionError:
-        if isinstance(first, complex) or isinstance(second, complex):
+        if isinstance(first, (ExactComplex, complex)) or isinstance(second, (ExactComplex, complex)):
             raise
         numerator = float(first)
         if numerator == 0 or math.isnan(numerator):
