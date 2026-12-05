@@ -367,6 +367,9 @@ class SchemeParser(Parser):
         return form
 
     def bare(self, v: str):
+        if getattr(self.lissp, "scheme_symbols", False) and v in {"None", "True", "False"}:
+            # Preserve the spelling for quote before Hissp applies literal_eval.
+            return v
         if getattr(self.lissp, "scheme_quote_lists", False):
             if v.startswith("#\\"):
                 return f"({_character_literal(v)!r})"

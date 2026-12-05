@@ -17,6 +17,15 @@
   (test-equal "quote nested" (list 1 (list 2 3)) '(1 (2 3)))
   (test-equal "quote dotted" (cons 1 2) '(1 . 2))
 
+  (test-assert "quoted Python constant names are interned symbols"
+    (and (eq? 'None (string->symbol "None"))
+         (eq? 'True (string->symbol "True"))
+         (eq? 'False (string->symbol "False"))))
+  (test-equal "quoted list distinguishes identifiers from booleans"
+              (list (string->symbol "None") (string->symbol "True")
+                    (string->symbol "False") #t #f)
+              (quote (None True False #t #f)))
+
   (define quasiquote-value 9)
   (define quasiquote-splice (list 2 3))
   (test-equal "quasiquote unquote" '(1 9 3) `(1 ,quasiquote-value 3))
