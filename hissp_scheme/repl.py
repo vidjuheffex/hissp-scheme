@@ -15,6 +15,7 @@ from hissp.reader import SoftSyntaxError
 
 from hissp_scheme.build import DEFAULT_BUILD_DIR, build_core_libraries
 from hissp_scheme.runtime.printer import write_string
+from hissp_scheme.runtime.scheme_bootstrap_runtime import compiling_source
 from hissp_scheme.reader import (
     SCHEME_PRELUDE_TAG,
     SchemeFragmentLissp,
@@ -59,10 +60,32 @@ class SchemeREPL(InteractiveConsole):
     def runsource(
         self, source: str, filename: str = "<input>", symbol: str = "single"
     ) -> bool:
+        previous_hook = sys.displayhook
+        sys.displayhook = _scheme_displayhook
         try:
             self.lissp.filename = filename
             self.locals["__file__"] = filename
-            python = self.lissp.compile(source)
+            with compiling_source(filename):
+                # The console retries incomplete input with more lines. Finish
+                # reading before evaluating anything that could run twice.
+                forms = tuple(self.lissp.reads(source))
+                for form in self.lissp.top_level_forms(forms):
+                    python = self.lissp.compiler.compile([form])
+                    if self.show_python:
+                        print(
+                            _sys_ps1(),
+                            python.replace("\n", f"\n{_sys_ps2()}"),
+                            sep="",
+                            file=sys.stderr,
+                        )
+                    compiled_name = (
+                        f"<Compiled Scheme of {filename}:\n"
+                        f"{self.lissp.compiler.linenos(python)}\n>"
+                    )
+                    code = self.compile(python, compiled_name, symbol)
+                    if code is None:
+                        raise SyntaxError("incomplete Python generated for Scheme form")
+                    exec(code, self.locals)
         except SoftSyntaxError:
             return True
         except CompileError as error:
@@ -72,28 +95,14 @@ class SchemeREPL(InteractiveConsole):
         except SyntaxError:
             self.showsyntaxerror()
             return False
+        except SystemExit:
+            raise
         except BaseException:
-            print(f"{_sys_ps1()}# Compilation failed!", file=sys.stderr)
             self.showtraceback()
-            return False
-
-        if self.show_python:
-            print(
-                _sys_ps1(),
-                python.replace("\n", f"\n{_sys_ps2()}"),
-                sep="",
-                file=sys.stderr,
-            )
-
-        compiled_name = (
-            f"<Compiled Scheme of {filename}:\n{self.lissp.compiler.linenos(python)}\n>"
-        )
-        previous_hook = sys.displayhook
-        sys.displayhook = _scheme_displayhook
-        try:
-            return super().runsource(python, compiled_name, symbol)
         finally:
             sys.displayhook = previous_hook
+
+        return False
 
     def raw_input(self, prompt: str = "") -> str:
         prompt = {sys.ps1: PS1, sys.ps2: PS2}.get(prompt, prompt)
