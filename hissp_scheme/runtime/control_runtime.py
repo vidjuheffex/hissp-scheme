@@ -3,10 +3,9 @@
 Scheme procedures compile to ordinary Python functions, so this module supplies
 the pieces Python lacks:
 
-- Proper tail calls. A call in tail position compiles to a `TailCall` value
-  instead of a Python call. Every Scheme procedure is wrapped by
-  `make_procedure`, whose entry loop keeps running tail calls until a real
-  value comes back, so tail calls never grow the Python stack.
+- Proper tail calls. A call in tail position compiles to a `TailCall` value.
+  Procedures that can return one run a trampoline until a real value comes
+  back, so tail calls never grow the Python stack.
 - Escape-only continuations. `call_cc` catches a private exception raised when
   its continuation is invoked. Once `call_cc` returns, the continuation is
   dead and invoking it raises `ContinuationError`.
@@ -20,8 +19,14 @@ which would cap non-tail recursion depth near the C recursion limit.
 
 from __future__ import annotations
 
+import inspect
 import sys
 import threading
+from functools import lru_cache
+from types import CellType, FunctionType
+from weakref import ref
+
+from bytecode import Bytecode
 
 # Non-tail Scheme recursion still uses the Python stack (a few frames per
 # Scheme call), so allow deeper recursion than CPython's default of 1000.
@@ -47,35 +52,72 @@ class TailCall:
         return f"TailCall({self.procedure!r}, *{self.args!r})"
 
 
-def make_procedure(raw, name=None):
-    """Wrap a compiled Scheme lambda body as a tail-call-driving procedure.
+_DOCSTRING_FLAG = getattr(inspect, "CO_HAS_DOCSTRING", 0)
 
-    `raw` may return a `TailCall`. The returned wrapper runs the trampoline, so
-    Python callers always get a plain value.
-    """
 
+def _procedure_code(source, qualname, doc):
+    """Share prepared code among closures created at the same source site."""
+    # A plain weak reference caches the hash of a potentially large code
+    # object. Include its identity because code equality ignores the filename.
+    return _cached_procedure_code(id(source), ref(source), qualname, doc)
+
+
+@lru_cache(maxsize=512)
+def _cached_procedure_code(_source_id, source_ref, qualname, doc):
+    code = source_ref()
+    name = code.co_name if code is _TRAMPOLINE_CODE else qualname.rsplit(".", 1)[-1]
+    if doc is not None or (
+        code.co_consts
+        and isinstance(code.co_consts[0], str)
+        and (not _DOCSTRING_FLAG or code.co_flags & _DOCSTRING_FLAG)
+    ):
+        # A lambda can load even its first constant. Reassemble its constant
+        # references when reserving that slot for the function's docstring.
+        body = Bytecode.from_code(code)
+        body.name = name
+        body.qualname = qualname
+        body.docstring = doc
+        if doc is None:
+            body.flags &= ~_DOCSTRING_FLAG
+        else:
+            body.flags |= _DOCSTRING_FLAG
+        return body.to_code()
+    return code.replace(co_name=name, co_qualname=qualname)
+
+
+def _trampoline(raw):
     def scheme_procedure(*args):
         result = raw(*args)
         while result.__class__ is TailCall:
             target = result.procedure
-            if target.__class__ is _FunctionType and target.__code__ is _PROCEDURE_CODE:
-                result = target._scheme_raw(*result.args)
-            else:
-                result = target(*result.args)
+            if _is_trampoline(target):
+                target = target._scheme_raw
+            result = target(*result.args)
         return result
 
-    scheme_procedure._scheme_raw = raw
-    name = name or getattr(raw, "__name__", "lambda")
-    scheme_procedure.__name__ = name
-    scheme_procedure.__qualname__ = getattr(raw, "__qualname__", name)
-    scheme_procedure.__doc__ = getattr(raw, "__doc__", None)
     return scheme_procedure
 
 
-_FunctionType = type(make_procedure)
-# Every wrapper shares this code object, which identifies Scheme procedures in
-# the trampoline without an attribute lookup that can fail.
-_PROCEDURE_CODE = make_procedure(lambda: None).__code__
+_TRAMPOLINE_CODE = _trampoline(None).__code__
+
+
+def _is_trampoline(target):
+    # functools.wraps can copy the wrapper's attributes onto a decorator.
+    return type(target) is FunctionType and (
+        getattr(target, "_scheme_trampoline_code", None) is target.__code__
+    )
+
+
+def make_procedure(raw, name=None):
+    """Wrap a Scheme body in a trampoline that drives tail calls to completion."""
+    name = name or getattr(raw, "__name__", "lambda")
+    code = _procedure_code(
+        _TRAMPOLINE_CODE, getattr(raw, "__qualname__", name), getattr(raw, "__doc__", None)
+    )
+    wrapper = FunctionType(code, globals(), name, closure=(CellType(raw),))
+    wrapper._scheme_trampoline_code = code
+    wrapper._scheme_raw = raw
+    return wrapper
 
 
 # Name that compiled procedure bodies use for `TailCall` (see
@@ -105,11 +147,18 @@ def compiled_procedure(raw, qualname=None, doc=None):
     """
 
     if qualname is not None:
-        name = qualname.rsplit(".", 1)[-1]
-        raw.__name__ = name
-        raw.__qualname__ = qualname
-        raw.__doc__ = doc
-        raw.__code__ = raw.__code__.replace(co_name=name)
+        # Setting metadata on a live function stops the world in free-threaded
+        # CPython 3.14. Initialize it from the code when creating the closure.
+        code = _procedure_code(raw.__code__, qualname, doc)
+        if sys.version_info >= (3, 13):
+            raw = FunctionType(
+                code, raw.__globals__, None, raw.__defaults__, raw.__closure__, raw.__kwdefaults__
+            )
+        else:
+            function = FunctionType(code, raw.__globals__, None, raw.__defaults__, raw.__closure__)
+            if raw.__kwdefaults__ is not None:
+                function.__kwdefaults__ = raw.__kwdefaults__
+            raw = function
     if TAIL_CALL_NAME not in raw.__code__.co_freevars:
         raw._scheme_procedure = True
         return raw
@@ -119,8 +168,8 @@ def compiled_procedure(raw, qualname=None, doc=None):
 def is_scheme_procedure(obj):
     """Whether `obj` is a procedure compiled from Scheme source."""
 
-    return obj.__class__ is _FunctionType and (
-        obj.__code__ is _PROCEDURE_CODE or getattr(obj, "_scheme_procedure", False)
+    return _is_trampoline(obj) or (
+        type(obj) is FunctionType and getattr(obj, "_scheme_procedure", False)
     )
 
 

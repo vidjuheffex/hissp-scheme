@@ -381,6 +381,12 @@
 ;; Python interop
 ;; ---------------------------------------------------------------------------
 
+(define (tc-make-documented value)
+  (lambda (use-value?) "Select a value." (if use-value? value "fallback")))
+
+(define (tc-make-forwarder target)
+  (lambda (x) "Forward a call." (target x)))
+
 (test-group "interop"
   (test-equal "scheme procedure as sorted key"
               (vector 3 2 1)
@@ -393,6 +399,17 @@
     (test-equal "closure metadata" '("lambda" "lambda" "Returns its argument.")
       (list (getattr f "__qualname__") (getattr (getattr f "__code__") "co_name")
             (getattr f "__doc__"))))
+  (let* ((a (tc-make-documented 1)) (b (tc-make-documented 2))
+         (forward-a (tc-make-forwarder a)) (forward-b (tc-make-forwarder b)))
+    (test-assert "closures from the same lambda reuse code"
+                 (eq? (getattr a "__code__") (getattr b "__code__")))
+    (test-equal "documented closures retain their cells and constants"
+                '(1 2 "fallback" "Select a value.")
+                (list (a #t) (b #t) (a #f) (getattr a "__doc__")))
+    (test-equal "documented trampolines retain their targets and metadata"
+                '(1 2 "lambda" "Forward a call.")
+                (list (forward-a #t) (forward-b #t)
+                      (getattr forward-a "__qualname__") (getattr forward-a "__doc__"))))
   (test-assert "procedure?" (procedure? tc-count-down))
   (test-equal "procedure name" "tc-count-down" (hissp..demunge (getattr tc-count-down "__name__"))))
 
