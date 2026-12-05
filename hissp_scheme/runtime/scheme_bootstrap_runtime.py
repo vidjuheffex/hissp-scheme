@@ -419,8 +419,12 @@ _scheme_include_forms = scheme_include_forms
 def library_form(env, name, clauses):
     """Build the expansion for `(define-library ...)`."""
 
+    return ("hissp.macros.._macro_.progn", *library_forms(env, clauses))
+
+
+def library_forms(env, clauses):
+    """Yield library declarations in source order and register exports last."""
     exports = []
-    forms = []
     seen_exports = set()
 
     def declare(clause):
@@ -438,39 +442,35 @@ def library_form(env, name, clauses):
                 exports.append(export)
         elif operator == "import":
             if body:
-                forms.append(import_form(body, env))
+                yield import_form(body, env)
         elif operator == "begin":
-            forms.extend(body)
+            yield from body
         elif operator == "include":
-            forms.extend(scheme_include_forms(body))
+            yield from scheme_include_forms(body)
         elif operator == "includeQzH_ci":
-            forms.extend(scheme_include_forms(body, fold_case=True))
+            yield from scheme_include_forms(body, fold_case=True)
         elif operator == "includeQzH_libraryQzH_declarations":
             for declaration in scheme_include_forms(body):
-                declare(declaration)
+                yield from declare(declaration)
         elif operator == "condQzH_expand":
             from hissp_scheme.macro.derived import cond_expand_clause_body
 
             for declaration in cond_expand_clause_body(
                 body, "define-library cond-expand"
             ):
-                declare(declaration)
+                yield from declare(declaration)
         else:
             raise SyntaxError(
                 f"unsupported define-library clause: {names.demunge(operator)}"
             )
 
     for clause in clauses:
-        declare(clause)
+        yield from declare(clause)
 
-    return (
-        "hissp.macros.._macro_.progn",
-        *forms,
-        (
-            "hissp_scheme.runtime.scheme_bootstrap_runtime..install_library_exports",
-            ("builtins..globals",),
-            ("quote", tuple(exports)),
-        ),
+    yield (
+        "hissp_scheme.runtime.scheme_bootstrap_runtime..install_library_exports",
+        ("builtins..globals",),
+        ("quote", tuple(exports)),
     )
 
 

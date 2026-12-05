@@ -18,7 +18,17 @@
   (import (scheme base))
   (include "include_value.scm"))
 
+(define-library (scheme test-local-syntax)
+  (export twice-result)
+  (import (scheme base))
+  (begin
+    (define-syntax twice
+      (syntax-rules () ((_ x) (+ x x))))
+    (define twice-result (twice 21))))
+
 (test-group "library/import"
+  (test-equal "use syntax defined earlier in a library" 42 twice-result)
+
   (test-equal "define-library include value"
               41
               included-library-value)

@@ -23,6 +23,7 @@ Scheme needs a trailing-`=` symbol: operator position.
 from __future__ import annotations
 
 import re
+import sys
 from contextvars import ContextVar
 from hashlib import sha256
 from pathlib import Path, PurePath
@@ -40,7 +41,7 @@ from hissp_scheme.macro.quote import (
     list_form,
 )
 from hissp_scheme.runtime.numeric_syntax import number_literal
-from hissp_scheme.runtime.scheme_bootstrap_runtime import compiling_source
+from hissp_scheme.runtime.scheme_bootstrap_runtime import compiling_source, library_forms
 
 
 SCHEME_PRELUDE_TAG = "scheme..prelude#:"
@@ -490,6 +491,23 @@ class SchemeLissp(Lissp):
             self.compiler = compiler(self.qualname, self.env, self.compiler.evaluate)
         return SchemeParser(self, tokens)
 
+    def top_level_forms(self, forms):
+        """Yield library body forms separately so each can bind syntax for the next."""
+        for form in forms:
+            if isinstance(form, tuple) and len(form) >= 2 and form[0] == "defineQzH_library":
+                bootstrap = sys.modules.get("scheme_bootstrap")
+                macro = getattr(getattr(bootstrap, "_macro_", None), form[0], None)
+                namespace = self.env.get("_macro_")
+                if macro is not None and getattr(namespace, form[0], None) is macro:
+                    yield from library_forms(self.env, form[2:])
+                    continue
+            yield form
+
+    def compile_source(self, code: str) -> str:
+        """Compile successive top-level forms in the current dialect."""
+        forms = self.reads(code)
+        return self.compiler.compile(self.top_level_forms(forms))
+
     def compile(self, code: str) -> str:
         previous = getattr(self, "scheme_quote_lists", False)
         previous_symbols = getattr(self, "scheme_symbols", False)
@@ -503,7 +521,7 @@ class SchemeLissp(Lissp):
             code = f"{SCHEME_PRELUDE_TAG}\n{code}"
         try:
             with compiling_source(self.filename):
-                return super().compile(code)
+                return self.compile_source(code)
         finally:
             self.scheme_quote_lists = previous
             self.scheme_symbols = previous_symbols
@@ -517,7 +535,7 @@ class SchemeFragmentLissp(SchemeLissp):
 
     def compile(self, code: str) -> str:
         with compiling_source(self.filename):
-            return Lissp.compile(self, code)
+            return self.compile_source(code)
 
 
 def evaluate_scheme_file(path: Path, env: dict) -> None:
@@ -528,7 +546,7 @@ def evaluate_scheme_file(path: Path, env: dict) -> None:
         env=env, qualname=env.get("__name__", "__main__"), filename=filename
     )
     with compiling_source(filename):
-        for form in reader.reads(_source_text(path)):
+        for form in reader.top_level_forms(reader.reads(_source_text(path))):
             # Execute directly so Scheme handlers receive errors from loaded code.
             python = reader.compiler.compile([form])
             exec(compile(python, filename, "exec"), env)
