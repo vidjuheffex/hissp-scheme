@@ -108,11 +108,13 @@ def _is_trampoline(target):
     )
 
 
-def make_procedure(raw, name=None):
+def make_procedure(raw, name=None, *, qualname=None, doc=None):
     """Wrap a Scheme body in a trampoline that drives tail calls to completion."""
     name = name or getattr(raw, "__name__", "lambda")
     code = _procedure_code(
-        _TRAMPOLINE_CODE, getattr(raw, "__qualname__", name), getattr(raw, "__doc__", None)
+        _TRAMPOLINE_CODE,
+        qualname or getattr(raw, "__qualname__", name),
+        getattr(raw, "__doc__", None) if doc is None else doc,
     )
     wrapper = FunctionType(code, globals(), name, closure=(CellType(raw),))
     wrapper._scheme_trampoline_code = code
@@ -123,6 +125,40 @@ def make_procedure(raw, name=None):
 # Name that compiled procedure bodies use for `TailCall` (see
 # `hissp_scheme.macro.tail.procedure_form`).
 TAIL_CALL_NAME = "_Qzscheme_tail_call"
+
+
+_INITIAL_TAG = object()
+
+
+class _NamedLetBinding:
+    """An invocation's strong reference to the tag and its shared assignment slot."""
+
+    __slots__ = ("procedure", "assigned")
+
+    def __init__(self, procedure, assigned):
+        self.procedure = procedure
+        self.assigned = assigned
+
+    def __getitem__(self, index):
+        value = self.assigned[index]
+        return self.procedure if value is _INITIAL_TAG else value
+
+    def __setitem__(self, index, value):
+        self.assigned[index] = value
+
+
+def named_let_procedure(raw, qualname, doc):
+    """Bind the named-let tag on entry, keeping the procedure itself acyclic."""
+    assigned = [_INITIAL_TAG]
+
+    def invoke(*args):
+        # The active call or pending TailCall owns the procedure at entry.
+        # An escaping Scheme closure keeps the binding (and procedure) alive.
+        return raw(_NamedLetBinding(procedure_ref(), assigned), *args)
+
+    procedure = make_procedure(invoke, qualname, doc=doc, qualname=qualname)
+    procedure_ref = ref(procedure)
+    return procedure
 
 
 def run_do(step, *args):

@@ -2,6 +2,7 @@
         (srfi 64)
         (srfi 177)
         (only (srfi 18) current-exception-handler)
+        (only weakref ref)
         (only hissp_scheme.runtime.control_runtime ContinuationError))
 
 ;; ---------------------------------------------------------------------------
@@ -137,6 +138,19 @@
   (test-equal "named let" '(3 2 1)
               (let build ((n 1) (acc '()))
                 (if (> n 3) acc (build (+ n 1) (cons n acc)))))
+  (test-equal "named let releases its recursive procedure" #f
+              (let ((weak (let loop ((n 1))
+                            (if (= n 0) (ref loop) (loop 0)))))
+                (procedure? (weak))))
+  (test-equal "escaped closure keeps the named let callable" 42
+              (let ((resume (let loop ((n 0))
+                              (if (= n 0) (lambda () (loop 42)) n))))
+                (resume)))
+  (test-equal "named let assignment is shared across invocations" 'changed
+              (let loop ((read-tag #f))
+                (if read-tag
+                    (begin (set! loop 'changed) (read-tag))
+                    (loop (lambda () loop)))))
   (test-equal "do with body" '(2 1 0)
               (let ((acc '()))
                 (do ((i 0 (+ i 1)))

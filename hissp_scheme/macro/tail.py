@@ -24,7 +24,10 @@ from hissp.compiler import Compiler, ENV, macroexpand1
 from hissp_scheme.runtime import control_runtime
 from hissp_scheme.macro.inline import compile_subform, fresh_let_name, if_form, sequence_form
 from hissp_scheme.macro.syntax_rules import (
+    _CELL_SET_BINDING,
     _formal_names,
+    _new_cell_name,
+    _rewrite_internal_definition_references,
     assigned_locals,
     box_assigned_locals,
     expand_body_definitions,
@@ -242,7 +245,7 @@ def procedure_body(formals, body):
     return scheme_body(formals, boxed)
 
 
-def procedure_form(name, formals, body):
+def procedure_form(name, formals, body, *, constructor="compiled_procedure"):
     """Hissp form evaluating to a Scheme procedure.
 
     `name` is the munged Python name for `define`, or `None` for `lambda`.
@@ -257,7 +260,7 @@ def procedure_form(name, formals, body):
         "hissp.macros.._macro_.let",
         (TAIL_CALL, "hissp_scheme.runtime.control_runtime..TailCall"),
         (
-            "hissp_scheme.runtime.control_runtime..compiled_procedure",
+            f"hissp_scheme.runtime.control_runtime..{constructor}",
             # A procedure's own name counts as local in its body, since the
             # global may still hold an imported value it's replacing.
             (SCOPE, tuple(sorted(_formal_names(formals) | {name} - {None})), raw),
@@ -329,10 +332,18 @@ def named_let_form(tag, bindings, body):
     _check_bindings(bindings, "named let")
     names = tuple(name for name, _ in bindings)
     inits = tuple(value for _, value in bindings)
-    return (
-        ("letrec", ((tag, ("schemeQzH_lambda", names, *body)),), tag),
-        *inits,
+    # Pass the recursive binding into each invocation so the compiled body
+    # can capture it in escaping closures without owning its own procedure.
+    cell = _new_cell_name(tag)
+    _, _, *rewritten = _rewrite_internal_definition_references(
+        ("schemeQzH_lambda", names, *body), {tag: cell}
     )
+    procedure = (
+        "hissp.macros.._macro_.let",
+        _CELL_SET_BINDING,
+        procedure_form(None, (cell, *names), rewritten, constructor="named_let_procedure"),
+    )
+    return (procedure, *inits)
 
 
 def let_star_form(bindings, body):
