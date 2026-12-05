@@ -357,6 +357,12 @@ def sqrt(value):
     return math.sqrt(value)
 
 
+def magnitude(value):
+    if isinstance(value, ExactComplex):
+        return sqrt(value.real**2 + value.imag**2)
+    return abs(value)
+
+
 def exact_integer_sqrt(value):
     if value.__class__ is not int or value < 0:
         raise ValueError(

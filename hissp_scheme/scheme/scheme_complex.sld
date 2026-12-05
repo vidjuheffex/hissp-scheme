@@ -1,0 +1,10 @@
+(define-library (scheme complex)
+  (export make-rectangular make-polar real-part imag-part magnitude angle)
+  (import (scheme base))
+  (begin
+    (define make-rectangular hissp_scheme.runtime.exact_complex..rectangular)
+    (define make-polar cmath..rect)
+    (define (real-part z) (builtins..getattr z "real"))
+    (define (imag-part z) (builtins..getattr z "imag"))
+    (define magnitude hissp_scheme.runtime.base_runtime..magnitude)
+    (define angle cmath..phase)))

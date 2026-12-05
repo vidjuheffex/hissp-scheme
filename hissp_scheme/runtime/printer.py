@@ -77,8 +77,8 @@ def _is_pair(value):
     return type(value).__name__ == "Pair" and hasattr(value, "car")
 
 
-def _datum_labels(root):
-    """Assign labels to repeated containers when the datum contains a cycle."""
+def _datum_labels(root, *, shared=False):
+    """Assign labels to repeated containers for shared output or cyclic data."""
     if type(root) is not list and not _is_pair(root):
         return {}
     seen = set()
@@ -103,7 +103,7 @@ def _datum_labels(root):
         stack.append((value, True))
         children = reversed(value) if type(value) is list else (value.cdr, value.car)
         stack.extend((child, False) for child in children)
-    return repeated if cyclic else {}
+    return repeated if shared or cyclic else {}
 
 
 def _render(value, display, labels, emitted):
@@ -165,3 +165,11 @@ def display_string(value):
     """Return the `display` representation of `value`."""
 
     return _render(value, True, _datum_labels(value), set())
+
+
+def write_shared_string(value):
+    return _render(value, False, _datum_labels(value, shared=True), set())
+
+
+def write_simple_string(value):
+    return _render(value, False, {}, set())

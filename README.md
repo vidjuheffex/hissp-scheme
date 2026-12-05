@@ -363,7 +363,7 @@ Implemented or usable:
   `peek-char`, `read-line`, `read-string`, `char-ready?`, `write-char`,
   `write-string`, `newline`, the binary `read-u8`/`peek-u8`/`u8-ready?`/
   `read-bytevector`/`read-bytevector!`/`write-u8`/`write-bytevector`, and
-  `eof-object`/`eof-object?`. `(scheme write)` provides `display` and `write`,
+  `eof-object`/`eof-object?`. `(scheme write)` provides `display`, `write`, `write-simple`, and `write-shared`,
   defaulting to the current output port. `(scheme read)` provides `read`,
   which parses one datum from a port into the same values `quote` builds
   (including `#|...|#` and `#;` comments, `|symbols|`, datum labels, and
@@ -445,6 +445,18 @@ Implemented or usable:
   `finite?`. Exact integers have no digit limit: importing the runtime lifts
   CPython's 4300-digit limit on converting integers to and from strings, for
   the whole process.
+- `(scheme complex)` exports `make-rectangular`, `make-polar`, `real-part`,
+  `imag-part`, `magnitude`, and `angle`.
+- `(scheme case-lambda)` selects the first clause accepting the supplied argument
+  count and supports fixed, dotted, and rest-only formals.
+- `(scheme process-context)` exposes the host process argument list and environment.
+  `exit` runs outstanding `dynamic-wind` cleanup. `emergency-exit` exits immediately.
+- `(scheme time)` uses monotonic nanoseconds for jiffies. `current-second` reads
+  the host TAI clock when available and otherwise approximates TAI with Unix
+  time plus 37 seconds. The fallback offset needs updating after a leap second.
+- `(scheme lazy)` exports `delay`, `delay-force`, `force`, `promise?`, and
+  `make-promise`. Forcing memoizes the result and follows `delay-force` chains
+  iteratively.
 - A list procedure given a non-list says so (`length` of a Python list
   suggests `vector-length`), rather than reporting a dotted tail.
 - Lists: `map` and `for-each` (over several lists), `memq`/`memv`/`member`,

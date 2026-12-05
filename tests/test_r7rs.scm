@@ -1,4 +1,7 @@
 (import (scheme base)
+        (scheme case-lambda)
+        (scheme complex)
+        (scheme lazy)
         (scheme inexact)
         (srfi 64)
         (srfi 177)
@@ -483,3 +486,30 @@
               (string->number (number->string 30+15i 16) 16))
   (test-equal "malformed rectangular number" #f (string->number "1+-2i"))
   (test-error "division by exact zero" ZeroDivisionError (/ 1+2i 0)))
+
+(test-group "lazy promises"
+  (define (count-down n)
+    (delay-force (if (zero? n) (delay 'done) (count-down (- n 1)))))
+  (test-equal "long tail chain" 'done (force (count-down 20000)))
+  (let* ((inner (delay 'inside)) (outer (delay inner)))
+    (test-assert "delay preserves a promise value" (eq? inner (force outer)))
+    (test-assert "make-promise preserves identity" (eq? inner (make-promise inner))))
+  (let* ((calls 0)
+         (inner (delay (begin (set! calls (+ calls 1)) calls)))
+         (outer (delay-force inner)))
+    (test-equal "force through outer promise" 1 (force outer))
+    (test-equal "inner promise shares cached result" 1 (force inner))))
+
+(test-group "complex exactness"
+  (let ((z (make-rectangular 3/5 4/5)))
+    (test-assert "exact rectangular components" (exact? z))
+    (test-equal "rational real part" 3/5 (real-part z))
+    (test-equal "rational imaginary part" 4/5 (imag-part z))
+    (test-assert "exact Pythagorean magnitude" (eqv? 1 (magnitude z)))))
+
+(test-group "case-lambda dispatch"
+  (define loop-by-arity
+    (case-lambda (() 'done)
+                 ((n) (if (zero? n) (loop-by-arity) (loop-by-arity (- n 1))))))
+  (test-equal "tail calls across clauses" 'done (loop-by-arity 120000))
+  (test-error "no matching clause" TypeError (loop-by-arity 1 2)))

@@ -22,19 +22,14 @@ SOURCE = HERE / "r7rs-tests.scm"
 # Inclusive line ranges in the pinned source. Keep upstream code and comments intact.
 OMIT = {
     (1, 42): "replace upstream imports and outer test group with the local adapter",
-    (277, 329): "(scheme lazy)",
-    (357, 393): "(scheme case-lambda)",
     (603, 621): "upstream block-commented examples",
-    (1047, 1057): "(scheme complex)",
     (1228, 1228): "characters are one-character Python strings",
     (1322, 1322): "characters are one-character Python strings",
     (1339, 1344): "immutable strings",
     (1475, 1497): "immutable strings",
     (1789, 1805): "continuation re-entry after dynamic extent",
     (1959, 1974): "(scheme eval) and (scheme r5rs)",
-    (2164, 2176): "write-simple and write-shared",
     (2465, 2465): "3e1 is a valid hexadecimal denominator",
-    (2502, 2523): "(scheme process-context) and (scheme time)",
     (2537, 2537): "outer test group",
 }
 

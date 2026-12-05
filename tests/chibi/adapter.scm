@@ -1,5 +1,6 @@
 (import (scheme base) (scheme char) (scheme cxr) (scheme file)
-        (scheme inexact) (scheme read) (scheme write) (srfi 64))
+        (scheme case-lambda) (scheme time) (scheme process-context)
+        (scheme complex) (scheme lazy) (scheme inexact) (scheme read) (scheme write) (srfi 64))
 
 ;; Chibi compares inexact real expectations with a relative epsilon of 1e-5.
 (define (chibi-close? want got)
@@ -17,18 +18,15 @@
      (let ((want expected))
        (if (and (real? want) (inexact? want))
            (test-assert (chibi-close? want expression))
-           (test-equal want expression))))))
+           (if (and (number? want) (inexact? want))
+               (let ((got expression))
+                 (test-assert (and (number? got)
+                                   (chibi-close? (real-part want) (real-part got))
+                                   (chibi-close? (imag-part want) (imag-part got)))))
+               (test-equal want expression)))))))
 
 (define-syntax test-values
   (syntax-rules ()
     ((_ expected expression)
      (test-equal (call-with-values (lambda () expected) list)
                  (call-with-values (lambda () expression) list)))))
-
-;; Independent reference values for numeric read/write examples. The examples
-;; testing (scheme complex) procedures themselves are excluded by the manifest.
-(define (make-rectangular real imag)
-  (if (and (exact? real) (exact? imag))
-      (if (zero? imag) real
-          (hissp_scheme.runtime.exact_complex..ExactComplex real imag))
-      (builtins..complex real imag)))

@@ -572,3 +572,17 @@ def parameterize_(thunk, *bindings):
 
 def binding(parameter, value):
     return (parameter, value)
+
+
+def case_lambda(arities, *procedures):
+    """Dispatch to the first matching clause through the tail-call trampoline."""
+    clauses = tuple(zip(arities, procedures, strict=True))
+
+    def dispatch(*args):
+        count = len(args)
+        for (required, variadic), procedure in clauses:
+            if count == required or (variadic and count > required):
+                return TailCall(procedure, *args)
+        raise TypeError(f"case-lambda: no clause accepts {count} arguments")
+
+    return make_procedure(dispatch, "case-lambda")

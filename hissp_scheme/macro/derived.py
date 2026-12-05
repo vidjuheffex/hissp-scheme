@@ -360,3 +360,17 @@ def definition_expansion(form):
     if transformer is None:
         return None
     return transformer(*form[1:])
+
+
+def case_lambda_form(*clauses):
+    """Compile each clause as an ordinary Scheme lambda with an arity test."""
+    arities = []
+    procedures = []
+    for clause in clauses:
+        if not isinstance(clause, tuple) or len(clause) < 2:
+            raise SyntaxError("case-lambda: expected (formals body ...)")
+        formals, *body = clause
+        required, rest = _split_formals(formals, "case-lambda")
+        arities.append((len(required), rest is not None))
+        procedures.append((_LAMBDA, formals, *body))
+    return (_CONTROL + "case_lambda", ("quote", tuple(arities)), *procedures)
