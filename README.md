@@ -78,10 +78,13 @@ file uploads. [Fetch API and examples](docs/fetch.md)
 ## Running Tests
 
 ```sh
-uv run scheme-test
+make test
 ```
 
-The default command also runs the [pinned Chibi R7RS overlap suite](tests/chibi/README.md) in addition to the local tests. The [exclusion guide](tests/chibi/README.md#why-some-upstream-cases-are-excluded) lists the omitted cases and explains each dependency or behavior difference.
+`make test` runs the local Scheme suites, the pinned Chibi cases, and the Python
+regression tests. To run just the Scheme and Chibi suites, use `uv run scheme-test`.
+The [Chibi exclusion guide](tests/chibi/README.md#why-some-upstream-cases-are-excluded)
+explains which upstream cases are omitted and why.
 
 To run the focused Fetch and futures suites, transport tests, and 100%
 coverage check for both libraries and the Fetch runtime, run
