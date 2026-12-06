@@ -705,13 +705,21 @@ def _is_stable_identifier(value, stable_identifiers):
     return False
 
 
-def _introduced_identifier(name, introduced):
-    # Give each introduced identifier a stable generated spelling for one macro
-    # expansion. Repeated occurrences of the same template identifier map to the
-    # same generated name so local bindings and references still line up.
-    if name not in introduced:
-        introduced[name] = f"_Qzsyntax_rules_{next(_gensym_counter)}_{name}"
-    return introduced[name]
+class _IntroducedIdentifiers(dict):
+    """Fresh expansion names and their fallback binding at the definition site."""
+
+    def __init__(self, module):
+        super().__init__()
+        self.module = module
+
+    def __missing__(self, name):
+        serial = next(_gensym_counter)
+        if self.module and name.isidentifier():
+            fresh = names.template_identifier(serial, self.module, name)
+        else:
+            fresh = f"_Qzsyntax_rules_{serial}_{name}"
+        self[name] = fresh
+        return fresh
 
 
 def _pattern_variables(pattern, literals):
@@ -969,7 +977,7 @@ def _expand_atom(
             return value
         return value
     if _is_symbol(template) and not _is_stable_identifier(template, stable_identifiers):
-        return _introduced_identifier(template, introduced)
+        return introduced[template]
     return template
 
 
@@ -1027,7 +1035,7 @@ def _expand(
 ):
     # Dispatch between atom and tuple template expansion.
     if introduced is None:
-        introduced = {}
+        introduced = _IntroducedIdentifiers(None)
     if stable_identifiers is None:
         stable_identifiers = syntax_rules_stable_identifiers()
     if isinstance(template, tuple):
@@ -1060,7 +1068,8 @@ def _expand(
 
 
 def make_syntax_rules_transformer(
-    name, literals, rules, stable_identifiers=None, qualified_identifiers=None, *, ellipsis=Ellipsis
+    name, literals, rules, stable_identifiers=None, qualified_identifiers=None,
+    *, ellipsis=Ellipsis, definition_module=None,
 ):
     # Build a Hissp macro function implementing one syntax-rules transformer.
     #
@@ -1086,6 +1095,7 @@ def make_syntax_rules_transformer(
             return _expand(
                 template,
                 bindings,
+                introduced=_IntroducedIdentifiers(definition_module),
                 stable_identifiers=stable_identifiers,
             )
         raise SyntaxError(f"no syntax-rules pattern matched for {name}")
@@ -1175,7 +1185,8 @@ def make_transformer_from_form(
 
     literals, rules = _syntax_rules_form_parts(transformer_form)
     qualified = {}
-    if env is not None and isinstance(module := env.get("__name__"), str):
+    module = env.get("__name__", "__main__") if env is not None else None
+    if isinstance(module, str):
         namespace = env.get("_macro_")
         macros = vars(namespace) if namespace is not None else {}
         for symbol, value in env.items():
@@ -1192,7 +1203,10 @@ def make_transformer_from_form(
             qualified[symbol] = f"{module}.._macro_.{symbol}"
 
     marker = Ellipsis if isinstance(transformer_form[1], tuple) else transformer_form[1]
-    return make_syntax_rules_transformer(name, literals, rules, stable_identifiers, qualified, ellipsis=marker)
+    return make_syntax_rules_transformer(
+        name, literals, rules, stable_identifiers, qualified,
+        ellipsis=marker, definition_module=module if isinstance(module, str) else None,
+    )
 
 
 def rename_let_bindings(bindings, body, extra_names):

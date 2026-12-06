@@ -13,6 +13,28 @@ import keyword
 import hissp
 
 KEYWORD_PREFIX = "_Qzkw_"
+TEMPLATE_PREFIX = "_Qzsyntax_ref_"
+
+
+def template_identifier(serial: int, module: str, name: str) -> str:
+    """Make a fresh Python identifier that retains a template's module location."""
+    # Modules can have dotted names. Keep the origin in the identifier itself
+    # so a transpiled macro can generate another macro in a later process.
+    return f"{TEMPLATE_PREFIX}{serial}_{module.encode().hex()}_{name}"
+
+
+def template_origin(symbol: str) -> tuple[str, str] | None:
+    """Return a fresh template identifier's defining module and source name."""
+    if isinstance(symbol, str) and symbol.startswith(TEMPLATE_PREFIX):
+        serial, sep, rest = symbol[len(TEMPLATE_PREFIX):].partition("_")
+        module, _, name = rest.partition("_")
+        if sep and serial.isdecimal() and name.isidentifier():
+            try:
+                return bytes.fromhex(module).decode(), name
+            except ValueError:
+                pass
+    return None
+
 
 # Keywords that stay unrenamed: macro names, `cond`/`case` `else`, and Python
 # constants used in library code.

@@ -65,8 +65,11 @@ _CELL_REF = re.compile(r"_Qzcell_\d+_\w+\[0\]\Z")
 def _atom(form):
     """Python source for an operand that compiles to itself, else None."""
 
-    if type(form) is str and form not in LIBRARY_BUILTINS and (
-        form.isidentifier() or _CELL_REF.match(form)
+    if (
+        type(form) is str
+        and form not in LIBRARY_BUILTINS
+        and not form.startswith(names.TEMPLATE_PREFIX)
+        and (form.isidentifier() or _CELL_REF.match(form))
     ):
         return form
     if type(form) is int or (

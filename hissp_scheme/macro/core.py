@@ -15,6 +15,7 @@ from types import SimpleNamespace
 
 from hissp.compiler import ENV
 
+from hissp_scheme import names
 from hissp_scheme.macro import syntax_rules
 from hissp_scheme.macro.quote import QUOTE
 from hissp_scheme.macro.tail import (
@@ -92,6 +93,12 @@ def set_bang(target, value):
     cell = syntax_rules.cell_name_from_ref_form(target)
     if cell:
         return ("hissp_scheme.macro.syntax_rules..cell_set", cell, value)
+    if origin := names.template_origin(target):
+        module, name = origin
+        return (
+            "hissp_scheme.compiler..set_template_global", ("builtins..globals",),
+            ("quote", target), ("quote", module), ("quote", name), value,
+        )
     return (f"{_HISSP}setQzAT_", target, value)
 
 

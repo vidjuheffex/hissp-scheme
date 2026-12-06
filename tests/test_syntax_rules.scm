@@ -209,6 +209,39 @@
 (test-equal "top-level macro keeps its module binding" 'global
             ((lambda (hygiene-global) (read-hygiene-global)) 'caller))
 
+(define-syntax plus-helper
+  (syntax-rules () ((_ x) (+ x (forward-helper)))))
+(define (call-before-helper-definition forward-helper) (plus-helper 1))
+(define (forward-helper) 5)
+(test-equal "template calls a later top-level definition" 6 (plus-helper 1))
+(test-equal "earlier compiled call ignores a same-named parameter"
+            6 (call-before-helper-definition #f))
+
+(define-syntax write-forward! (syntax-rules () ((_ x) (set! forward-value x))))
+(define-syntax read-forward (syntax-rules () ((_) forward-value)))
+(define forward-value 'initial)
+(test-equal "forward references read and write the definition-site location"
+            '(updated caller)
+            (let ((forward-value 'caller))
+              (write-forward! 'updated)
+              (list (read-forward) forward-value)))
+
+(define-syntax bind-one
+  (syntax-rules () ((_ name value body) ((lambda (name) body) value))))
+(define-syntax with-bound-temp
+  (syntax-rules () ((_ arg) (bind-one private-temp arg (lambda () private-temp)))))
+(define private-temp 'global)
+(test-equal "a second macro can bind an introduced identifier"
+            'local ((with-bound-temp 'local)))
+
+(define-syntax make-late-reader
+  (syntax-rules () ((_ reader)
+                    (define-syntax reader (syntax-rules () ((_) generated-value))))))
+(make-late-reader generated-reader)
+(define generated-value 42)
+(test-equal "generated transformer retains a forward reference"
+            42 (generated-reader))
+
 (test-equal "local macro retains its global procedure" 3
             (let-syntax ((add (syntax-rules () ((_) (+ 1 2)))))
               (let ((+ *)) (add))))
