@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import re
+import sys
 from contextlib import ExitStack
 from urllib.parse import urljoin
 
@@ -155,12 +156,20 @@ def payload(method, body, fields):
 def _response_port(raw, resources, limit, signal):
     remaining = limit
 
+    read_some = raw.read1
+
     def read(size):
-        nonlocal remaining
+        nonlocal remaining, read_some
         if remaining is not False:
             size = min(size, remaining + 1)
         try:
-            data = raw.read1(size, decode_content=True)
+            try:
+                data = read_some(size, decode_content=True)
+            except NotImplementedError:
+                # urllib3's response in a browser (Emscripten) has no read1.
+                # The browser has the whole body by then, so read won't wait.
+                read_some = raw.read
+                data = read_some(size, decode_content=True)
         except (urllib3.exceptions.HTTPError, OSError) as error:
             if signal is not None:
                 signal.check()
@@ -194,9 +203,11 @@ def send(url, method, fields, body, signal, received):
         if name in fields:
             raise ValueError(f"the Fetch transport sets the {name} header")
     fields.setdefault("accept", "*/*")
-    fields.setdefault(
-        "accept-encoding", "identity" if "range" in fields else "gzip, deflate"
-    )
+    # A browser sends its own Accept-Encoding and refuses a page's.
+    if sys.platform != "emscripten":
+        fields.setdefault(
+            "accept-encoding", "identity" if "range" in fields else "gzip, deflate"
+        )
     mode, limit, size_limit = (
         redirect_mode().name,
         redirect_limit(),

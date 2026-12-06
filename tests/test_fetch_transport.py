@@ -7,6 +7,8 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 from unittest.mock import Mock, patch
 
+import urllib3
+
 from hissp_scheme.runtime import fetch_abort, fetch_runtime
 from hissp_scheme.runtime.fetch_body import BodyPort, FetchError
 
@@ -113,6 +115,34 @@ class FetchTransportTests(unittest.TestCase):
         with self.assertRaisesRegex(FetchError, "read failed"):
             port.consume()
         raw.close.assert_called_once()
+
+    def test_response_without_read1_is_read_with_read(self):
+        # urllib3's response in a browser (Emscripten) has read but no read1.
+        raw = Mock()
+        raw.read1.side_effect = NotImplementedError
+        raw.read.side_effect = [b"abc", b"de", b""]
+        port = fetch_runtime._response_port(raw, ExitStack(), False, None)
+        self.assertEqual(port.consume(), b"abcde")
+        raw.read1.assert_called_once()
+
+    def test_browser_keeps_its_own_accept_encoding(self):
+        # A browser refuses a page's Accept-Encoding and decodes the body itself.
+        for platform, expected in (("emscripten", None), ("linux", "gzip, deflate")):
+            with self.subTest(platform=platform):
+                raw = Mock(status=204, headers=urllib3.HTTPHeaderDict())
+                with (
+                    patch.object(fetch_runtime.sys, "platform", platform),
+                    patch.object(
+                        fetch_runtime._pool, "urlopen", return_value=raw
+                    ) as urlopen,
+                ):
+                    fetch_runtime.send(
+                        "https://example.test/", "GET", {}, False, False, Mock()
+                    )
+                self.assertEqual(
+                    urlopen.call_args.kwargs["headers"].get("accept-encoding"),
+                    expected,
+                )
 
     def test_clone_can_read_buffered_data_while_original_waits(self):
         waiting, release = threading.Event(), threading.Event()

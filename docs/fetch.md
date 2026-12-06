@@ -62,6 +62,12 @@ as the comparison baseline.
   [node-fetch API](https://github.com/node-fetch/node-fetch#api) ·
   [node-fetch differences](https://github.com/node-fetch/node-fetch/blob/main/docs/v3-LIMITS.md) ·
   [Undici compliance](https://github.com/nodejs/undici#specification-compliance)
+- In a browser, under Pyodide, urllib3 sends the request through the page.
+  The browser enforces CORS, sends its own Accept-Encoding, and follows
+  redirects before the response is seen, so the redirect limit, error mode
+  and manual mode have no effect there. On the page's main thread the
+  request blocks until the whole body has arrived. A request with an abort
+  signal has not been tried there.
 
 ## Consuming a body
 
