@@ -85,6 +85,24 @@
   (test-assert "hash-table-hash-function"
                (< ((hash-table-hash-function from-alist) "x" 10) 10))
 
+  (define structural (make-hash-table))
+  (define shared (list 1 2))
+  (hash-table-set! structural (list shared shared) 'proper)
+  (hash-table-set! structural (cons shared (vector 3 4)) 'dotted)
+  (test-eq "shared and independently constructed list keys match" 'proper
+           (hash-table-ref structural (list (list 1 2) (list 1 2))))
+  (test-eq "dotted keys compare their vector tails by value" 'dotted
+           (hash-table-ref structural (cons (list 1 2) (vector 3 4))))
+  (test-eq "a dotted tail is distinct from a final element" 'missing
+           (hash-table-ref/default structural (list shared (vector 3 4)) 'missing))
+
+  (define cycle (list 1 2 3))
+  (set-cdr! (cdr (cdr cycle)) (cdr cycle))
+  (test-error "hash detects a circular list" ValueError (hash cycle))
+  (set-car! cycle cycle)
+  (test-error "hash detects a circular tail before following a circular element"
+              ValueError (hash cycle))
+
   (test-assert "hash bound"
                (< (hash "abc" 10) 10))
   (test-assert "string-hash bound"

@@ -13,11 +13,12 @@ import operator
 from dataclasses import dataclass
 from typing import Any, Callable
 
-from scheme_pairs import car, cdr, cons, list_to_py, pair_q, py_to_list
+from scheme_pairs import Pair, car, cdr, cons, list_to_py, py_to_list
 
 
 _MISSING = object()
 _DEFAULT_BOUND = 2**31 - 1
+_STRUCTURAL_TYPES = (Pair, list, dict)
 
 
 def _bounded(value: int, bound: int | None) -> int:
@@ -26,18 +27,35 @@ def _bounded(value: int, bound: int | None) -> int:
     return value % bound
 
 
+def _hashable_pair(value):
+    """Collect a pair chain and convert its nested keys after checking for cycles."""
+    items = []
+    nested_indices = []
+    seen = set()
+    while isinstance(value, Pair):
+        cell_id = id(value)
+        if cell_id in seen:
+            raise ValueError("circular list")
+        seen.add(cell_id)
+        item = value.car
+        if isinstance(item, _STRUCTURAL_TYPES):
+            nested_indices.append(len(items))
+        items.append(item)
+        value = value.cdr
+
+    proper = value == ()
+    for index in nested_indices:
+        items[index] = _structural_hashable(items[index])
+    elements = tuple(items)
+    if proper:
+        return elements
+    return ("dotted-list", elements, _structural_hashable(value))
+
+
 def _structural_hashable(value):
     """Convert common Scheme/Python aggregate data to hashable structure."""
-
-    if pair_q(value):
-        items, tail = list_to_py(value, require_proper=False)
-        if tail == ():
-            return tuple(_structural_hashable(item) for item in items)
-        return (
-            "dotted-list",
-            tuple(_structural_hashable(item) for item in items),
-            _structural_hashable(tail),
-        )
+    if isinstance(value, Pair):
+        return _hashable_pair(value)
     if isinstance(value, list):
         return tuple(_structural_hashable(item) for item in value)
     if isinstance(value, dict):
