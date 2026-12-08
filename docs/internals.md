@@ -26,7 +26,7 @@ source text -> read -> data -> expand -> core forms -> emit -> Python
   `define-values`, `let-values`, `cond-expand`, `case-lambda`).
 - `ocotillo/lang/emit.py` compiles core forms to a Python syntax tree,
   which is compiled directly. The same tree, written out as Python source, is
-  what the build cache stores. A procedure is a `def` whose body is
+  what the library cache stores. A procedure is a `def` whose body is
   statements, so the Python reads like what a person would write:
 
   ```scheme
@@ -46,11 +46,17 @@ source text -> read -> data -> expand -> core forms -> emit -> Python
   ```
 
   Code compiled from a Scheme file keeps the file's name and line numbers.
-  A traceback through a loaded file or a source library shows the Scheme
-  line of each call, and Python's debuggers and profilers see the same. A
-  library loaded from the build cache is located in its generated Python.
+  A traceback through a program, a loaded file, or a library compiled in
+  this run shows the Scheme line of each call, and Python's debuggers and
+  profilers see the same. A library loaded from the cache is located in its
+  generated Python.
 - `ocotillo/lang/module.py` drives the steps for a module, and has
   `import`, library exports, `load`, and compiling a file.
+- `ocotillo/libraries.py` finds the source of a library that's imported and
+  is the loader of its Python module. It compiles the library the first
+  time and keeps the Python, with a record of the compiler, the files, and
+  the libraries that it came from. A later import runs the kept Python
+  while all of those are the same.
 
 A Scheme module is a Python module. Its variables are the module's globals
 under the [names Python can have](python.md#names-in-python), its macros are in its
@@ -158,8 +164,9 @@ ocotillo/
   concurrency/       bundled `(concurrency ...)` source libraries
   runtime/           Python runtime used by compiled code and the libraries
   names.py           how Scheme names are spelled in Python
-  build.py           the cache of compiled bundled libraries
-  repl.py            the REPL
+  libraries.py       finding, compiling, and caching libraries
+  cli.py             the `ocotillo` command
+  console.py         the REPL's console
   test.py            package test runner
 tests/               Scheme/SRFI/compiler test suites
 benchmarks/          the benchmark runner and its workloads

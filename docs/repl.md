@@ -1,26 +1,107 @@
-# The REPL
+# The command and the REPL
 
-## Native REPL
+## The `ocotillo` command
 
 ```sh
-uv run scheme-repl
+ocotillo                           # start the REPL
+ocotillo main.scm --level forest   # run a program
+ocotillo build main.scm -o build   # compile its libraries ahead
 ```
 
-The REPL caches the bundled libraries in `.scheme-build`. Later launches reuse
-them when the compiler, source files, includes, and generated modules still match.
-It then imports `(scheme base)` and evaluates Scheme forms interactively. Use `--no-base` to
-start with only `import` and `define-library`, or `--show-python` to echo compiled
-Python before each form is evaluated.
+`python -m ocotillo` is the same command, and `ocotillo --help` lists its
+options.
+
+### Running a program
+
+`ocotillo FILE` runs the top-level forms of a file in order. What follows
+the file's name is the program's own command line, so `(command-line)` there
+is `("main.scm" "--level" "forest")`. The status of the command is the one
+the program gives `exit`, or 1 after an error that nothing handled, which
+prints a traceback.
+
+The program is Python's `__main__` module. It can import the Python modules
+beside it as well as the Scheme libraries.
+
+### The REPL
+
+`ocotillo` alone imports `(scheme base)` and evaluates Scheme forms
+interactively. Use `--no-base` to start with only `import` and
+`define-library`, or `--show-python` to echo compiled Python before each form
+is evaluated.
+
+### Where libraries are found
+
+`(import (world terrain))` looks for the library in this order:
+
+1. The libraries bundled with Ocotillo, which nothing replaces.
+2. Each `--library-path DIR`.
+3. The program's directory, or the working directory for the REPL.
+4. The directories of the project's `library-path`.
+5. The Akku project's libraries, and then each directory in `R7RS_PATH`.
+
+A project is the nearest directory, at or above the program's, that has a
+`pyproject.toml` with a `[tool.ocotillo]` table, an `Akku.manifest`, or an
+`.akku` directory. The table lists the directories of the project's
+libraries, relative to the file:
+
+```toml
+[tool.ocotillo]
+library-path = ["src"]
+```
+
+In a directory, `(world terrain)` is the file `world/terrain.sld`. In the
+directories of 2 to 4 it can also be `world_terrain.sld`, named for the
+Python module that the library is. [Scheme and Python](python.md#using-scheme-from-python)
+covers importing that module from Python.
+
+### The cache
+
+A library is compiled the first time it's imported, and its Python is kept
+for later runs. It's compiled again when its source, a file it includes, a
+library it imports, or Ocotillo itself has changed.
+
+The compiled libraries are in `.scheme-build` in the project. Outside a
+project they're in the user's cache directory: `~/Library/Caches/ocotillo` on
+macOS, `$XDG_CACHE_HOME/ocotillo` or `~/.cache/ocotillo` on Linux, and
+`%LOCALAPPDATA%\ocotillo` on Windows. `--build-dir DIR` or the environment
+variable `OCOTILLO_BUILD_DIR` chooses another directory. Any of them can be
+deleted, and where the directory can't be written, the libraries are
+compiled on each run.
+
+A run exports its library path and cache directory as `OCOTILLO_LIBRARY_PATH`
+and `OCOTILLO_BUILD_DIR`, so the processes it starts find the same libraries.
+
+### Compiling ahead
+
+`ocotillo build ENTRY ... -o DIR` compiles every library that the entries
+import and writes the Python to `DIR`. An entry is a program, which is read
+and not run, or a library's source file. Compiling a library evaluates it,
+as importing it does.
+
+```sh
+ocotillo build src/main.scm -o build
+OCOTILLO_PREBUILT=build ocotillo src/main.scm
+```
+
+With `OCOTILLO_PREBUILT` set, a library that is in the directory is loaded
+from it as it is. Its source isn't read and needn't be there, so build again
+after changing one. This is for a run that can't compile at start, such as
+one in the browser.
+
+The build follows the imports that a file declares. Name a library as an
+entry when the program imports it only as it runs, with `eval` or
+`environment`. Libraries from Akku packages aren't written to the directory
+and are compiled from their sources as usual.
 
 ### Akku packages
 
 Akku handles package selection, version locking, and installation for a project.
-The native Ocotillo REPL can import the R7RS source libraries Akku installs.
+Programs and the REPL can import the R7RS source libraries Akku installs.
 From an Akku project with Ocotillo on your path, install SRFI 8 and start the REPL.
 
 ```sh
 akku install '(srfi 8)'
-scheme-repl
+ocotillo
 ```
 
 ```scheme
@@ -28,7 +109,7 @@ scheme-repl
 (receive (a b) (values 19 23) (+ a b)) ; => 42
 ```
 
-The REPL uses the activated project (`AKKU_ENV`) or finds the nearest ancestor's
+Ocotillo uses the activated project (`AKKU_ENV`) or finds the nearest ancestor's
 `.akku/lib`. You can also pass `--library-path DIR` more than once, or use
 `R7RS_PATH`. Explicit directories come first among external sources. Bundled
 libraries retain their usual bindings. Source imports follow symlinks, resolve

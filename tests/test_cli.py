@@ -54,11 +54,12 @@ class CommandTests(unittest.TestCase):
         file.write_text(text)
         return file
 
-    def ocotillo(self, *args, cwd=None, **env):
+    def ocotillo(self, *args, cwd=None, input=None, **env):
         return subprocess.run(
             [sys.executable, "-m", "ocotillo", *map(str, args)],
             cwd=cwd or self.root,
             env={**self.env, **env},
+            input=input,
             text=True,
             capture_output=True,
         )
@@ -149,6 +150,39 @@ class CommandTests(unittest.TestCase):
             capture_output=True,
         )
         self.assertEqual(result.stdout, f"(0 1 2) {output / 'extra.py'}\n", result.stderr)
+
+    def test_a_package_library_is_compiled_where_the_program_runs(self):
+        self.write(
+            "packed/.akku/lib/packed/thing.sld",
+            "(define-library (packed thing) (export thing) (import (scheme base) (scheme char))"
+            " (begin (define thing (char-upcase #\\a))))",
+        )
+        program = self.write(
+            "packed/main.scm",
+            "(import (scheme base) (scheme write) (packed thing))\n(write thing)\n",
+        )
+        output = self.root / "out"
+        result = self.ocotillo("build", program, "-o", output)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        # What the package's library imports is there, and it isn't.
+        self.assertEqual(
+            sorted(file.name for file in output.iterdir()),
+            ["scheme_base.py", "scheme_char.py", "scheme_write.py"],
+        )
+        cache = self.root / "packed/.scheme-build"
+        for file in cache.rglob("*"):
+            if file.is_file():
+                file.unlink()
+        result = self.ocotillo(program, OCOTILLO_PREBUILT=str(output))
+        self.assertEqual(result.stdout, "#\\A", result.stderr)
+        compiled = [name for name in self.compiled(cache) if name.endswith(".py")]
+        self.assertEqual(len(compiled), 1, compiled)
+        self.assertTrue(compiled[0].startswith("_ocotillo_library_"))
+
+    def test_the_repl_finds_libraries_in_the_working_directory(self):
+        self.write("here/place.sld", WORDS.replace("(words)", "(place)"))
+        result = self.ocotillo(cwd=self.root / "here", input="(import (place))\nhello\n")
+        self.assertIn('scm> "Hello"\n', result.stdout, result.stderr)
 
     def test_the_functions_behind_the_command(self):
         code = (

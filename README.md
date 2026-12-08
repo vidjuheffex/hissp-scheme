@@ -42,24 +42,28 @@ def sum__to(n):
 ```
 
 The reader, expander, compiler and runtime are Python. The libraries are
-Scheme source, compiled once and cached. Tracebacks, debuggers and profilers
-show the Scheme file and line.
+Scheme source. Each is compiled the first time a program imports it and
+cached. Tracebacks, debuggers and profilers show the Scheme file and line
+of a program, and the generated Python of a library loaded from the cache.
 
 ## Install
 
-Ocotillo installs from a release tag on GitHub and needs Python 3.12 to 3.14.
-The distribution is named `ocotillo-scheme` and the package is `ocotillo`.
-In a `uv` project:
+Ocotillo needs Python 3.12 to 3.14.
 
-```toml
-[project]
-dependencies = ["ocotillo-scheme"]
-
-[tool.uv.sources]
-ocotillo-scheme = { git = "https://github.com/vidjuheffex/ocotillo", tag = "v0.1.0" }
+```sh
+pip install ocotillo-scheme
+ocotillo                  # start the REPL
+ocotillo hello.scm        # run a program
 ```
 
-`uv run scheme-repl` starts the REPL.
+The distribution is named `ocotillo-scheme`, and the package and the command
+are `ocotillo`. `uvx ocotillo-scheme` runs the command without installing it.
+The `ocotillo` distribution on PyPI is another project with a package of the
+same name, so the two can't share an environment.
+
+A program imports the libraries in the `.sld` files beside it, and nothing
+has to be built first. [The command and the REPL](docs/repl.md) covers
+projects, where libraries are looked for, and where they're compiled to.
 
 ## Using Python
 
@@ -87,18 +91,21 @@ A Python module also imports like a Scheme library:
 (json-dumps (make-dict "level" 4))      ; => "{\"level\": 4}"
 ```
 
-In the other direction, compile a Scheme file and import it from Python:
+In the other direction, Python imports a Scheme library by name once it has
+imported `ocotillo`:
 
 ```python
 import ocotillo
-from ocotillo.build import build_core_libraries
-
-build_core_libraries()  # compiles the bundled libraries, cached after the first run
-ocotillo.transpile_scheme_file("shapes.sld", output_dir="build")
-
-import shapes
+import shapes  # compiles src/shapes.sld the first time
 
 shapes.area(3, 4)  # => 12
+```
+
+The project's `pyproject.toml` says where its libraries are:
+
+```toml
+[tool.ocotillo]
+library-path = ["src"]
 ```
 
 A Scheme name that Python can't write gets a Python spelling: `count-down` is
@@ -108,12 +115,12 @@ helpers for Python lists, tuples and dictionaries, and keyword arguments.
 
 ## Using Akku packages
 
-The REPL imports the R7RS libraries that [Akku](https://akkuscm.org) installs.
-From an Akku project:
+Programs and the REPL import the R7RS libraries that
+[Akku](https://akkuscm.org) installs. From an Akku project:
 
 ```sh
 akku install '(srfi 8)'
-scheme-repl
+ocotillo
 ```
 
 ```scheme
@@ -121,10 +128,11 @@ scheme-repl
 (receive (a b) (values 19 23) (+ a b))  ; => 42
 ```
 
-The REPL finds the project through `AKKU_ENV` or the nearest `.akku/lib`
-in or above the working directory. `--library-path DIR` and `R7RS_PATH` add other
-directories. A library works when its source is R7RS and it imports only
-libraries Ocotillo has. R6RS libraries and FFI extensions need a port.
+Ocotillo finds the project through `AKKU_ENV` or the nearest `.akku/lib`
+in or above the program's directory, or the working directory for the REPL.
+`--library-path DIR` and `R7RS_PATH` add other directories. A library works
+when its source is R7RS and it imports only libraries Ocotillo has. R6RS
+libraries and FFI extensions need a port.
 
 The browser REPL installs Akku packages with
 `(install-scheme-package '(srfi 8))`. [The REPL](docs/repl.md#akku-packages)
@@ -174,7 +182,7 @@ from a hundred to over a thousand times slower than Python.
 ## More
 
 - [Scheme and Python](docs/python.md): imports, the dot syntax, names, and embedding
-- [The REPL](docs/repl.md): the native and browser REPLs and their package installers
+- [The command and the REPL](docs/repl.md): running programs, projects and the library cache, and the native and browser REPLs
 - [Libraries](docs/libraries.md): imports, `load`, `eval`, and each bundled SRFI
 - [Scheme Fetch](docs/fetch.md): HTTP requests and futures
 - [R7RS status](docs/r7rs.md): what is implemented and where it differs, such as escape-only `call/cc`

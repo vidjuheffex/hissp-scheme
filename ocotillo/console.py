@@ -154,7 +154,8 @@ def interact(
 ) -> None:
     """Start the interactive Scheme REPL in the project around the working directory."""
 
-    libraries.discover(library_path=library_path, build_dir=build_dir)
+    # The working directory is to the REPL what a program's directory is to it.
+    libraries.discover(library_path=[*library_path, Path.cwd()], build_dir=build_dir)
     console = create_console(locals, import_base=import_base, show_python=show_python)
     base_status = "(scheme base) imported" if import_base else "no libraries imported"
     banner = (

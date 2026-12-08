@@ -120,28 +120,46 @@ start with `_Z_`, which no Scheme name's spelling does.
 
 ## Using Scheme from Python
 
-Compile the bundled libraries once, compile your own source file, and
-import it:
+Importing `ocotillo` lets Python's `import` find Scheme libraries. The
+bundled ones are modules such as `scheme_base` and `srfi1`, and a project's
+own are named the same way, so `(shapes)` is `shapes` and `(world terrain)`
+is `world_terrain`:
 
 ```python
 import ocotillo
-from ocotillo.build import build_core_libraries
-
-build_core_libraries()  # cached after the first run
-ocotillo.transpile_scheme_file("shapes.sld", output_dir="build")
-
-import shapes
+import shapes  # compiles src/shapes.sld the first time
 
 shapes.area(3, 4)  # => 12
 ```
 
-A later process imports the compiled `build/shapes.py` once `build` is on
-`sys.path`, without compiling it again. A name Python can't write, such as
-`unit-square?`, is an attribute under its [Python spelling](#names-in-python),
-`shapes.unit__square_Zq_`.
+A name Python can't write, such as `unit-square?`, is an attribute under its
+[Python spelling](#names-in-python), `shapes.unit__square_Zq_`.
 
-To run source text instead of a file, use a session. It also needs the
-bundled libraries built first:
+Python looks for a project's libraries in the directories that its
+`pyproject.toml` lists, each relative to that file:
+
+```toml
+[tool.ocotillo]
+library-path = ["src"]
+```
+
+The project is looked for from the working directory.
+[Where libraries are found](repl.md#where-libraries-are-found) has the rest
+of the search, and [the cache](repl.md#the-cache) says where the compiled
+libraries are kept. Libraries from Akku packages have private module names,
+so Python doesn't import those by name.
+
+`ocotillo.run` runs a program from a file as the `ocotillo` command does. The
+program is `__main__`, and the list is the rest of its command line:
+
+```python
+ocotillo.run("src/main.scm", ["--level", "forest"])
+```
+
+Its libraries are looked for beside it and in the project around it.
+`ocotillo.repl()` starts the REPL.
+
+To run source text instead of a file, use a session:
 
 ```python
 scheme = ocotillo.Session()
@@ -152,14 +170,10 @@ scheme.run("""
 scheme.env["count__down"](100_000)  # => liftoff
 ```
 
-`build_core_libraries(build_dir)` keeps its cache in `build_dir`, which
-defaults to `.scheme-build` beside the `ocotillo` package, and puts that
-directory on `sys.path`. To manage the cache yourself:
+`ocotillo.Session(globals).run(source)` compiles and runs source text in a
+module's globals, as a console does.
 
-Consumer apps should call `ocotillo.core_library_files()` to get the core
-libraries in dependency order, then compile each with
-`ocotillo.transpile_scheme_file(path, output_dir=build_dir)` into the
-app's own build cache. Generated module names remain flat (`scheme_base`,
-`srfi64`, etc.) so R7RS-style imports continue to resolve as `(scheme base)`
-and `(srfi 64)`. `ocotillo.Session(globals).run(source)` compiles and
-runs source text in a module's globals, as a console or a hot reload does.
+`ocotillo.transpile_scheme_file(path, output_dir=directory)` compiles one
+file and writes its Python to `directory`, or beside the source without one.
+It evaluates the forms in the module of that name, so compiling a loaded
+library again replaces its definitions in place, as a hot reload does.

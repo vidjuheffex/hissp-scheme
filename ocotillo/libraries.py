@@ -815,6 +815,9 @@ def build(entries, output):
     a library's source file. A run that has `output` as its prebuilt
     directory loads the libraries from it without their sources. Returns the
     files written.
+
+    A library from an installed package isn't written. Its module is named
+    for where its source is, so it's compiled where the program runs.
     """
     from ocotillo.lang.module import entry_libraries
 
@@ -830,13 +833,15 @@ def build(entries, output):
 
     cache = build_dir()
     output = Path(output).resolve()
-    written = {}
+    seen = set()
+    written = []
     while pending:
         spec = tuple(pending.pop())
         library = find(spec)
         # A module that Python finds has no source to compile.
-        if library.path is None or library.name in written:
+        if library.path is None or library.name in seen:
             continue
+        seen.add(library.name)
         load(spec)
         file = cache / f"{library.name}.py"
         try:
@@ -845,9 +850,10 @@ def build(entries, output):
         except OSError:
             raise Error(f"{library.path} couldn't be compiled into {cache}") from None
         pending.extend(spec for spec, key in entry["imports"].values())
-        written[library.name] = output / file.name
-        _replace(written[library.name], data)
-    return sorted(written.values())
+        if not library.name.startswith(SOURCE_LIBRARY_PREFIX):
+            written.append(output / file.name)
+            _replace(written[-1], data)
+    return sorted(written)
 
 
 def bundled_in_dependency_order():

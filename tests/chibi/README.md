@@ -1,6 +1,6 @@
 # Chibi R7RS tests
 
-The default `uv run scheme-test` command runs the local SRFI-64 suites, then runs all selected cases from the pinned Chibi source in a fresh Scheme environment. The runner uses a temporary working directory for upstream file tests.
+The default `uv run python -m ocotillo.test` command runs the local SRFI-64 suites, then runs all selected cases from the pinned Chibi source in a fresh Scheme environment. The runner uses a temporary working directory for upstream file tests.
 
 [r7rs-tests.scm](r7rs-tests.scm) is an unmodified copy from [Chibi commit f4e6258](https://github.com/ashinn/chibi-scheme/blob/f4e6258c44a49fb58d91386c48f7de05c0dc7fd0/tests/r7rs-tests.scm). See [COPYING](COPYING) for the license.
 
@@ -16,7 +16,7 @@ The runner includes each upstream case unless its lines appear in `OMIT`. Every 
 
 Three omitted ranges are harness details. Lines 1–42 and 2537 contain upstream setup and the outer test-group boundaries, which the local adapter and runner replace. Lines 603–621 are examples already commented out upstream.
 
-When a feature becomes available, remove its range from [the runner](run.py) and run `uv run scheme-test` to exercise the original assertions. When changing the upstream pin, review the line ranges before updating the checksum.
+When a feature becomes available, remove its range from [the runner](run.py) and run `uv run python -m ocotillo.test` to exercise the original assertions. When changing the upstream pin, review the line ranges before updating the checksum.
 
 [adapter.scm](adapter.scm) maps the upstream assertions to SRFI-64, compares inexact real results with Chibi’s tolerance, and recognizes a NaN expectation explicitly. The passing count measures individual Scheme assertions. Expected failures are counted per upstream example, including examples that fail during compilation.
 

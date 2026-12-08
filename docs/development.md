@@ -9,7 +9,8 @@ make test
 ```
 
 `make test` runs the local Scheme suites, the pinned Chibi cases, and the Python
-regression tests. To run just the Scheme and Chibi suites, use `uv run scheme-test`.
+regression tests. To run just the Scheme and Chibi suites, use
+`uv run python -m ocotillo.test`.
 The [Chibi exclusion guide](../tests/chibi/README.md#why-some-upstream-cases-are-excluded)
 explains which upstream cases are omitted and why.
 
@@ -24,9 +25,9 @@ Releases follow [Semantic Versioning](https://semver.org), and
 0.x, a change that breaks existing programs raises the minor number (0.1 to
 0.2) and anything else raises the patch number.
 
-`scheme-repl --version` prints the version, Python reads it as
+`ocotillo --version` prints the version, Python reads it as
 `ocotillo.__version__`, and Scheme sees it as a feature identifier, so
-`(cond-expand (ocotillo-0.1.0 ...))` selects code for one release.
+`(cond-expand (ocotillo-0.2.0 ...))` selects code for one release.
 
 The number is written once, as `__version__` in `ocotillo/__init__.py`. To
 make a release, change it there, move the "Unreleased" notes in the changelog
@@ -43,7 +44,8 @@ python3 -m http.server 8765 --bind 127.0.0.1 --directory web/dist
 ```
 
 Open `http://127.0.0.1:8765/`. The build packages Pyodide, the locked Python
-dependencies, and the transpiled Scheme libraries in `web/dist`.
+dependencies, and the bundled libraries, compiled ahead as
+[`ocotillo build`](repl.md#compiling-ahead) does, in `web/dist`.
 
 The catalog and original release archives live under `web/akku/`, so a normal
 site build uses the checked-in versions. To refresh the snapshot, install the
