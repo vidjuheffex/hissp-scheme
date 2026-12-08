@@ -48,6 +48,11 @@ try {
   assert.equal(versions[2], manifest.dependencies.pyodide);
   console.log(`Browser Python ${versions[1]}, Pyodide ${versions[2]}`);
 
+  // A library is loaded as the build compiled it, and isn't compiled here.
+  await enter(`(import (only builtins getattr __import__))
+(getattr (__import__ "srfi1") "__file__")`);
+  assert.match(await transcript.textContent(), /\n"\/scheme\/srfi1\.py"\n$/);
+
   const releaseChain = `class Node:
     __slots__ = ("next",)
 

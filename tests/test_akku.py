@@ -54,7 +54,7 @@ class AkkuProjectTests(unittest.TestCase):
             ]:
                 with self.subTest(cwd=cwd, args=args):
                     result = subprocess.run(
-                        [sys.executable, "-m", "ocotillo.repl", *args],
+                        [sys.executable, "-m", "ocotillo", *args],
                         cwd=cwd,
                         env={**env, **active},
                         text=True,

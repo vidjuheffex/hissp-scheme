@@ -1,15 +1,14 @@
-"""Interactive Scheme REPL for the bundled language layer."""
+"""The interactive console that the REPL runs, in a terminal and in the browser."""
 
 from __future__ import annotations
 
-import argparse
 import builtins
 import sys
 from code import InteractiveConsole
 from contextlib import contextmanager, suppress
 from pathlib import Path
 
-from ocotillo import __version__, libraries, names
+from ocotillo import libraries, names
 from ocotillo.lang.module import Session, main_module
 from ocotillo.lang.read import IncompleteInput
 from ocotillo.runtime.printer import write_string
@@ -162,41 +161,3 @@ def interact(
         f"Ocotillo REPL; {base_status}; build cache: {libraries.build_dir()}\nCtrl-D exits."
     )
     console.interact(banner=banner)
-
-
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Start the Ocotillo REPL.")
-    parser.add_argument("--version", action="version", version=f"Ocotillo {__version__}")
-    parser.add_argument(
-        "--build-dir",
-        type=Path,
-        help="directory for compiled libraries (default: the project's "
-        ".scheme-build, or the user's cache directory)",
-    )
-    parser.add_argument(
-        "--library-path", action="append", type=Path, default=[], metavar="DIR",
-        help="search DIR for libraries before the project's own directories (repeatable)",
-    )
-    parser.add_argument(
-        "--no-base",
-        action="store_true",
-        help="start without importing (scheme base)",
-    )
-    parser.add_argument(
-        "--show-python",
-        action="store_true",
-        help="echo compiled Python before evaluating each input",
-    )
-    args = parser.parse_args(argv)
-
-    interact(
-        build_dir=args.build_dir,
-        import_base=not args.no_base,
-        show_python=args.show_python,
-        library_path=args.library_path,
-    )
-    return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

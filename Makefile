@@ -1,8 +1,8 @@
 .PHONY: test bench
 
 test:
-	uv run scheme-test
-	PYTHONPATH=".scheme-build$${PYTHONPATH:+:$$PYTHONPATH}" uv run python -m unittest discover -s tests -p 'test_*.py'
+	uv run python -m ocotillo.test
+	uv run python -m unittest discover -s tests -p 'test_*.py'
 
 # Calysto Scheme 2.1.9 depends on yasi, which doesn't build on Python 3.14.
 BENCH_PYTHON ?= 3.12

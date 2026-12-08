@@ -9,8 +9,9 @@ dependencies = [
 ]
 
 [project.scripts]
-scheme-repl = "ocotillo.repl:main"
-scheme-test = "ocotillo.test:main"
+ocotillo = "ocotillo.cli:main"
+# The distribution's name is a command too, so `uvx ocotillo-scheme` works.
+ocotillo-scheme = "ocotillo.cli:main"
 
 [build-system]
 requires = ["setuptools>=69"]

@@ -5,7 +5,7 @@ import sys
 from ocotillo import __version__
 from ocotillo.lang.module import install_import
 from ocotillo.lang.read import IncompleteInput
-from ocotillo.repl import create_console
+from ocotillo.console import create_console
 from ocotillo.runtime.text import string_q
 from ocotillo.runtime.printer import write_string
 from ocotillo.runtime.symbols import string_to_symbol

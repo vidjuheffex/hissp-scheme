@@ -43,6 +43,15 @@ from pathlib import Path
 
 from ocotillo import names, package_dir
 
+
+
+class Error(Exception):
+    """Settings that can't be used or a build that can't be made.
+
+    The command reports one without a traceback.
+    """
+
+
 # What the module name of a library from an installed package starts with.
 SOURCE_LIBRARY_PREFIX = "_ocotillo_library_"
 
@@ -191,14 +200,14 @@ def _project_table(file):
         # A file that doesn't mention Ocotillo is somebody else's to fix.
         if "ocotillo" not in text:
             return None
-        raise ValueError(f"{file}: {error}") from None
+        raise Error(f"{file}: {error}") from None
     if table is None:
         return None
     if unknown := sorted(set(table) - {"library-path"}):
-        raise ValueError(f"{file}: unknown [tool.ocotillo] setting: {', '.join(unknown)}")
+        raise Error(f"{file}: unknown [tool.ocotillo] setting: {', '.join(unknown)}")
     path = table.get("library-path", [])
     if not isinstance(path, list) or not all(isinstance(entry, str) for entry in path):
-        raise ValueError(f"{file}: [tool.ocotillo] library-path must be a list of directories")
+        raise Error(f"{file}: [tool.ocotillo] library-path must be a list of directories")
     return table
 
 
@@ -813,29 +822,31 @@ def build(entries, output):
     for entry in entries:
         entry = Path(entry).resolve(strict=True)
         for spec, declared in entry_libraries(entry):
-            library = find(spec)
-            if declared and library.path != entry:
-                raise ValueError(f"{entry} isn't on the library path")
-            if library.path is not None:
-                load(spec)
-                pending.append(library.name)
+            if declared and find(spec).path != entry:
+                raise Error(
+                    f"{entry} isn't where an import of the library it defines would find it"
+                )
+            pending.append(spec)
 
     cache = build_dir()
     output = Path(output).resolve()
     written = {}
     while pending:
-        name = pending.pop()
-        if name in written:
+        spec = tuple(pending.pop())
+        library = find(spec)
+        # A module that Python finds has no source to compile.
+        if library.path is None or library.name in written:
             continue
-        file = cache / f"{name}.py"
+        load(spec)
+        file = cache / f"{library.name}.py"
         try:
             entry = json.loads(_manifest(file).read_bytes())
             data = file.read_bytes()
         except OSError:
-            raise RuntimeError(f"{name} couldn't be cached in {cache}") from None
-        pending.extend(entry["imports"])
-        written[name] = output / file.name
-        _replace(written[name], data)
+            raise Error(f"{library.path} couldn't be compiled into {cache}") from None
+        pending.extend(spec for spec, key in entry["imports"].values())
+        written[library.name] = output / file.name
+        _replace(written[library.name], data)
     return sorted(written.values())
 
 

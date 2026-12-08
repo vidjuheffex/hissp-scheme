@@ -13,7 +13,7 @@ import ocotillo
 class VersionTests(unittest.TestCase):
     def test_the_repl_prints_the_installed_version(self):
         result = subprocess.run(
-            [sys.executable, "-m", "ocotillo.repl", "--version"],
+            [sys.executable, "-m", "ocotillo", "--version"],
             text=True, capture_output=True, check=True,
         )
         self.assertEqual(result.stdout, f"Ocotillo {version('ocotillo-scheme')}\n")
@@ -22,7 +22,7 @@ class VersionTests(unittest.TestCase):
         source = "(import (scheme write))\n(write (and (memq 'ocotillo (features)) #t))\n"
         source += f"(cond-expand (ocotillo-{ocotillo.__version__} (write 'this-version)))\n"
         result = subprocess.run(
-            [sys.executable, "-m", "ocotillo.repl"],
+            [sys.executable, "-m", "ocotillo"],
             input=source, text=True, capture_output=True, check=True,
         )
         self.assertNotIn("Error", result.stderr)
@@ -46,7 +46,7 @@ class SchemeREPLTests(unittest.TestCase):
 answer
 """
         result = subprocess.run(
-            [sys.executable, "-m", "ocotillo.repl", "--no-base"],
+            [sys.executable, "-m", "ocotillo", "--no-base"],
             input=source,
             text=True,
             capture_output=True,
@@ -62,7 +62,7 @@ answer
 (q 43)
 """
         result = subprocess.run(
-            [sys.executable, "-m", "ocotillo.repl", "--no-base"],
+            [sys.executable, "-m", "ocotillo", "--no-base"],
             input=source, text=True, capture_output=True, check=True,
         )
         self.assertEqual(result.stderr.count("NameError:"), 2, result.stderr)
@@ -74,7 +74,7 @@ answer
 (when unless)
 """
         result = subprocess.run(
-            [sys.executable, "-m", "ocotillo.repl"],
+            [sys.executable, "-m", "ocotillo"],
             input=source, text=True, capture_output=True, check=True,
         )
         self.assertNotIn("#f", result.stdout)
@@ -89,7 +89,7 @@ answer
 (+ 3 4)
 """
         result = subprocess.run(
-            [sys.executable, "-m", "ocotillo.repl"],
+            [sys.executable, "-m", "ocotillo"],
             input=source, text=True, capture_output=True, check=True,
         )
         self.assertIn("SyntaxError: read: end of file inside list", result.stderr)
@@ -105,7 +105,7 @@ answer
 (begin)
 """
         result = subprocess.run(
-            [sys.executable, "-m", "ocotillo.repl"],
+            [sys.executable, "-m", "ocotillo"],
             input=source, text=True, capture_output=True, check=True,
         )
         self.assertEqual(
@@ -157,7 +157,7 @@ answer
             for run in ("compiled", "cached"):
                 with self.subTest(run=run):
                     result = subprocess.run(
-                        [sys.executable, "-m", "ocotillo.repl", "--no-base",
+                        [sys.executable, "-m", "ocotillo", "--no-base",
                          "--library-path", directory, "--build-dir", directory + "/build"],
                         input=source, text=True, capture_output=True, check=True,
                     )
@@ -179,7 +179,7 @@ answer
               (lambda () (display "cleanup ran") (flush-output-port)))
 """
                 result = subprocess.run(
-                    [sys.executable, "-m", "ocotillo.repl"],
+                    [sys.executable, "-m", "ocotillo"],
                     input=source,
                     text=True,
                     capture_output=True,

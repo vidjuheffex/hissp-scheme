@@ -61,7 +61,7 @@ def run(lib, program):
         if k not in ("AKKU_ENV", "R7RS_PATH") and not k.startswith("OCOTILLO_")
     }
     return subprocess.run(
-        [sys.executable, "-m", "ocotillo.repl", "--no-base", "--library-path", str(lib),
+        [sys.executable, "-m", "ocotillo", "--no-base", "--library-path", str(lib),
          "--build-dir", str(lib / "build")],
         env=env,
         text=True,

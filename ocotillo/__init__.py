@@ -1,5 +1,6 @@
 """Scheme that compiles to Python.
 
+`run` runs a program from a file, and `repl` starts the interactive REPL.
 `Session` compiles and runs Scheme source in a module's globals,
 `transpile_scheme_file` compiles a source file to a Python module, and
 `main_module` makes a fresh `__main__` for a program.
@@ -55,6 +56,10 @@ def __getattr__(name):
         from ocotillo.lang import module
 
         return getattr(module, name)
+    if name in ("run", "repl"):
+        from ocotillo import cli
+
+        return getattr(cli, name)
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
