@@ -1,0 +1,512 @@
+"""Identifiers and the compile-time environments that give them meaning.
+
+An identifier is a `Symbol` as the reader made it, or an `Alias` that a macro
+expansion introduced. Hygiene is renaming with explicit environments (the
+syntactic-closure approach): each expansion has a `Mark` that remembers the
+environment the macro was defined in, and every symbol the macro's template
+inserts becomes an `Alias` of that symbol under that mark.
+
+- A binding form that binds an alias binds that alias, so it can't capture a
+  variable the macro's caller wrote with the same spelling.
+- An alias that nothing binds means what its symbol means where the macro was
+  defined, whatever the caller has bound to that spelling.
+- Where an identifier is data (`quote`, a `case` label, a keyword name), the
+  alias is stripped, leaving the symbol as written.
+
+An environment is a chain of `Env` frames ending in a `ModuleEnv`, which
+stands for a Python module: its globals are the variables, and its `_macro_`
+namespace is the syntax table that `import` fills.
+
+An identifier can have dots in it. In a module that imports `dot-syntax` from
+`(scheme python)`, three spellings reach into Python:
+
+    module.path..name.attribute   a name in a Python module
+    (.method object argument ...) a method call
+    object.attribute              an attribute of a variable
+
+The choice belongs to the module whose source has the name (`written_in`), so
+a macro's template keeps it wherever the macro is used.
+"""
+
+from __future__ import annotations
+
+import itertools
+import math
+import sys
+from types import SimpleNamespace
+
+from ocotillo import names
+from ocotillo.runtime.pairs import Pair
+from ocotillo.runtime.symbols import Symbol, intern
+from ocotillo.runtime.text import Character, MutableString
+
+MISSING = object()
+
+# ---------------------------------------------------------------------------
+# Identifiers
+# ---------------------------------------------------------------------------
+
+
+class Mark:
+    """One macro expansion, and the environment its macro was defined in."""
+
+    __slots__ = ("env",)
+
+    def __init__(self, env):
+        self.env = env
+
+
+class Alias:
+    """`symbol` as a macro expansion introduced it.
+
+    Two aliases of one symbol from one expansion are the same identifier.
+    """
+
+    __slots__ = ("symbol", "mark", "_hash")
+
+    def __init__(self, symbol, mark):
+        self.symbol = symbol
+        self.mark = mark
+        self._hash = hash((symbol, id(mark)))
+
+    def __eq__(self, other):
+        return (
+            other.__class__ is Alias
+            and self.mark is other.mark
+            and self.symbol == other.symbol
+        )
+
+    def __hash__(self):
+        return self._hash
+
+    def __repr__(self):
+        return f"#<alias {root(self).name}>"
+
+
+def identifier_q(datum):
+    kind = datum.__class__
+    return kind is Symbol or kind is Alias
+
+
+def root(identifier):
+    """The symbol an identifier was written as."""
+    while identifier.__class__ is Alias:
+        identifier = identifier.symbol
+    return identifier
+
+
+def strip(datum):
+    """`datum` as data: every alias in it replaced by its symbol."""
+    kind = datum.__class__
+    if kind is Alias:
+        return root(datum)
+    if kind is Pair:
+        items = []
+        changed = False
+        node = datum
+        while node.__class__ is Pair:
+            item = strip(node.car)
+            changed = changed or item is not node.car
+            items.append(item)
+            node = node.cdr
+        tail = strip(node)
+        if not changed and tail is node:
+            return datum
+        for item in reversed(items):
+            tail = Pair(item, tail)
+        return tail
+    if kind is list:
+        items = [strip(item) for item in datum]
+        if all(new is old for new, old in zip(items, datum)):
+            return datum
+        return items
+    return datum
+
+
+def source(datum):
+    """`datum` in source notation, for messages."""
+    from ocotillo.runtime.printer import write_string
+
+    return write_string(strip(datum))
+
+
+def list_items(datum, what="form"):
+    """The elements of a proper list."""
+    items = []
+    while datum.__class__ is Pair:
+        items.append(datum.car)
+        datum = datum.cdr
+    if not (datum.__class__ is tuple and not datum):
+        raise SyntaxError(f"{what} must be a proper list")
+    return items
+
+
+def scheme_list(items, tail=()):
+    for item in reversed(items):
+        tail = Pair(item, tail)
+    return tail
+
+
+def null_q(datum):
+    return datum.__class__ is tuple and not datum
+
+
+# ---------------------------------------------------------------------------
+# Python interop spellings
+# ---------------------------------------------------------------------------
+
+
+def interop(spelling):
+    """How an identifier's spelling reaches Python under the dot syntax, if it does.
+
+    Returns `("python", module, [attribute, ...])` for `module..attribute`,
+    `("method", name)` for `.name`, `("attribute", base, [attribute, ...])`
+    for `base.attribute`, or None.
+    """
+    if "." not in spelling or not spelling.strip("."):
+        return None
+    if ".." in spelling:
+        module, _, path = spelling.partition("..")
+        attributes = path.split(".")
+        if module and not module.startswith(".") and all(attributes):
+            return "python", module, attributes
+        return None
+    if spelling[0] == ".":
+        return ("method", spelling[1:]) if "." not in spelling[1:] else None
+    base, *attributes = spelling.split(".")
+    if base and all(attributes):
+        return "attribute", base, attributes
+    return None
+
+
+# ---------------------------------------------------------------------------
+# Environments
+# ---------------------------------------------------------------------------
+
+
+class Global:
+    """A variable of a module: one of its Python globals."""
+
+    __slots__ = ("module", "name")
+
+    def __init__(self, module, name):
+        self.module = module
+        self.name = name
+
+    def value(self):
+        """The variable's value now, during compilation, or `MISSING`."""
+        return self.module.globals.get(self.name, MISSING)
+
+
+class Env:
+    """One lexical frame: identifiers bound to variables or local macros.
+
+    A frame that isn't `local` only has macros (`let-syntax`, or a `begin`
+    outside any body), so definitions in it belong to the scope around it.
+    """
+
+    __slots__ = ("parent", "bindings", "local")
+
+    def __init__(self, parent, local=True):
+        self.parent = parent
+        self.bindings = {}
+        self.local = local
+
+    def get(self, identifier):
+        return self.bindings.get(identifier)
+
+    def bind(self, identifier, binding):
+        self.bindings[identifier] = binding
+
+
+def module_of(env):
+    """The module environment that `env` is in."""
+    while env.__class__ is Env:
+        env = env.parent
+    return env
+
+
+def written_in(identifier, module):
+    """The environment of the module whose source has `identifier`.
+
+    That's `module`, where the form being expanded is, unless a macro's
+    template wrote the identifier.
+    """
+    env = None
+    while identifier.__class__ is Alias:
+        env = identifier.mark.env
+        identifier = identifier.symbol
+    return module_of(env) or module
+
+
+def module_level(env):
+    """Whether a definition in `env` defines a module variable."""
+    while env.__class__ is Env:
+        if env.local:
+            return False
+        env = env.parent
+    return True
+
+
+ENVIRONMENT = names.PRIVATE + "scheme_environment"
+MACROS = "_macro_"
+# Module global recording the values that imports installed, so the compiler
+# can tell an imported binding from a definition.
+IMPORTED_VALUES = names.PRIVATE + "scheme_imported"
+
+
+class ModuleEnv:
+    """The top-level environment of one Python module.
+
+    A symbol always has a meaning here: the macro or core form the module's
+    syntax table has for it, else the module's variable of that name, bound
+    or not. `boot` is the syntax every module starts with (`import` and
+    `define-library`), which a module's own bindings shadow.
+    """
+
+    parent = None
+    local = False
+    boot: dict = {}
+
+    def __init__(self, globals):
+        self.globals = globals
+        # Top-level definitions of identifiers that a macro introduced. Each
+        # has a variable of its own, under a fresh name.
+        self.aliases = {}
+        self.introduced = {}
+        # How many top-level forms have been compiled, and which of them made
+        # each top-level definition.
+        self.form = 0
+        self.defined = {}
+        # How many definitions of each name the rest of the source being
+        # compiled has, as far as its text shows.
+        self.upcoming = {}
+        self.serial = itertools.count(1)
+
+    @classmethod
+    def of(cls, globals):
+        """The environment of the module with these globals."""
+        env = globals.get(ENVIRONMENT)
+        if env is None:
+            env = globals[ENVIRONMENT] = cls(globals)
+        if MACROS not in globals:
+            globals[MACROS] = SimpleNamespace()
+        return env
+
+    @property
+    def name(self):
+        return self.globals.get("__name__", "__main__")
+
+    @property
+    def macros(self):
+        return vars(self.globals[MACROS])
+
+    def get(self, identifier):
+        if identifier.__class__ is Alias:
+            name = self.aliases.get(identifier)
+            if name is None:
+                return None
+            return self.macros.get(name) or Global(self, name)
+        name = names.rename_keyword(str(identifier))
+        macro = self.macros.get(name)
+        if macro is not None:
+            return macro
+        if identifier in self.boot and name not in self.globals:
+            return self.boot[identifier]
+        return Global(self, name)
+
+    def binds(self, syntax):
+        """Whether the module has `syntax`, under any name."""
+        return syntax in self.macros.values()
+
+    def introduce(self, alias):
+        """The module variable for a macro-introduced identifier defined at top level."""
+        name = self.aliases.get(alias)
+        if name is None:
+            stem = names.rename_keyword(str(root(alias)))
+            while True:
+                name = f"{names.INTRODUCED_PREFIX}{next(self.serial)}_{stem}"
+                if name not in self.globals and name not in self.introduced:
+                    break
+            self.aliases[alias] = name
+            self.introduced[name] = alias
+        return name
+
+    def known_value(self, name):
+        """The value the variable `name` is sure to have, or `MISSING`.
+
+        That's the value it has now, during compilation, if a Scheme `import`
+        gave it or an earlier top-level form of this source defined it: each
+        top-level form is evaluated before the next is compiled. Any other
+        name may yet be defined, or is being redefined by this form. So may
+        one that a later form of the source defines, such as a program's own
+        `even?` after it imported the library's.
+        """
+        value = self.globals.get(name, MISSING)
+        if value is MISSING or name in self.upcoming:
+            return MISSING
+        form = self.defined.get(name)
+        if form is not None:
+            return value if form < self.form else MISSING
+        if self.globals.get(IMPORTED_VALUES, {}).get(name, MISSING) is value:
+            return value
+        return MISSING
+
+
+def lookup(identifier, env):
+    """What `identifier` means in `env`: a variable, a macro, or a core form."""
+    while True:
+        frame = env
+        while frame is not None:
+            binding = frame.get(identifier)
+            if binding is not None:
+                return binding
+            frame = frame.parent
+        # Only an alias gets here. Nothing bound it, so it means what its
+        # symbol means where its macro was defined.
+        env = identifier.mark.env
+        identifier = identifier.symbol
+
+
+def same_binding(first, first_env, second, second_env):
+    """Whether two identifiers mean the same thing (`free-identifier=?`)."""
+    a = lookup(first, first_env)
+    b = lookup(second, second_env)
+    if a.__class__ is Global:
+        # Two variables no library has bound are the same if they're spelled
+        # alike, which is how `else` and `=>` match across modules.
+        return b.__class__ is Global and a.name == b.name
+    return a is b
+
+
+# ---------------------------------------------------------------------------
+# Data that survive in generated Python
+# ---------------------------------------------------------------------------
+#
+# A top-level macro has to exist again when the module's generated Python is
+# imported from the build cache, so its rules are written into that Python as
+# a literal. Lists become tuples and symbols become strings. Everything else is
+# a Python list with a tag, which no Scheme datum encodes to.
+
+
+def encode(datum, module, marks=None):
+    """Python literal data that `decode` turns back into `datum`.
+
+    `module` is the environment of the module being compiled, where the
+    result will be decoded.
+    """
+    if marks is None:
+        marks = {}
+    kind = datum.__class__
+    if kind is Symbol:
+        return str(datum)
+    if kind is Pair:
+        items = []
+        while datum.__class__ is Pair:
+            items.append(encode(datum.car, module, marks))
+            datum = datum.cdr
+        if null_q(datum):
+            return tuple(items)
+        return ["dotted", tuple(items), encode(datum, module, marks)]
+    if kind is tuple and not datum:
+        return ()
+    if kind is Alias:
+        name = module.aliases.get(datum)
+        if name is not None:
+            # The module defined this very identifier at top level.
+            return ["global", name]
+        home = datum.mark.env
+        if home.__class__ is not ModuleEnv:
+            # A local macro's identifier can't outlive the form it's in.
+            return encode(datum.symbol, module, marks)
+        return [
+            "alias",
+            encode(datum.symbol, module, marks),
+            None if home is module else home.name,
+            marks.setdefault(id(datum.mark), len(marks)),
+        ]
+    if kind is bool or datum is None or kind is int:
+        return datum
+    if kind is float:
+        return datum if math.isfinite(datum) else ["number", _number_text(datum)]
+    if kind is str:
+        return ["string", datum]
+    if kind is MutableString:
+        return ["string", str(datum)]
+    if kind is Character:
+        return ["character", datum.value]
+    if kind is list:
+        return ["vector", *(encode(item, module, marks) for item in datum)]
+    if kind is bytearray:
+        return ["bytevector", bytes(datum)]
+    return ["number", _number_text(datum)]
+
+
+def _number_text(datum):
+    from ocotillo.runtime.numeric_syntax import string_to_number
+    from ocotillo.runtime.printer import write_string
+
+    text = write_string(datum)
+    if string_to_number(text) is False:
+        raise SyntaxError(f"a macro can't keep the literal {text}")
+    return text
+
+
+def decode(data, module, marks=None):
+    """The datum that `encode` wrote, for the module environment `module`."""
+    if marks is None:
+        marks = {}
+    kind = data.__class__
+    if kind is str:
+        return intern(data)
+    if kind is tuple:
+        return scheme_list([decode(item, module, marks) for item in data])
+    if kind is not list:
+        return data
+    tag = data[0]
+    if tag == "dotted":
+        return scheme_list(
+            [decode(item, module, marks) for item in data[1]], decode(data[2], module, marks)
+        )
+    if tag == "alias":
+        key = (data[2], data[3])
+        mark = marks.get(key)
+        if mark is None:
+            home = module if data[2] is None else module_env(data[2])
+            mark = marks[key] = Mark(home)
+        return Alias(decode(data[1], module, marks), mark)
+    if tag == "global":
+        return _introduced(data[1], module)
+    if tag == "string":
+        return data[1]
+    if tag == "character":
+        return Character(data[1])
+    if tag == "vector":
+        return [decode(item, module, marks) for item in data[1:]]
+    if tag == "bytevector":
+        return bytearray(data[1])
+    if tag == "number":
+        from ocotillo.runtime.numeric_syntax import string_to_number
+
+        return string_to_number(data[1])
+    raise ValueError(f"unknown syntax data tag: {tag!r}")
+
+
+def module_env(name):
+    """The environment of the imported module called `name`."""
+    import importlib
+
+    module = sys.modules.get(name) or importlib.import_module(name)
+    return ModuleEnv.of(vars(module))
+
+
+def _introduced(name, module):
+    """The identifier for a module variable that a macro introduced as `name`."""
+    alias = module.introduced.get(name)
+    if alias is None:
+        # The module was loaded from generated Python: make the identifier anew.
+        stem = name[len(names.INTRODUCED_PREFIX) :].partition("_")[2]
+        alias = Alias(intern(stem), Mark(module))
+        module.aliases[alias] = name
+        module.introduced[name] = alias
+    return alias

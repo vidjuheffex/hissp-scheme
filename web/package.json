@@ -1,0 +1,13 @@
+{
+  "name": "ocotillo-repl",
+  "description": "Browser-only Pyodide pin for a WASM stack overflow when releasing long linked chains. Before upgrading, rerun the standalone Python deallocation and Scheme lazy-stream regressions.",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@fontsource-variable/lexend-deca": "5.3.1",
+    "pyodide": "0.27.7"
+  },
+  "devDependencies": {
+    "playwright-core": "1.65.2"
+  }
+}

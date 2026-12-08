@@ -1,0 +1,11 @@
+(define-library (scheme complex)
+  (export make-rectangular make-polar real-part imag-part magnitude angle)
+  (import ocotillo.lang.dot_syntax)
+  (import (scheme base))
+  (begin
+    (define make-rectangular ocotillo.runtime.exact_complex..rectangular)
+    (define make-polar cmath..rect)
+    (define (real-part z) (builtins..getattr z "real"))
+    (define (imag-part z) (builtins..getattr z "imag"))
+    (define magnitude ocotillo.runtime.base_runtime..magnitude)
+    (define angle cmath..phase)))

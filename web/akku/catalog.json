@@ -1,0 +1,821 @@
+{
+  "(arvyy interface)": {
+    "dependencies": [],
+    "libraries": {
+      "arvyy/interface-test.sld": "arvyy-interface-1.0.0/arvyy/interface-test.sld",
+      "arvyy/interface.sld": "arvyy-interface-1.0.0/arvyy/interface.sld"
+    },
+    "sha256": "7e22daa7d0b2e57cc3a34ed0149a2cfc856a6b06c9708dbdb0b49da7573ef290",
+    "url": "https://snow-fort.org/s/gmail.com/nma.arvydas.silanskas/arvyy/interface/1.0.0/arvyy-interface-1.0.0.tgz",
+    "version": "1.0.0"
+  },
+  "(arvyy mustache)": {
+    "dependencies": [
+      "(srfi 41)"
+    ],
+    "libraries": {
+      "arvyy/mustache/collection.sld": "arvyy-mustache-1.0.2/arvyy/mustache/collection.sld",
+      "arvyy/mustache/lookup.sld": "arvyy-mustache-1.0.2/arvyy/mustache/lookup.sld",
+      "arvyy/mustache/tokenizer.sld": "arvyy-mustache-1.0.2/arvyy/mustache/tokenizer.sld"
+    },
+    "sha256": "ea8085f6313851249dc41e86a5c455225f73f351046994296fe7fc6144f05d16",
+    "url": "https://snow-fort.org/s/gmail.com/nma.arvydas.silanskas/arvyy/mustache/1.0.2/arvyy-mustache-1.0.2.tgz",
+    "version": "1.0.2"
+  },
+  "(chibi assert)": {
+    "dependencies": [],
+    "libraries": {
+      "chibi/assert.sld": "chibi-assert-0.10.0/chibi/assert.sld"
+    },
+    "sha256": "b3901ce23329748eb423fe3f2dcffed63253dc1366a17cb8279025038139b921",
+    "url": "https://snow-fort.org/s/gmail.com/alexshinn/chibi/assert/0.10.0/chibi-assert-0.10.0.tgz",
+    "version": "0.10.0"
+  },
+  "(chibi char-set boundary)": {
+    "dependencies": [
+      "(chibi char-set)",
+      "(chibi iset)"
+    ],
+    "libraries": {
+      "chibi/char-set/boundary.sld": "chibi-char-set-boundary-0.9.0/chibi/char-set/boundary.sld"
+    },
+    "sha256": "6a913ae82de56424910491e4d0456fd46fb5914c1634b973df93fb2df96b7f25",
+    "url": "https://snow-fort.org/s/gmail.com/alexshinn/chibi/char-set/boundary/0.9.0/chibi-char-set-boundary-0.9.0.tgz",
+    "version": "0.9.0"
+  },
+  "(chibi char-set)": {
+    "dependencies": [
+      "(chibi iset)"
+    ],
+    "libraries": {
+      "chibi/char-set.sld": "chibi-char-set-0.9.0/chibi/char-set.sld",
+      "chibi/char-set/base.sld": "chibi-char-set-0.9.0/chibi/char-set/base.sld",
+      "chibi/char-set/extras.sld": "chibi-char-set-0.9.0/chibi/char-set/extras.sld"
+    },
+    "sha256": "c88004fb0d8a06efa0993ebe847b4d8ddd5815d29d7f788d0a5ed38f5ae5df7c",
+    "url": "https://snow-fort.org/s/gmail.com/alexshinn/chibi/char-set/0.9.0/chibi-char-set-0.9.0.tgz",
+    "version": "0.9.0"
+  },
+  "(chibi config)": {
+    "dependencies": [],
+    "libraries": {
+      "chibi/config.sld": "chibi-config-0.9.0/chibi/config.sld"
+    },
+    "sha256": "c9a6b3fd9a1cfb9a0fa6fcfde31946b492ff1adeb0aca77662fa4c937a2cf7a3",
+    "url": "https://snow-fort.org/s/gmail.com/alexshinn/chibi/config/0.9.0/chibi-config-0.9.0.tgz",
+    "version": "0.9.0"
+  },
+  "(chibi html-parser)": {
+    "dependencies": [],
+    "libraries": {
+      "chibi/html-parser.sld": "chibi-html-parser-0.5.7/chibi/html-parser.sld"
+    },
+    "sha256": "509c4b4b79bde75c97b9f18cdf1a0c3f4ffd482b39439775bfdcae9c4dfa2a3a",
+    "url": "https://snow-fort.org/s/gmail.com/alexshinn/chibi/html-parser/0.5.7/chibi-html-parser-0.5.7.tgz",
+    "version": "0.5.7"
+  },
+  "(chibi irregex)": {
+    "dependencies": [],
+    "libraries": {
+      "chibi/irregex.sld": "chibi-irregex-0.9.3/irregex.sld"
+    },
+    "sha256": "50f7bbcb06d6f608aaff1784d63018ae5f5d32a62329eb24785bc922e0a91538",
+    "url": "https://snow-fort.org/s/gmail.com/alexshinn/chibi/irregex/0.9.3/chibi-irregex-0.9.3.tgz",
+    "version": "0.9.3"
+  },
+  "(chibi iset)": {
+    "dependencies": [],
+    "libraries": {
+      "chibi/iset.sld": "chibi-iset-0.9.0/chibi/iset.sld",
+      "chibi/iset/base.sld": "chibi-iset-0.9.0/chibi/iset/base.sld",
+      "chibi/iset/constructors.sld": "chibi-iset-0.9.0/chibi/iset/constructors.sld",
+      "chibi/iset/iterators.sld": "chibi-iset-0.9.0/chibi/iset/iterators.sld",
+      "chibi/iset/optimize.sld": "chibi-iset-0.9.0/chibi/iset/optimize.sld"
+    },
+    "sha256": "33e536d20db603e24f489fdafd4996b3832ff29c7245e0f1bf59e52bac9c95dd",
+    "url": "https://snow-fort.org/s/gmail.com/alexshinn/chibi/iset/0.9.0/chibi-iset-0.9.0.tgz",
+    "version": "0.9.0"
+  },
+  "(chibi locale)": {
+    "dependencies": [],
+    "libraries": {
+      "chibi/locale.sld": "chibi-locale-0.1/chibi/locale.sld"
+    },
+    "sha256": "13e7b773189ffec0f480305e1472361a9de310c8136ddffa84485e72846aa4b0",
+    "url": "https://snow-fort.org/s/gmail.com/alexshinn/chibi/locale/0.1/chibi-locale-0.1.tgz",
+    "version": "0.1.0"
+  },
+  "(chibi math prime)": {
+    "dependencies": [],
+    "libraries": {
+      "chibi/math/prime.sld": "chibi-math-prime-0.10.0/chibi/math/prime.sld"
+    },
+    "sha256": "82628af19ec37dae8189b73ddab540958feba524c61da0e74f0ce0602e042d61",
+    "url": "https://snow-fort.org/s/gmail.com/alexshinn/chibi/math/prime/0.10.0/chibi-math-prime-0.10.0.tgz",
+    "version": "0.10.0"
+  },
+  "(chibi quoted-printable)": {
+    "dependencies": [],
+    "libraries": {
+      "chibi/quoted-printable.sld": "chibi-quoted-printable-0.9.0/chibi/quoted-printable.sld"
+    },
+    "sha256": "9f7f9e3013139b36249b594e510feac1a2a4fc2b6a20c1974ebc559ff037a17d",
+    "url": "https://snow-fort.org/s/gmail.com/alexshinn/chibi/quoted-printable/0.9.0/chibi-quoted-printable-0.9.0.tgz",
+    "version": "0.9.0"
+  },
+  "(chibi scribble)": {
+    "dependencies": [],
+    "libraries": {
+      "chibi/scribble.sld": "chibi-scribble-0.9.0/chibi/scribble.sld"
+    },
+    "sha256": "0f93bfa2f0267f3557499fdf9023e3a4d772a290fe971898f289327c71e0e7c1",
+    "url": "https://snow-fort.org/s/gmail.com/alexshinn/chibi/scribble/0.9.0/chibi-scribble-0.9.0.tgz",
+    "version": "0.9.0"
+  },
+  "(chibi sxml)": {
+    "dependencies": [],
+    "libraries": {
+      "chibi/sxml.sld": "chibi-sxml-0.9.0/chibi/sxml.sld"
+    },
+    "sha256": "cec4438595978dfcc4ffa5c41b77178d14609490b2d1da4551e42cd960262cc4",
+    "url": "https://snow-fort.org/s/gmail.com/alexshinn/chibi/sxml/0.9.0/chibi-sxml-0.9.0.tgz",
+    "version": "0.9.0"
+  },
+  "(chibi term ansi)": {
+    "dependencies": [],
+    "libraries": {
+      "chibi/term/ansi-test.sld": "chibi-term-ansi-0.9.0/chibi/term/ansi-test.sld",
+      "chibi/term/ansi.sld": "chibi-term-ansi-0.9.0/chibi/term/ansi.sld"
+    },
+    "sha256": "805e33d6b87c6d54337bf0c89002f13c323e6d836291d2e88a252140d1552599",
+    "url": "https://snow-fort.org/s/gmail.com/alexshinn/chibi/term/ansi/0.9.0/chibi-term-ansi-0.9.0.tgz",
+    "version": "0.9.0"
+  },
+  "(chrisoei cint)": {
+    "dependencies": [],
+    "libraries": {
+      "chrisoei/cint.sld": "chrisoei-cint-0.1.0/cint.sld"
+    },
+    "sha256": "0f2b8a03afc0be7a27b7a64e808ee8df7d36570e47df3ef7e266c4c631db9b3d",
+    "url": "https://snow-fort.org/s/gmail.com/chris.oei/chrisoei/cint/0.1.0/chrisoei-cint-0.1.0.tgz",
+    "version": "0.1.0"
+  },
+  "(comparators)": {
+    "dependencies": [],
+    "libraries": {
+      "comparators.sld": "comparators-1.0.0/comparators.sld"
+    },
+    "sha256": "d5169f6dc6c2d77c410b667b1e3ecb2793920655f4ec133a8dabdf9b6304d8b3",
+    "url": "https://snow-fort.org/s/gmail.com/kwortman/comparators/1.0.0/comparators-1.0.0.tgz",
+    "version": "1.0.0"
+  },
+  "(lassik string-inflection)": {
+    "dependencies": [],
+    "libraries": {
+      "lassik/string-inflection.sld": "lassik-string-inflection-0.2/lassik/string-inflection.sld"
+    },
+    "sha256": "c9ad9fe11d0c5243609382d365b4ae3d81b9177ddebcb47abe76aaf1a83352ff",
+    "url": "https://snow-fort.org/s/lassi.io/lassi/lassik/string-inflection/0.2/distfiles/lassik-string-inflection-0.2.tgz",
+    "version": "0.2.0"
+  },
+  "(lassik trivial-tar-writer)": {
+    "dependencies": [],
+    "libraries": {
+      "lassik/trivial-tar-writer.sld": "lassik-trivial-tar-writer-0.2/lassik/trivial-tar-writer.sld"
+    },
+    "sha256": "dcb512851622b17b7eb6e8bd868f78bb4bcabd33f480a9f7260970196bf4a568",
+    "url": "https://snow-fort.org/s/lassi.io/lassi/lassik/trivial-tar-writer/0.2/distfiles/lassik-trivial-tar-writer-0.2.tgz",
+    "version": "0.2.0"
+  },
+  "(lassik unpack-assoc)": {
+    "dependencies": [],
+    "libraries": {
+      "lassik/unpack-assoc.sld": "lassik-unpack-assoc-0.2/lassik/unpack-assoc.sld"
+    },
+    "sha256": "6e67c4e5c2f0756f38ae4b065c0bfe8dc86f0532373d899cdbff4fbcd9d18302",
+    "url": "https://snow-fort.org/s/lassi.io/lassi/lassik/unpack-assoc/0.2/distfiles/lassik-unpack-assoc-0.2.tgz",
+    "version": "0.2.0"
+  },
+  "(macduffie json)": {
+    "dependencies": [],
+    "libraries": {
+      "macduffie/json.sld": "macduffie-json-0.9.5/json.sld"
+    },
+    "sha256": "e8dccf8e8c63f088d826b0e92357dbc2998356f616b4390433b438b26a08b4e2",
+    "url": "https://snow-fort.org/s/gmail.com/taknamay/macduffie/json/0.9.5/macduffie-json-0.9.5.tgz",
+    "version": "0.9.5"
+  },
+  "(nytpu contracts)": {
+    "dependencies": [],
+    "libraries": {
+      "nytpu/contracts.sld": "nytpu-contracts-0.1.1/contracts.sld"
+    },
+    "sha256": "b077e4e751aba7046d9ce66e92e8a3a02d691b2baa7490b8bb2e9a5d4d1f29bd",
+    "url": "https://snow-fort.org/s/nytpu.com/alex/nytpu/contracts/0.1.1/nytpu-contracts-0.1.1.tgz",
+    "version": "0.1.1"
+  },
+  "(nytpu getopt)": {
+    "dependencies": [],
+    "libraries": {
+      "nytpu/getopt.sld": "nytpu-getopt-1.2.0/getopt.sld"
+    },
+    "sha256": "ec1396b8885bb7e76b29277d12484a2a9129b6b3e47cbdab2079ce582f10d11a",
+    "url": "https://snow-fort.org/s/nytpu.com/alex/nytpu/getopt/1.2.0/nytpu-getopt-1.2.0.tgz",
+    "version": "1.2.0"
+  },
+  "(pfds alist)": {
+    "dependencies": [],
+    "libraries": {
+      "pfds/alist.sld": "pfds-alist-1.0.0/pfds/alist.sld"
+    },
+    "sha256": "e8c227fcf3c10f355df8d1c22860e0e6c54103c356bd707ed914028b3568b92e",
+    "url": "https://snow-fort.org/s/peterlane.info/peter/pfds/alist/1.0.0/pfds-alist-1.0.0.tgz",
+    "version": "1.0.0"
+  },
+  "(pfds bounded-balance-tree)": {
+    "dependencies": [
+      "(pfds list-helpers)"
+    ],
+    "libraries": {
+      "pfds/bounded-balance-tree.sld": "pfds-bounded-balance-tree-1.0.0/pfds/bounded-balance-tree.sld"
+    },
+    "sha256": "7ae6f64b9c5614ee38238b4459b558eaebd267c6824bc66354ab7cb39b2a04d6",
+    "url": "https://snow-fort.org/s/peterlane.info/peter/pfds/bounded-balance-tree/1.0.0/pfds-bounded-balance-tree-1.0.0.tgz",
+    "version": "1.0.0"
+  },
+  "(pfds deque)": {
+    "dependencies": [
+      "(pfds lazy-list)",
+      "(pfds list-helpers)"
+    ],
+    "libraries": {
+      "pfds/deque.sld": "pfds-deque-1.0.0/pfds/deque.sld"
+    },
+    "sha256": "a5deddf48523c167649660fc9e41acf2cce77f185525a1f6d4cfa9589f7f868b",
+    "url": "https://snow-fort.org/s/peterlane.info/peter/pfds/deque/1.0.0/pfds-deque-1.0.0.tgz",
+    "version": "1.0.0"
+  },
+  "(pfds difference-list)": {
+    "dependencies": [],
+    "libraries": {
+      "pfds/difference-list.sld": "pfds-difference-list-1.0.0/pfds/difference-list.sld"
+    },
+    "sha256": "82a9e6db6f63ac1ab14fd87835e438a0a5486572a450a65c0b8eda0873c72a8c",
+    "url": "https://snow-fort.org/s/peterlane.info/peter/pfds/difference-list/1.0.0/pfds-difference-list-1.0.0.tgz",
+    "version": "1.0.0"
+  },
+  "(pfds fector)": {
+    "dependencies": [],
+    "libraries": {
+      "pfds/fector.sld": "pfds-fector-1.0.0/pfds/fector.sld"
+    },
+    "sha256": "ff0bb61c97b4a59b51c40f589d4b481a97759c09de197c0891386d6b0fa39f53",
+    "url": "https://snow-fort.org/s/peterlane.info/peter/pfds/fector/1.0.0/pfds-fector-1.0.0.tgz",
+    "version": "1.0.0"
+  },
+  "(pfds fingertree)": {
+    "dependencies": [
+      "(pfds list-helpers)"
+    ],
+    "libraries": {
+      "pfds/fingertree.sld": "pfds-fingertree-1.0.0/pfds/fingertree.sld"
+    },
+    "sha256": "d2398c150e60b0f9c5214287720fef78b8ce0b9bce6733f67490a388685855b2",
+    "url": "https://snow-fort.org/s/peterlane.info/peter/pfds/fingertree/1.0.0/pfds-fingertree-1.0.0.tgz",
+    "version": "1.0.0"
+  },
+  "(pfds heap)": {
+    "dependencies": [
+      "(pfds list-helpers)"
+    ],
+    "libraries": {
+      "pfds/heap.sld": "pfds-heap-1.0.0/pfds/heap.sld"
+    },
+    "sha256": "5b9ec02fd7f9ff022f67aeee6e6aa4109e14bb3a0d096b33512d3d9265f49bb5",
+    "url": "https://snow-fort.org/s/peterlane.info/peter/pfds/heap/1.0.0/pfds-heap-1.0.0.tgz",
+    "version": "1.0.0"
+  },
+  "(pfds lazy-list)": {
+    "dependencies": [],
+    "libraries": {
+      "pfds/lazy-list.sld": "pfds-lazy-list-1.0.0/pfds/lazy-list.sld"
+    },
+    "sha256": "db4fcc889545c34716dff6c0420f9a5fcee2a3dee8f31416c1bc08462b74252f",
+    "url": "https://snow-fort.org/s/peterlane.info/peter/pfds/lazy-list/1.0.0/pfds-lazy-list-1.0.0.tgz",
+    "version": "1.0.0"
+  },
+  "(pfds list-helpers)": {
+    "dependencies": [],
+    "libraries": {
+      "pfds/list-helpers.sld": "pfds-list-helpers-1.0.0/pfds/list-helpers.sld"
+    },
+    "sha256": "0eb459e05b775a90f6b2a6a7435d19aa6369f99709b8d501a960149e05e21517",
+    "url": "https://snow-fort.org/s/peterlane.info/peter/pfds/list-helpers/1.0.0/pfds-list-helpers-1.0.0.tgz",
+    "version": "1.0.0"
+  },
+  "(pfds priority-search-queue)": {
+    "dependencies": [],
+    "libraries": {
+      "pfds/priority-search-queue.sld": "pfds-priority-search-queue-1.0.0/pfds/priority-search-queue.sld"
+    },
+    "sha256": "47a90b0983d3c8cf9c5d87a65fba104671adcefa386e76f9db1b05d0206b38dc",
+    "url": "https://snow-fort.org/s/peterlane.info/peter/pfds/priority-search-queue/1.0.0/pfds-priority-search-queue-1.0.0.tgz",
+    "version": "1.0.0"
+  },
+  "(pfds queue)": {
+    "dependencies": [
+      "(pfds lazy-list)",
+      "(pfds list-helpers)"
+    ],
+    "libraries": {
+      "pfds/queue.sld": "pfds-queue-1.0.0/pfds/queue.sld"
+    },
+    "sha256": "b9da21328abf243ff4efe9215d5720f0fffaf4e552f51a49519993347882c60f",
+    "url": "https://snow-fort.org/s/peterlane.info/peter/pfds/queue/1.0.0/pfds-queue-1.0.0.tgz",
+    "version": "1.0.0"
+  },
+  "(pfds sequence)": {
+    "dependencies": [
+      "(pfds fingertree)",
+      "(pfds list-helpers)"
+    ],
+    "libraries": {
+      "pfds/sequence.sld": "pfds-sequence-1.0.0/pfds/sequence.sld"
+    },
+    "sha256": "6ac52b1e000c41406c34220aae9466288824556c0b0d8f4b9bf475d433038cc4",
+    "url": "https://snow-fort.org/s/peterlane.info/peter/pfds/sequence/1.0.0/pfds-sequence-1.0.0.tgz",
+    "version": "1.0.0"
+  },
+  "(pfds set)": {
+    "dependencies": [
+      "(pfds bounded-balance-tree)",
+      "(pfds list-helpers)"
+    ],
+    "libraries": {
+      "pfds/set.sld": "pfds-set-1.0.0/pfds/set.sld"
+    },
+    "sha256": "c71a6da9a21c6994b6801920511141a93c181c741017d0cfb24ec2cde523db7b",
+    "url": "https://snow-fort.org/s/peterlane.info/peter/pfds/set/1.0.0/pfds-set-1.0.0.tgz",
+    "version": "1.0.0"
+  },
+  "(pfds vector)": {
+    "dependencies": [],
+    "libraries": {
+      "pfds/vector.sld": "pfds-vector-1.0.0/pfds/vector.sld"
+    },
+    "sha256": "44dcbfec253b1f38f28b4a742e251a8a64daf25235c521b40ba0ad00f742058c",
+    "url": "https://snow-fort.org/s/peterlane.info/peter/pfds/vector/1.0.0/pfds-vector-1.0.0.tgz",
+    "version": "1.0.0"
+  },
+  "(r6rs control)": {
+    "dependencies": [],
+    "libraries": {
+      "r6rs/control.sld": "r6rs-control-0.0.1/r6rs/control.sld"
+    },
+    "sha256": "b38fb48bac18d46a9a84ecd4ba64ca83d272abf3d789307a49a93a4230965a6a",
+    "url": "https://snow-fort.org/s/ccs.neu.edu/will/r6rs/control/0.0.1/r6rs-control-0.0.1.tgz",
+    "version": "0.0.1"
+  },
+  "(r6rs exceptions)": {
+    "dependencies": [],
+    "libraries": {
+      "r6rs/exceptions.sld": "r6rs-exceptions-0.0.1/r6rs/exceptions.sld"
+    },
+    "sha256": "9555ee076c379a3f622b9ca2812cf3332a9d9afecd115d7e3b2ddda8aaa9b97f",
+    "url": "https://snow-fort.org/s/ccs.neu.edu/will/r6rs/exceptions/0.0.1/r6rs-exceptions-0.0.1.tgz",
+    "version": "0.0.1"
+  },
+  "(r6rs files)": {
+    "dependencies": [],
+    "libraries": {
+      "r6rs/files.sld": "r6rs-files-0.0.1/r6rs/files.sld"
+    },
+    "sha256": "6b674bf8735431e5a1cc809018d0d19b6ffc02ca56781328290de413db5829ef",
+    "url": "https://snow-fort.org/s/ccs.neu.edu/will/r6rs/files/0.0.1/r6rs-files-0.0.1.tgz",
+    "version": "0.0.1"
+  },
+  "(r6rs hashtables)": {
+    "dependencies": [],
+    "libraries": {
+      "r6rs/hashtables.sld": "r6rs-hashtables-0.0.1/r6rs/hashtables.sld"
+    },
+    "sha256": "d93f85d56c7eadb1e1603bf95988302bd1e111e3247bb1ddba7d271148633b12",
+    "url": "https://snow-fort.org/s/ccs.neu.edu/will/r6rs/hashtables/0.0.1/r6rs-hashtables-0.0.1.tgz",
+    "version": "0.0.1"
+  },
+  "(r6rs io simple)": {
+    "dependencies": [],
+    "libraries": {
+      "r6rs/io/simple.sld": "r6rs-io-simple-0.0.1/r6rs/io/simple.sld"
+    },
+    "sha256": "7f49ae295e3f6fa420e2ccfdbf446dc46cc814bdfb436046191bd8e146346b00",
+    "url": "https://snow-fort.org/s/ccs.neu.edu/will/r6rs/io/simple/0.0.1/r6rs-io-simple-0.0.1.tgz",
+    "version": "0.0.1"
+  },
+  "(r6rs mutable-pairs)": {
+    "dependencies": [],
+    "libraries": {
+      "r6rs/mutable-pairs.sld": "r6rs-mutable-pairs-0.0.1/r6rs/mutable-pairs.sld"
+    },
+    "sha256": "850c349b4aadeda7c8c52afcf0b9f237b0b641f70d9786f77490cbf4b13e8bf1",
+    "url": "https://snow-fort.org/s/ccs.neu.edu/will/r6rs/mutable-pairs/0.0.1/r6rs-mutable-pairs-0.0.1.tgz",
+    "version": "0.0.1"
+  },
+  "(r6rs mutable-strings)": {
+    "dependencies": [],
+    "libraries": {
+      "r6rs/mutable-strings.sld": "r6rs-mutable-strings-0.0.1/r6rs/mutable-strings.sld"
+    },
+    "sha256": "c5f3a290e89314f1572cd7f31ab3238bd4e3c8b0883ebf281b56e174b13031a1",
+    "url": "https://snow-fort.org/s/ccs.neu.edu/will/r6rs/mutable-strings/0.0.1/r6rs-mutable-strings-0.0.1.tgz",
+    "version": "0.0.1"
+  },
+  "(r6rs programs)": {
+    "dependencies": [],
+    "libraries": {
+      "r6rs/programs.sld": "r6rs-programs-0.0.1/r6rs/programs.sld"
+    },
+    "sha256": "b10955572de97a44524ce699dbf6c7607c75bb6000ba845051b1e927bd72370b",
+    "url": "https://snow-fort.org/s/ccs.neu.edu/will/r6rs/programs/0.0.1/r6rs-programs-0.0.1.tgz",
+    "version": "0.0.1"
+  },
+  "(r6rs sorting)": {
+    "dependencies": [],
+    "libraries": {
+      "r6rs/sorting.sld": "r6rs-sorting-0.0.1/r6rs/sorting.sld"
+    },
+    "sha256": "75235b206c41016a825fbba98d7f6c27ee46a4da089eb13e4585751cfdfb5ef9",
+    "url": "https://snow-fort.org/s/ccs.neu.edu/will/r6rs/sorting/0.0.1/r6rs-sorting-0.0.1.tgz",
+    "version": "0.0.1"
+  },
+  "(r6rs unicode-reference unicode0)": {
+    "dependencies": [],
+    "libraries": {
+      "r6rs/unicode-reference/unicode0.sld": "r6rs-unicode-reference-unicode0-0.0.1/r6rs/unicode-reference/unicode0.sld"
+    },
+    "sha256": "1450a1e3defa951e407d4acb9151dc6aca3a5993b620dc7b2c05cd531c8951c4",
+    "url": "https://snow-fort.org/s/ccs.neu.edu/will/r6rs/unicode-reference/unicode0/0.0.1/r6rs-unicode-reference-unicode0-0.0.1.tgz",
+    "version": "0.0.1"
+  },
+  "(rapid and-let)": {
+    "dependencies": [],
+    "libraries": {
+      "rapid/and-let.sld": "rapid-and-let-0.1.0/rapid/and-let.sld"
+    },
+    "sha256": "d11cd9d2eed4406f7426f9661f6eea71d034417708045373b329c839575cd21d",
+    "url": "https://snow-fort.org/s/rapid-scheme.org/marc/rapid/and-let/0.1.0/rapid-and-let-0.1.0.tgz",
+    "version": "0.1.0"
+  },
+  "(rapid assume)": {
+    "dependencies": [],
+    "libraries": {
+      "rapid/assume.sld": "rapid-assume-0.1.0/rapid/assume.sld"
+    },
+    "sha256": "519d46ff8e517d1e4a01ade8355233dbe3befbf7f03f4d3f717de802e974a8a4",
+    "url": "https://snow-fort.org/s/rapid-scheme.org/marc/rapid/assume/0.1.0/rapid-assume-0.1.0.tgz",
+    "version": "0.1.0"
+  },
+  "(rapid box)": {
+    "dependencies": [],
+    "libraries": {
+      "rapid/box.sld": "rapid-box-0.1.1/rapid/box.sld"
+    },
+    "sha256": "a0e289ae74115c75b40d738776555fc1d36791e76e07f9eb9dce77c998bd5d32",
+    "url": "https://snow-fort.org/s/rapid-scheme.org/marc/rapid/box/0.1.1/rapid-box-0.1.1.tgz",
+    "version": "0.1.1"
+  },
+  "(rapid comparator)": {
+    "dependencies": [],
+    "libraries": {
+      "rapid/comparator.sld": "rapid-comparator-0.1.1/rapid/comparator.sld"
+    },
+    "sha256": "9769cb53680e1c8a0a8993bb267db0856ba1351c437696821e45387878f44426",
+    "url": "https://snow-fort.org/s/rapid-scheme.org/marc/rapid/comparator/0.1.1/rapid-comparator-0.1.1.tgz",
+    "version": "0.1.1"
+  },
+  "(rapid identity)": {
+    "dependencies": [
+      "(rapid box)"
+    ],
+    "libraries": {
+      "rapid/identity.sld": "rapid-identity-0.1.0/rapid/identity.sld"
+    },
+    "sha256": "817924ee4ed96b7a6f85f1dc59d89289cbe9dc5697367c632c33174ca9434aa4",
+    "url": "https://snow-fort.org/s/rapid-scheme.org/marc/rapid/identity/0.1.0/rapid-identity-0.1.0.tgz",
+    "version": "0.1.0"
+  },
+  "(rapid receive)": {
+    "dependencies": [],
+    "libraries": {
+      "rapid/receive.sld": "rapid-receive-0.1.0/rapid/receive.sld"
+    },
+    "sha256": "3193a4cba66dbd5122d8a95d4de8c4e7bfb6365215167e2a24e519c7d60b412c",
+    "url": "https://snow-fort.org/s/rapid-scheme.org/marc/rapid/receive/0.1.0/rapid-receive-0.1.0.tgz",
+    "version": "0.1.0"
+  },
+  "(rapid vicinity)": {
+    "dependencies": [],
+    "libraries": {
+      "rapid/vicinity.sld": "rapid-vicinity-0.1.0/rapid/vicinity.sld"
+    },
+    "sha256": "87e893f816b306731dd38b8ffe8121fd9d4e1ba5dc2fd5f789c6a0d54c8d2ed1",
+    "url": "https://snow-fort.org/s/rapid-scheme.org/marc/rapid/vicinity/0.1.0/rapid-vicinity-0.1.0.tgz",
+    "version": "0.1.0"
+  },
+  "(retropikzel alist-util)": {
+    "dependencies": [],
+    "libraries": {
+      "retropikzel/alist-util.sld": "retropikzel-alist-util-1.1.0/retropikzel/alist-util.sld"
+    },
+    "sha256": "f4183cfbe64a0a6f705b9ffa2c411bca9ed49bdf1c8ed033b875d0b4b80dace0",
+    "url": "https://snow-fort.org/s/iki.fi/retropikzel/retropikzel/alist-util/1.1.0/retropikzel-alist-util-1.1.0.tgz",
+    "version": "1.1.0"
+  },
+  "(retropikzel assert)": {
+    "dependencies": [],
+    "libraries": {
+      "retropikzel/assert.sld": "retropikzel-assert-2.0.0/retropikzel/assert.sld",
+      "retropikzel/assert/ignore.sld": "retropikzel-assert-2.0.0/retropikzel/assert/ignore.sld",
+      "retropikzel/assert/warning.sld": "retropikzel-assert-2.0.0/retropikzel/assert/warning.sld"
+    },
+    "sha256": "26af135c5d6459fafe727f4e863ec6d43539a0c62bc9bd5cd2278225c142eeb7",
+    "url": "https://snow-fort.org/s/iki.fi/retropikzel/retropikzel/assert/2.0.0/retropikzel-assert-2.0.0.tgz",
+    "version": "2.0.0"
+  },
+  "(retropikzel json2scm)": {
+    "dependencies": [],
+    "libraries": {
+      "retropikzel/json2scm.sld": "retropikzel-json2scm-1.0.0/retropikzel/json2scm.sld"
+    },
+    "sha256": "1a2da465275445e7fb49e34179759ff87adf3f949cc9b53735efebf257da18aa",
+    "url": "https://snow-fort.org/s/iki.fi/retropikzel/retropikzel/json2scm/1.0.0/retropikzel-json2scm-1.0.0.tgz",
+    "version": "1.0.0"
+  },
+  "(retropikzel memoize)": {
+    "dependencies": [],
+    "libraries": {
+      "retropikzel/memoize.sld": "retropikzel-memoize-1.0.0/retropikzel/memoize.sld"
+    },
+    "sha256": "328a0c296b21ab561c77f3ade54e6e773bbafaf3634e8b3cc00a99705ae4425d",
+    "url": "https://snow-fort.org/s/iki.fi/retropikzel/retropikzel/memoize/1.0.0/retropikzel-memoize-1.0.0.tgz",
+    "version": "1.0.0"
+  },
+  "(retropikzel number-util)": {
+    "dependencies": [],
+    "libraries": {
+      "retropikzel/number-util.sld": "retropikzel-number-util-1.1.0/retropikzel/number-util.sld"
+    },
+    "sha256": "1eb0c3039e06957435fadf5a9083488d0881d8d3ab8d17797a9fafdecadf4007",
+    "url": "https://snow-fort.org/s/iki.fi/retropikzel/retropikzel/number-util/1.1.0/retropikzel-number-util-1.1.0.tgz",
+    "version": "1.1.0"
+  },
+  "(retropikzel read-util)": {
+    "dependencies": [],
+    "libraries": {
+      "retropikzel/read-util.sld": "retropikzel-read-util-1.1.1/retropikzel/read-util.sld"
+    },
+    "sha256": "1e68cf6eaace4abfced99b01676da539deafc367508c26df7c763eebd784b008",
+    "url": "https://snow-fort.org/s/iki.fi/retropikzel/retropikzel/read-util/1.1.1/retropikzel-read-util-1.1.1.tgz",
+    "version": "1.1.1"
+  },
+  "(retropikzel snowplow-table)": {
+    "dependencies": [],
+    "libraries": {
+      "retropikzel/snowplow-table.sld": "retropikzel-snowplow-table-1.4.0/retropikzel/snowplow-table.sld"
+    },
+    "sha256": "b9958062610a372df4494872a0fca37c59ab334967014bda5f2d7688247454d0",
+    "url": "https://snow-fort.org/s/iki.fi/retropikzel/retropikzel/snowplow-table/1.4.0/retropikzel-snowplow-table-1.4.0.tgz",
+    "version": "1.4.0"
+  },
+  "(retropikzel tap)": {
+    "dependencies": [
+      "(srfi 112)"
+    ],
+    "libraries": {
+      "retropikzel/tap.sld": "retropikzel-tap-1.3.0/retropikzel/tap.sld"
+    },
+    "sha256": "d832cb3c692e38bdf122ff320ee2ce79a80e0ddf1b58d3e2e6b443207cbf8566",
+    "url": "https://snow-fort.org/s/iki.fi/retropikzel/retropikzel/tap/1.3.0/retropikzel-tap-1.3.0.tgz",
+    "version": "1.3.0"
+  },
+  "(retropikzel vector-keys)": {
+    "dependencies": [],
+    "libraries": {
+      "retropikzel/vector-keys.sld": "retropikzel-vector-keys-1.0.0/retropikzel/vector-keys.sld"
+    },
+    "sha256": "3b61425f0b1532611090c1e184786ab37c853b57eccf4683f9c1130e4d2941bc",
+    "url": "https://snow-fort.org/s/iki.fi/retropikzel/retropikzel/vector-keys/1.0.0/retropikzel-vector-keys-1.0.0.tgz",
+    "version": "1.0.0"
+  },
+  "(retropikzel vector2)": {
+    "dependencies": [],
+    "libraries": {
+      "retropikzel/vector2.sld": "retropikzel-vector2-1.0.0/retropikzel/vector2.sld"
+    },
+    "sha256": "ec94f1c59e60f1cfd0dfc0bef31a36132e27eb126ea43d506ffac8eaa4eb5f4a",
+    "url": "https://snow-fort.org/s/iki.fi/retropikzel/retropikzel/vector2/1.0.0/retropikzel-vector2-1.0.0.tgz",
+    "version": "1.0.0"
+  },
+  "(retropikzel vector3)": {
+    "dependencies": [],
+    "libraries": {
+      "retropikzel/vector3.sld": "retropikzel-vector3-1.1.1/retropikzel/vector3.sld"
+    },
+    "sha256": "b52242851205d885a890e1348171942f7a7de5af092e608f02cca5dac0861713",
+    "url": "https://snow-fort.org/s/iki.fi/retropikzel/retropikzel/vector3/1.1.1/retropikzel-vector3-1.1.1.tgz",
+    "version": "1.1.1"
+  },
+  "(retropikzel write-util)": {
+    "dependencies": [
+      "(retropikzel read-util)"
+    ],
+    "libraries": {
+      "retropikzel/write-util.sld": "retropikzel-write-util-1.0.0/retropikzel/write-util.sld"
+    },
+    "sha256": "2800a5ee68ff5e465dc11ea763245c72afec413ea564cd3ab4af92f0d0f5db5f",
+    "url": "https://snow-fort.org/s/iki.fi/retropikzel/retropikzel/write-util/1.0.0/retropikzel-write-util-1.0.0.tgz",
+    "version": "1.0.0"
+  },
+  "(robin disjoint-set)": {
+    "dependencies": [],
+    "libraries": {
+      "robin/disjoint-set.sld": "robin-disjoint-set-1.0.0/robin/disjoint-set.sld"
+    },
+    "sha256": "07417505109644442a1cc449dfe246cb340c41ef441b09d65093f991e0f70027",
+    "url": "https://snow-fort.org/s/peterlane.info/peter/robin/disjoint-set/1.0.0/robin-disjoint-set-1.0.0.tgz",
+    "version": "1.0.0"
+  },
+  "(robin logger)": {
+    "dependencies": [],
+    "libraries": {
+      "robin/logger.sld": "robin-logger-1.0.0/robin/logger.sld"
+    },
+    "sha256": "664f85a03adf1b2d430f1786619c19aa6588d13485d33cbf31016c22cef3b5ca",
+    "url": "https://snow-fort.org/s/peterlane.info/peter/robin/logger/1.0.0/robin-logger-1.0.0.tgz",
+    "version": "1.0.0"
+  },
+  "(srfi 11)": {
+    "dependencies": [],
+    "libraries": {
+      "srfi/11.sld": "srfi-11-2025.08.27/srfi/11.sld"
+    },
+    "sha256": "adb5d1f3e03b145ae0fe9748c0cd83689a616568529af96ebe31ab006fad29c8",
+    "url": "https://snow-fort.org/s/iki.fi/retropikzel/srfi/11/2025.08.27/srfi-11-2025.08.27.tgz",
+    "version": "2025.8.27"
+  },
+  "(srfi 112)": {
+    "dependencies": [],
+    "libraries": {
+      "srfi/112.sld": "srfi-112-0.1.0/srfi/112.sld"
+    },
+    "sha256": "eb458c676f01b563daf835ab92c352085d11fa4f2d2efc48f038ddbbfe368584",
+    "url": "https://snow-fort.org/s/iki.fi/retropikzel/srfi/112/0.1.0/srfi-112-0.1.0.tgz",
+    "version": "0.1.0"
+  },
+  "(srfi 145)": {
+    "dependencies": [],
+    "libraries": {
+      "srfi/145.sld": "srfi-145-2026.03.13/srfi/145.sld"
+    },
+    "sha256": "c9750a0b7d28dde4b5ad2dca893534cff8d139d7d26b4450a847d7783e04cf65",
+    "url": "https://snow-fort.org/s/iki.fi/retropikzel/srfi/145/2026.03.13/srfi-145-2026.03.13.tgz",
+    "version": "2026.3.13"
+  },
+  "(srfi 156)": {
+    "dependencies": [],
+    "libraries": {
+      "srfi/156.sld": "srfi-156-1.0.0/srfi/156.sld"
+    },
+    "sha256": "73f53cc757e2fbe59ef48395c2d2ab94cad6b2a7febd8d0db53110e28e664fd1",
+    "url": "https://snow-fort.org/s/fisher.cx/robert/srfi/156/1.0.0/srfi-156-1.0.0.tgz",
+    "version": "1.0.0"
+  },
+  "(srfi 16)": {
+    "dependencies": [],
+    "libraries": {
+      "srfi/16.sld": "srfi-16-0.1.1/srfi/16.sld"
+    },
+    "sha256": "90a7e29f73538915e72ec1bda86d989f3b19a802675cf742fe73c9ddadf847bf",
+    "url": "https://snow-fort.org/s/iki.fi/retropikzel/srfi/16/0.1.1/srfi-16-0.1.1.tgz",
+    "version": "0.1.1"
+  },
+  "(srfi 166)": {
+    "dependencies": [],
+    "libraries": {
+      "chibi/show/shared.sld": "srfi-166-0.8.0/chibi/show/shared.sld"
+    },
+    "sha256": "e132a68c070c157ebfc8291b0be8f84f45ee85b92e4f80ac12faabd0c3872523",
+    "url": "https://snow-fort.org/s/gmail.com/alexshinn/srfi/166/0.8.0/srfi-166-0.8.0.tgz",
+    "version": "0.8.0"
+  },
+  "(srfi 175)": {
+    "dependencies": [],
+    "libraries": {
+      "srfi/175.sld": "srfi-175-1.1/srfi/175.sld"
+    },
+    "sha256": "6d96cfe5474f47d1bd24949ae7057c393746ed6624a9691c92e9a607da877c1c",
+    "url": "https://snow-fort.org/s/lassi.io/lassi/srfi/175/1.1/srfi-175-1.1.tgz",
+    "version": "1.1.0"
+  },
+  "(srfi 19)": {
+    "dependencies": [
+      "(srfi 8)"
+    ],
+    "libraries": {
+      "srfi/19.sld": "srfi-19-1.0.3/srfi/19.sld"
+    },
+    "sha256": "eb3e6b228a0af531f09adb24be2aee6a75fa8b0d770577a6cee726e094ec5c25",
+    "url": "https://snow-fort.org/s/iki.fi/retropikzel/srfi/19/1.0.3/srfi-19-1.0.3.tgz",
+    "version": "1.0.3"
+  },
+  "(srfi 227)": {
+    "dependencies": [],
+    "libraries": {
+      "srfi/227.sld": "srfi-227-0.1.3/srfi/227.sld"
+    },
+    "sha256": "c200a4e7199190ca04975b87568c873a631311f5e01ddf1a77c07bcc52c59d83",
+    "url": "https://snow-fort.org/s/iki.fi/retropikzel/srfi/227/0.1.3/srfi-227-0.1.3.tgz",
+    "version": "0.1.3"
+  },
+  "(srfi 26)": {
+    "dependencies": [],
+    "libraries": {
+      "srfi/26.sld": "srfi-26-0.1.1/srfi/26.sld"
+    },
+    "sha256": "6a842add2457bdd2c0336d17990c365d25f1140321b88492f87103343ff2ffbb",
+    "url": "https://snow-fort.org/s/iki.fi/retropikzel/srfi/26/0.1.1/srfi-26-0.1.1.tgz",
+    "version": "0.1.1"
+  },
+  "(srfi 29)": {
+    "dependencies": [],
+    "libraries": {
+      "srfi/29.sld": "srfi-29-0.1.1/srfi/29.sld"
+    },
+    "sha256": "65ed448733ef079a08a3111c20ef3e28a342964b0add7f3535ba91b468d7b668",
+    "url": "https://snow-fort.org/s/iki.fi/retropikzel/srfi/29/0.1.1/srfi-29-0.1.1.tgz",
+    "version": "0.1.1"
+  },
+  "(srfi 31)": {
+    "dependencies": [],
+    "libraries": {
+      "srfi/31.sld": "srfi-31-0.1.1/srfi/31.sld"
+    },
+    "sha256": "e4a346add8e863cdddbcf855783d24716439a36d33de7684706858c3eff33fb0",
+    "url": "https://snow-fort.org/s/iki.fi/retropikzel/srfi/31/0.1.1/srfi-31-0.1.1.tgz",
+    "version": "0.1.1"
+  },
+  "(srfi 38)": {
+    "dependencies": [],
+    "libraries": {
+      "srfi/38.sld": "srfi-38-0.1.1/srfi/38.sld"
+    },
+    "sha256": "9330854f86aa5903fa4ebe169e6a6428516513f1e3684e94109745ec0a6029ef",
+    "url": "https://snow-fort.org/s/iki.fi/retropikzel/srfi/38/0.1.1/srfi-38-0.1.1.tgz",
+    "version": "0.1.1"
+  },
+  "(srfi 39)": {
+    "dependencies": [],
+    "libraries": {
+      "srfi/39.sld": "srfi-39-2025.08.27/srfi/39.sld"
+    },
+    "sha256": "74652534407b544466532091a341fb301eb78e0f5175685c5c8c8e86fbd59ac3",
+    "url": "https://snow-fort.org/s/iki.fi/retropikzel/srfi/39/2025.08.27/srfi-39-2025.08.27.tgz",
+    "version": "2025.8.27"
+  },
+  "(srfi 41)": {
+    "dependencies": [],
+    "libraries": {
+      "srfi/41.sld": "srfi-41-0.1.1/srfi/41.sld"
+    },
+    "sha256": "7db2255738357864a9ed9794ab90c84e43599863d04e9399d62dc3408195462d",
+    "url": "https://snow-fort.org/s/iki.fi/retropikzel/srfi/41/0.1.1/srfi-41-0.1.1.tgz",
+    "version": "0.1.1"
+  },
+  "(srfi 5)": {
+    "dependencies": [],
+    "libraries": {
+      "srfi/5.sld": "srfi-5-0.1.1/srfi/5.sld"
+    },
+    "sha256": "80769b96319ea2963b27d5adb51af37344648afb87007c95e876ad3c58bc6454",
+    "url": "https://snow-fort.org/s/iki.fi/retropikzel/srfi/5/0.1.1/srfi-5-0.1.1.tgz",
+    "version": "0.1.1"
+  },
+  "(srfi 51)": {
+    "dependencies": [],
+    "libraries": {
+      "srfi/51.sld": "srfi-51-0.1.1/srfi/51.sld"
+    },
+    "sha256": "4dc0634b99ef32d848305a70ce99e5a77672fe6866ad5b368b91f6d59c71b9a8",
+    "url": "https://snow-fort.org/s/iki.fi/retropikzel/srfi/51/0.1.1/srfi-51-0.1.1.tgz",
+    "version": "0.1.1"
+  },
+  "(srfi 8)": {
+    "dependencies": [],
+    "libraries": {
+      "srfi/8.sld": "srfi-8-2025.08.27/srfi/8.sld"
+    },
+    "sha256": "2d609c6b60c427b4e8900da96bf5a9ce57f24ef688625945b9e4a3c580455839",
+    "url": "https://snow-fort.org/s/iki.fi/retropikzel/srfi/8/2025.08.27/srfi-8-2025.08.27.tgz",
+    "version": "2025.8.27"
+  }
+}

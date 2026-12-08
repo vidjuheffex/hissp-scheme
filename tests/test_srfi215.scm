@@ -1,0 +1,18 @@
+(import (scheme base) (srfi 64) (srfi 215))
+
+(test-group "srfi-215"
+  (define logs '())
+  (define (capture entry) (set! logs (cons entry logs)))
+  (send-log DEBUG "startup")
+  (parameterize ((current-log-callback capture)
+                 (current-log-fields '(APP "test")))
+    (test-equal "startup replay" "startup" (cdr (assq 'MESSAGE (car logs))))
+    (send-log INFO "ready" 'DETAIL '(1 2))
+    (test-equal "severity" 6 (cdr (assq 'SEVERITY (car logs))))
+    (test-equal "context" "test" (cdr (assq 'APP (car logs))))
+    (test-equal "serialized value" "(1 2)" (cdr (assq 'DETAIL (car logs))))
+    (test-error "missing field value" Exception (send-log INFO "bad" 'A))
+    (test-error "invalid field key" Exception (send-log INFO "bad" "A" 1)))
+  (send-log INFO "restored")
+  (current-log-callback capture)
+  (test-equal "setter replays only new messages" 3 (length logs)))

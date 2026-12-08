@@ -1,0 +1,91 @@
+@font-face {
+  font-family: "Lexend Deca";
+  src: url("./lexend-deca.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+:root {
+  color-scheme: light;
+  font-family: "Lexend Deca", system-ui, sans-serif;
+  color: #1d302a;
+  --paper: #f6f5ef;
+  background: var(--paper);
+  --mono: "IBM Plex Mono", ui-monospace, monospace;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; }
+header, main { width: min(78rem, calc(100% - 2.5rem)); margin-inline: auto; }
+header, .brand, .toolbar { display: flex; align-items: center; }
+header { justify-content: space-between; padding: 1.25rem 0; border-bottom: 1px solid #c8cec4; }
+.brand { gap: .65rem; font-weight: 650; }
+a { color: inherit; text-underline-offset: .22em; }
+main { padding-block: clamp(1.25rem, 3vw, 2rem); }
+h1 { margin: 0; font: 500 clamp(1.5rem, 3vw, 2rem)/1.2 "Baskervville", Georgia, serif; letter-spacing: -.03em; }
+p { line-height: 1.65; color: #44544b; }
+h1 + p { max-width: 72ch; }
+code, kbd, textarea, pre, label { font-family: var(--mono); }
+.console { margin-top: 1.75rem; border-radius: .75rem; background: #172a23; color: #f1f5ef; overflow: hidden; }
+.toolbar { flex-wrap: wrap; gap: .75rem 1rem; padding: .85rem 1.15rem; border-bottom: 1px solid #42554b; }
+h2 { margin: 0 auto 0 0; font-size: 1rem; }
+#status { font: .85rem var(--mono); color: #bed6c4; }
+#status.demo-loading {
+  order: 1; flex-basis: 100%; display: flex; align-items: center; gap: .65rem;
+  padding: .75rem 1rem; border-radius: .35rem; background: #293e32;
+  color: #e4f2d9; font: 500 .95rem "Lexend Deca", system-ui, sans-serif;
+}
+.demo-loading::before {
+  content: ""; width: 1em; height: 1em; flex: none; border-radius: 50%;
+  border: 2px solid #708a77; border-top-color: #d1f0b8;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .demo-loading::before { animation: spin .85s linear infinite; }
+}
+@keyframes spin { to { transform: rotate(1turn); } }
+button { cursor: pointer; border-radius: .35rem; padding: .45rem .85rem; font: inherit; }
+#restart { background: transparent; color: inherit; border: 1px solid #75867c; }
+#restart:hover { background: #33473d; }
+#transcript {
+  height: clamp(16rem, 40svh, 36rem); margin: 0; padding: 1.25rem; overflow: auto;
+  white-space: pre-wrap; overflow-wrap: anywhere; font: .95rem/1.6 var(--mono);
+}
+.command { color: #bddbbf; }
+.error { color: #ffbd9e; }
+form { display: flex; align-items: flex-start; gap: .75rem; padding: 1rem 1.15rem; border-top: 1px solid #42554b; }
+label, textarea { font: .96rem/1.55 var(--mono); }
+label { padding-top: .25rem; color: #b9df99; }
+textarea { flex: 1; min-width: 0; resize: vertical; border: 0; border-radius: .15rem; padding: .25rem; background: transparent; color: inherit; }
+#run { border: 0; background: #c0e3a4; color: #172a23; font-weight: 650; }
+#run:hover:enabled { background: #dbf5c5; }
+button:disabled { opacity: .5; cursor: wait; }
+:focus-visible { outline: 2px solid #79a66e; outline-offset: 2px; }
+#transcript:focus-visible { outline-offset: -3px; }
+.keys { font-size: .82rem; }
+.keys span { margin: 0 .35rem; }
+.demos { margin-top: 2rem; }
+.demos-heading { display: flex; align-items: baseline; gap: 1rem; margin-bottom: .75rem; }
+.demos-heading h2 { margin: 0; }
+.demos-heading span { color: #506155; font-size: .8rem; }
+#demo-links {
+  display: flex; flex-wrap: wrap; gap: 1px; overflow: hidden;
+  border: 1px solid #c8cec4; border-radius: .6rem; background: #c8cec4;
+}
+.demo {
+  flex: 1 1 calc(25% - 1px); display: grid; align-content: start; gap: .4rem;
+  padding: 1rem; background: var(--paper); color: inherit; text-decoration: none;
+}
+.demo:hover, .demo:focus-visible { background: #e8ede3; }
+.demo:focus-visible { outline-offset: -3px; }
+.demo-title { display: flex; justify-content: space-between; gap: .25rem; font-weight: 600; }
+.demo-title span { color: #477557; }
+.demo small { color: #44544b; font-size: .84rem; line-height: 1.5; }
+@media (max-width: 64rem) {
+  .demo { flex-basis: calc(50% - 1px); }
+}
+@media (max-width: 40rem) {
+  #transcript { height: clamp(12rem, 33svh, 24rem); }
+  #source { height: calc(2lh + .5rem); }
+  .demo { flex-basis: 100%; }
+}

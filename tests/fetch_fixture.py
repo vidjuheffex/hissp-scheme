@@ -1,0 +1,149 @@
+"""Loopback HTTP origins for the Scheme Fetch suite."""
+
+import gzip
+import threading
+from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+
+class _Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def handle_one_request(self):
+        # Closing unread bodies and redirects can reset an idle keep-alive socket.
+        try:
+            super().handle_one_request()
+        except (ConnectionResetError, BrokenPipeError):
+            self.close_connection = True
+
+    def do_GET(self):
+        self.reply()
+
+    do_HEAD = do_POST = do_PUT = do_GET
+
+    def log_message(self, *args):
+        pass
+
+    def reply(self):
+        path = self.path
+        status, headers, data = 200, [], b""
+        if self.headers.get("Transfer-Encoding") == "chunked":
+            chunks = []
+            while size := int(self.rfile.readline().strip(), 16):
+                chunks.append(self.rfile.read(size))
+                self.rfile.readline()
+            self.rfile.readline()
+            body = b"".join(chunks)
+        else:
+            body = self.rfile.read(int(self.headers.get("Content-Length", "0")))
+
+        if path == "/level":
+            data = b'\xef\xbb\xbf{"level":4,"tiles":[1,2]} \n'
+            headers = [("X-Item", "one"), ("X-Item", "two")]
+        elif path == "/gated":
+            data = b"ready"
+        elif path in ("/wait-headers", "/wait-body"):
+            gate, release = self.server.gates[path]
+            if path == "/wait-body":
+                self.send_response(200)
+                self.send_header("Content-Length", "5")
+                self.end_headers()
+            gate.set()
+            if not release.wait(5):
+                self.close_connection = True
+                return
+            if path == "/wait-body":
+                self.wfile.write(b"ready")
+                return
+        elif path.startswith("/together/"):
+            try:
+                self.server.together.wait()
+                data = path.removeprefix("/together/").encode()
+            except threading.BrokenBarrierError:
+                status, data = 503, b"requests did not overlap"
+        elif path in ("/gzip", "/broken-gzip"):
+            headers = [("Content-Encoding", "gzip")]
+            data = gzip.compress(b"abc" * 1000) if path == "/gzip" else b"invalid gzip"
+        elif path == "/echo":
+            data = body
+            headers = [
+                ("Content-Type", self.headers.get("Content-Type", "")),
+                ("X-Method", self.command),
+                ("X-Type", self.headers.get("Content-Type", "")),
+                ("X-Auth", self.headers.get("Authorization", "")),
+                ("X-Cookie", self.headers.get("Cookie", "")),
+            ]
+        elif path == "/cross":
+            status, headers = 302, [("Location", self.server.other_origin + "/echo")]
+        elif path.startswith("/r/"):
+            status, headers = int(path[3:]), [("Location", "../echo")]
+        elif path == "/loop":
+            status, headers = 302, [("Location", "/loop")]
+        elif path == "/invalid-location":
+            status, headers = 302, [("Location", "file:///tmp/invalid")]
+        elif path == "/two-locations":
+            status, headers = 302, [("Location", "/echo"), ("Location", "/level")]
+        elif path == "/extra":
+            data = b"1 2"
+        elif path == "/empty":
+            status = 204
+        elif path == "/text":
+            data = b"\xef\xbb\xbffoo\xff"
+        elif path == "/truncated":
+            self.send_response(200)
+            self.send_header("Content-Length", "100")
+            self.end_headers()
+            self.wfile.write(b"incomplete")
+            self.close_connection = True
+            return
+        elif path == "/disconnect":
+            self.close_connection = True
+            return
+        else:
+            status, data = 404, b"missing"
+        self.send_response(status)
+        for name, value in headers:
+            self.send_header(name, value)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        if path == "/gated" and not self.server.release_body.wait(3):
+            data = (
+                b"early"  # Indicates the client waited for the body before returning.
+            )
+        if self.command != "HEAD":
+            self.wfile.write(data)
+
+
+@contextmanager
+def _origin():
+    with ThreadingHTTPServer(("127.0.0.1", 0), _Handler) as server:
+        thread = threading.Thread(
+            target=server.serve_forever, kwargs={"poll_interval": 0.02}
+        )
+        thread.start()
+        try:
+            yield server, f"http://127.0.0.1:{server.server_port}"
+        finally:
+            server.shutdown()
+            thread.join()
+
+
+def call_with_fetch_server(proc):
+    with _origin() as (server, url), _origin() as (_, other_url):
+        server.other_origin = other_url
+        server.release_body = threading.Event()
+        server.together = threading.Barrier(3, timeout=5)
+        server.gates = {
+            path: (threading.Event(), threading.Event())
+            for path in ("/wait-headers", "/wait-body")
+        }
+
+        def wait_for_request(path):
+            return server.gates[path][0].wait(5)
+
+        try:
+            return proc(url, server.release_body.set, wait_for_request)
+        finally:
+            server.release_body.set()
+            for _, release in server.gates.values():
+                release.set()

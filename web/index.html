@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f6f5ef">
+    <title>Scheme REPL · Ocotillo</title>
+    <link rel="icon" type="image/svg+xml" sizes="any" href="./favicon.svg">
+    <link rel="stylesheet" href="./style.css">
+    <script type="module" src="./repl.js"></script>
+  </head>
+  <body>
+    <header>
+      <span class="brand"><img src="./favicon.svg" width="32" height="32" alt=""> Ocotillo</span>
+      <a href="https://github.com/vidjuheffex/ocotillo">GitHub <span aria-hidden="true">↗</span></a>
+    </header>
+    <main>
+      <h1>Scheme REPL</h1>
+      <p>Ocotillo is based on R7RS-small and compiles to Python.
+        You can import Python modules and call their functions directly from Scheme.</p>
+      <section class="console" aria-labelledby="console-title">
+        <div class="toolbar">
+          <h2 id="console-title">Console</h2>
+          <span id="status" role="status">Loading…</span>
+          <button type="button" id="restart">Restart</button>
+        </div>
+        <pre id="transcript" role="log" aria-label="Session transcript" tabindex="0"></pre>
+        <form>
+          <label for="source" id="prompt" aria-label="Scheme input">scm&gt;</label>
+          <textarea id="source" rows="5" spellcheck="false" autocapitalize="off" autocomplete="off" disabled></textarea>
+          <button id="run" disabled>Run</button>
+        </form>
+      </section>
+      <p class="keys"><kbd>Enter</kbd> to run <span aria-hidden="true">·</span> <kbd>Shift + Enter</kbd> for a new line</p>
+      <nav class="demos" aria-labelledby="demos-title">
+        <div class="demos-heading">
+          <h2 id="demos-title">Demos</h2>
+          <span>Open in a fresh tab</span>
+        </div>
+        <div id="demo-links"></div>
+      </nav>
+      <noscript>Enable JavaScript to start the WebAssembly runtime.</noscript>
+    </main>
+  </body>
+</html>

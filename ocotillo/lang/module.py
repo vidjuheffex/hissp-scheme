@@ -1,0 +1,557 @@
+"""Compiling Scheme source into a Python module.
+
+A `Session` compiles successive sources into one module's globals. A source
+is read whole, and then each top-level form is expanded, compiled, and run
+before the next is expanded, because a form can define the macros, and import
+the libraries, that the forms after it are written with.
+
+A module's variables are its Python globals. Its syntax table is its
+`_macro_` namespace, which `import` fills from the exporting module's
+`__scheme_macros__`. A top-level `define-syntax` compiles to a call that
+defines the macro again from its rules when the generated Python is
+imported, so a library's macros survive the build cache.
+"""
+
+from __future__ import annotations
+
+import ast
+import importlib
+import sys
+from functools import partial
+from pathlib import Path, PurePath
+from types import ModuleType
+
+from ocotillo import names
+from ocotillo.lang import ir
+from ocotillo.lang.emit import NO_COLUMN, Emitter
+from ocotillo.lang.expand import (
+    Expander,
+    import_spec,
+    source_text,
+    written_definitions,
+)
+from ocotillo.lang.read import SourceReader
+from ocotillo.lang.syntax import IMPORTED_VALUES, MISSING, ModuleEnv, list_items
+from ocotillo.runtime.pairs import Pair
+from ocotillo.source_libraries import SOURCE_LIBRARY_PREFIX
+
+DEFAULT_FILENAME = "<scheme>"
+
+
+def main_module():
+    """Replace `__main__` with a fresh module for Scheme top-level code."""
+    module = ModuleType("__main__")
+    sys.modules["__main__"] = module
+    sys.path.insert(0, "")
+    return module
+
+
+# ---------------------------------------------------------------------------
+# Libraries: names, import sets, and exports
+# ---------------------------------------------------------------------------
+#
+# A Scheme library is a Python module that has `__scheme_exports__` (source
+# name to value) and `__scheme_macros__` (source name to the attribute of its
+# `_macro_` namespace). Any other Python module can be imported too: its
+# public attributes are bound under their names with `-` for `_`.
+#
+# Specs are tuples of munged names and integers, as `expand.import_spec`
+# makes them from the source.
+
+IMPORT_SET_OPERATORS = {"only", "except", "rename", "prefix"}
+
+
+def _python_name(symbol):
+    """The Python spelling of a module or attribute a Scheme name refers to."""
+    return names.demunge(symbol).replace("-", "_")
+
+
+def _public_names(module):
+    """The names a bare Python-style import binds."""
+    public = getattr(module, "__all__", None)
+    if public is None:
+        public = [name for name in dir(module) if not name.startswith("_")]
+    return list(public)
+
+
+def _library_module_name(spec):
+    """The generated module name of the library `(part ...)`, if `spec` is one."""
+    if not isinstance(spec, tuple) or not spec:
+        return None
+    if isinstance(spec[0], str) and names.restore_keyword(spec[0]) in IMPORT_SET_OPERATORS:
+        return None
+    parts = [str(part) if type(part) is int else _python_name(part) for part in spec]
+    if spec[0] == "srfi" and len(spec) >= 2:
+        return "_".join(("srfi" + parts[1], *parts[2:]))
+    return "_".join(parts)
+
+
+def library_module_name(spec):
+    """Python module name for a library name or a bare Python module name."""
+    module_name = _library_module_name(spec)
+    if module_name is not None:
+        from ocotillo.source_libraries import source_module_name
+
+        return source_module_name(spec, module_name)
+    if isinstance(spec, str):
+        return _python_name(spec)
+    raise SyntaxError("library names must be lists or identifiers")
+
+
+def _import_tables(spec, only=None):
+    """The values and macros that a Scheme library or Python module provides."""
+    module = importlib.import_module(library_module_name(spec))
+    if module.__name__.startswith(SOURCE_LIBRARY_PREFIX) and not hasattr(
+        module, "__scheme_exports__"
+    ):
+        raise ImportError(f"cyclic R7RS library import: {spec}")
+    value_exports = getattr(module, "__scheme_exports__", None)
+    macro_exports = getattr(module, "__scheme_macros__", None)
+    if only is not None and value_exports is None and macro_exports is None:
+        # An explicit Python import uses attribute lookup, including private
+        # names. Keep the requested spelling as the local Scheme binding.
+        selected = {}
+        for name in only:
+            value = getattr(module, _python_name(name), MISSING)
+            if value is not MISSING:
+                selected[name] = value
+        return selected, {}
+
+    if value_exports is None:
+        value_exports = {
+            names.munge(name.replace("_", "-")): getattr(module, name)
+            for name in _public_names(module)
+        }
+    else:
+        value_exports = {names.munge(name): value for name, value in value_exports.items()}
+
+    if macro_exports is None:
+        macro_exports = {}
+    else:
+        macro_exports = {
+            names.munge(name): getattr(module._macro_, macro_name)
+            for name, macro_name in macro_exports.items()
+        }
+    return value_exports, macro_exports
+
+
+def _import_plan(spec):
+    """The values and macros of one import set, keyed by local variable name."""
+    if isinstance(spec, str) or _library_module_name(spec) is not None:
+        return _import_tables(spec)
+
+    if not isinstance(spec, tuple) or not spec:
+        raise SyntaxError("import spec must be a module name or import set")
+
+    operator = names.restore_keyword(spec[0])
+    if operator not in IMPORT_SET_OPERATORS:
+        raise SyntaxError(
+            f"unknown R7RS library name or import-set operator: {names.demunge(operator)}"
+        )
+    if len(spec) < 2:
+        raise SyntaxError(f"import set {names.demunge(operator)} requires a nested import set")
+
+    if operator == "only" and isinstance(spec[1], str):
+        value_exports, macro_exports = _import_tables(spec[1], only=spec[2:])
+    else:
+        value_exports, macro_exports = _import_plan(spec[1])
+
+    def exported_name(identifier):
+        if not isinstance(identifier, str):
+            raise SyntaxError(f"{operator} import set takes identifiers, got {identifier!r}")
+        source = names.demunge(identifier)
+        name = names.munge(source)
+        if name not in value_exports and name not in macro_exports:
+            raise SyntaxError(f"{operator} import set has no binding for {source}")
+        return name
+
+    if operator == "only":
+        selected = {exported_name(name) for name in spec[2:]}
+        return (
+            {name: value for name, value in value_exports.items() if name in selected},
+            {name: value for name, value in macro_exports.items() if name in selected},
+        )
+
+    if operator == "except":
+        excluded = {exported_name(name) for name in spec[2:]}
+        return (
+            {name: value for name, value in value_exports.items() if name not in excluded},
+            {name: value for name, value in macro_exports.items() if name not in excluded},
+        )
+
+    if operator == "rename":
+        replaced = set()
+        renamed_values = {}
+        renamed_macros = {}
+        for clause in spec[2:]:
+            if not isinstance(clause, tuple) or len(clause) != 2:
+                raise SyntaxError("rename clauses must be (old new) pairs")
+            old, new = clause
+            old_name = exported_name(old)
+            if not isinstance(new, str):
+                raise SyntaxError("rename clauses must be (old new) pairs of identifiers")
+            new_name = names.munge(names.demunge(new))
+            replaced.add(old_name)
+            if old_name in value_exports:
+                renamed_values[new_name] = value_exports[old_name]
+            if old_name in macro_exports:
+                renamed_macros[new_name] = macro_exports[old_name]
+        return (
+            {name: value for name, value in value_exports.items() if name not in replaced}
+            | renamed_values,
+            {name: macro for name, macro in macro_exports.items() if name not in replaced}
+            | renamed_macros,
+        )
+
+    if len(spec) != 3 or not isinstance(spec[2], str):
+        raise SyntaxError("prefix import set must be (prefix import-set prefix-id)")
+    prefix = names.demunge(spec[2])
+    return (
+        {
+            names.munge(prefix + names.demunge(name)): value
+            for name, value in value_exports.items()
+        },
+        {
+            names.munge(prefix + names.demunge(name)): value
+            for name, value in macro_exports.items()
+        },
+    )
+
+
+# The module global that holds a module's `InteractionEnvironment`.
+INTERACTION_ENVIRONMENT = names.PRIVATE + "scheme_interaction_environment"
+
+
+class InteractionEnvironment:
+    """An opaque Scheme specifier for a module's mutable top-level bindings."""
+
+    def __init__(self, bindings: dict):
+        self.bindings = bindings
+
+
+class InteractionProcedure(partial):
+    """A procedure with an implicit interaction environment supplied at import."""
+
+    def bind(self, env):
+        """Bind to this importer, including when a library re-exports the procedure."""
+        key = INTERACTION_ENVIRONMENT
+        environment = env.setdefault(key, InteractionEnvironment(env))
+        return type(self)(self.func, environment)
+
+
+def install_import(env, *specs):
+    """Install the bindings of an `import` declaration into a module's globals.
+
+    Every import set is resolved before any binding is installed.
+    """
+    module = ModuleEnv.of(env)
+    values = {}
+    macros = {}
+    for spec in specs:
+        value_exports, macro_exports = _import_plan(spec)
+        values.update(value_exports)
+        macros.update(macro_exports)
+
+    module_macros = module.macros
+    imported = env.setdefault(IMPORTED_VALUES, {})
+    for name, value in values.items():
+        if isinstance(value, InteractionProcedure):
+            value = value.bind(env)
+        env[name] = value
+        imported[name] = value
+        # The newest binding of a name is the one it has.
+        if name not in macros:
+            module_macros.pop(name, None)
+    module_macros.update(macros)
+
+
+def install_library_exports(env, specs):
+    """Register the exports that end a module's `define-library`.
+
+    Each spec is a source name, or `("rename", internal, external)`.
+    """
+    module_macros = ModuleEnv.of(env).macros
+    value_exports = {}
+    macro_exports = {}
+    for spec in specs:
+        if isinstance(spec, str):
+            internal_source = external_source = names.demunge(spec)
+        elif isinstance(spec, tuple) and len(spec) == 3 and spec[0] == "rename":
+            internal_source, external_source = names.demunge(spec[1]), names.demunge(spec[2])
+        else:
+            raise SyntaxError("export specs must be identifiers or (rename internal external)")
+        internal_name = names.munge(internal_source)
+        if internal_name in module_macros:
+            macro_exports[external_source] = internal_name
+        elif internal_name in env:
+            value_exports[external_source] = env[internal_name]
+        else:
+            raise NameError(f"cannot export unbound identifier: {internal_source}")
+    env["__scheme_exports__"] = value_exports
+    env["__scheme_macros__"] = macro_exports
+
+
+# ---------------------------------------------------------------------------
+# Compiling
+# ---------------------------------------------------------------------------
+
+
+class Unit:
+    """One compiled top-level form: its Python source and code object."""
+
+    __slots__ = ("tree", "code", "_python")
+
+    def __init__(self, tree, code):
+        self.tree = tree
+        self.code = code
+        self._python = None
+
+    @property
+    def python(self):
+        if self._python is None:
+            self._python = "" if self.tree is None else ast.unparse(self.tree)
+        return self._python
+
+
+class Session:
+    """A compiler for successive sources evaluated in one module's globals."""
+
+    def __init__(self, env=None, *, filename=None, qualname=None):
+        if env is None:
+            env = {"__name__": qualname or "__main__"}
+        self.env = env
+        self.filename = filename
+        self.module = ModuleEnv.of(env)
+        self._emitter = Emitter(self.module)
+
+    def bootstrap(self, *, import_base=True):
+        """Give the module the syntax a source file starts with."""
+        if import_base:
+            self.run("(import (scheme base))", "<scheme-imports>")
+
+    def run(self, source, filename=None):
+        """Compile a source text, evaluating each form before compiling the next.
+
+        Returns the Python it compiled to.
+        """
+        if filename is not None:
+            self.filename = str(filename)
+            self.env["__file__"] = str(filename)
+        python = []
+        for unit in self.units(source):
+            exec(unit.code, self.env)
+            python.append(unit.python)
+        return "\n\n".join(python) + "\n" if python else ""
+
+    def execute(self, source, filename=None):
+        """Evaluate a source text, reading each form after running the one before.
+
+        That's `load`: the forms before a read error take effect.
+        """
+        if filename is not None:
+            self.filename = str(filename)
+        reader = SourceReader(source, self.filename)
+        for unit in self._compile(reader, reader):
+            exec(unit.code, self.env)
+
+    def evaluate(self, datum):
+        """Evaluate a datum as a top-level form and return its value.
+
+        The datum is what the reader makes of source text, so this is `eval`.
+        A definition has no value.
+        """
+        emitter = self._emitter
+        emitter.locate = None
+        filename = self.filename or "<eval>"
+
+        def value(node):
+            return self._value(node, filename)
+
+        expander = Expander(self.module, filename=self.filename, evaluate=value)
+        result = None
+        for node in expander.toplevel(datum):
+            if node.__class__ in _DECLARATIONS:
+                self._run(emitter.statements(node), filename)
+                result = None
+            else:
+                result = value(node)
+        return result
+
+    def _run(self, statements, filename):
+        try:
+            code = _code(ast.Module(statements, []), filename, "exec", 1)
+        except BaseException:
+            self._emitter.discard()
+            raise
+        exec(code, self.env)
+
+    def _value(self, node, filename):
+        """Evaluate a node while compiling, as a macro's procedure is."""
+        statements, expression = self._emitter.expression(node)
+        # The definitions the expression needs: its constants and procedures.
+        self._run(statements, filename)
+        return eval(_code(ast.Expression(expression), filename, "eval", 1), self.env)
+
+    def units(self, source, filename=None, mode="exec", name=None):
+        """Yield each top-level form compiled. The caller runs one before the next.
+
+        The whole text is read first, so incomplete input raises before any
+        form has had an effect.
+        """
+        if filename is not None:
+            self.filename = str(filename)
+        reader = SourceReader(source, self.filename)
+        return self._compile(list(reader), reader, mode, name)
+
+    def _compile(self, forms, reader, mode="exec", name=None):
+        emitter = self._emitter
+        emitter.locate = reader.position
+        module = self.module
+        filename = self.filename or DEFAULT_FILENAME
+        expander = Expander(
+            module,
+            filename=self.filename,
+            positions=reader.positions,
+            evaluate=lambda node: self._value(node, filename),
+        )
+        outer = module.upcoming
+        whole = forms.__class__ is list
+        if whole:
+            module.upcoming = written_definitions(forms, dict(outer))
+        try:
+            for form in forms:
+                location = reader.location(form) if form.__class__ is Pair else None
+                line = location[0] if location else 1
+                expander.offset = None
+                # Whether the form's last node so far left a value to echo.
+                value = False
+                try:
+                    for node in expander.toplevel(form):
+                        statements = emitter.statements(node)
+                        tree = ast.Module(statements, [])
+                        value = (
+                            mode == "single"
+                            and bool(statements)
+                            and statements[-1].__class__ is ast.Expr
+                        )
+                        if value:
+                            # A form echoes one value, its last node's, and
+                            # that isn't known until the nodes before it ran.
+                            kept = ast.Assign(
+                                [ast.Name(_ECHO, ast.Store())], statements[-1].value
+                            )
+                            run = ast.Module([*statements[:-1], ast.copy_location(kept, statements[-1])], [])
+                        else:
+                            run = tree
+                        try:
+                            code = _code(run, name or filename, "exec", line)
+                        except BaseException:
+                            emitter.discard()
+                            raise
+                        yield Unit(tree, code)
+                    if value:
+                        yield Unit(None, _ECHO_CODE)
+                except SyntaxError as error:
+                    if error.lineno is None and self.filename:
+                        offset = expander.offset
+                        where = reader.position(offset) if offset is not None else location
+                        if where:
+                            error.filename = self.filename
+                            error.lineno, error.offset = where
+                            error.text = reader.line(where[0])
+                    raise
+                finally:
+                    # A recorded position is good while its list is alive.
+                    if not whole:
+                        reader.forget()
+        finally:
+            module.upcoming = outer
+            reader.forget()
+
+
+# Where an interactive form's value is kept until the form has finished, and
+# the code that echoes it then.
+_ECHO = names.PRIVATE + "scheme_echo"
+_ECHO_CODE = compile(
+    f"__import__('sys').displayhook(__import__('builtins').globals().pop({_ECHO!r}))",
+    "<scheme-echo>",
+    "exec",
+)
+
+# Top-level nodes that are run for their effect on the module.
+_DECLARATIONS = frozenset({ir.Define, ir.DefineSyntax, ir.Import, ir.Exports})
+
+
+def _code(tree, filename, mode, line):
+    """Compile a syntax tree. A node without a source line of its own gets `line`."""
+    for node in [tree.body] if mode == "eval" else tree.body:
+        if not hasattr(node, "lineno"):
+            node.lineno = node.end_lineno = line
+            node.col_offset = node.end_col_offset = NO_COLUMN
+    ast.fix_missing_locations(tree)
+    return compile(tree, filename, mode)
+
+
+def transpile_scheme_file(path, package=None, output_dir=None):
+    """Compile one Scheme source file to a Python module next to it or in `output_dir`.
+
+    Compilation evaluates the file's top-level forms, since its macros and
+    imports affect the forms after them, so a module should define a procedure
+    to run rather than run at top level.
+
+    The forms are evaluated in the module of that name in `sys.modules`, which
+    is created if there is none. So the compiled module can be imported right
+    away, and compiling a module again replaces its definitions in place.
+    """
+    path = Path(path).resolve(strict=True)
+    qualname = f"{package or ''}{'.' if package else ''}{PurePath(path.name).stem}"
+    module = ModuleType(qualname)
+    module.__package__ = qualname.rpartition(".")[0]
+    if qualname != "__main__":
+        module = sys.modules.setdefault(qualname, module)
+    env = vars(module)
+    # While it's compiled, the module's `__file__` is the source, which
+    # `include` resolves against.
+    env["__file__"] = str(path)
+    session = Session(env, filename=str(path), qualname=qualname)
+    # What an earlier compilation defined isn't known to be what this one will.
+    session.module.defined.clear()
+    python = session.run(source_text(path))
+    if output_dir is None:
+        py = path.with_suffix(".py")
+    else:
+        py = Path(output_dir).resolve()
+        py.mkdir(parents=True, exist_ok=True)
+        py = py / f"{path.stem}.py"
+    py.write_text(python, "utf8")
+    env["__file__"] = str(py)
+    # A finder may have listed the directory before the module was in it.
+    importlib.invalidate_caches()
+    return py
+
+
+def evaluate_scheme_file(path, env):
+    """Read, compile, and execute successive forms in the given Scheme globals."""
+    path = Path(path).resolve(strict=True)
+    Session(env).execute(source_text(path), str(path))
+
+
+def exec_source_library(module, path, declaration):
+    """Compile the R7RS library that `path` must declare, in `module`'s namespace."""
+    path = Path(path)
+    session = Session(vars(module), filename=str(path), qualname=module.__name__)
+    reader = SourceReader(source_text(path), str(path))
+    forms = list(reader)
+    declared = None
+    if len(forms) == 1 and forms[0].__class__ is Pair:
+        try:
+            head, name, *_ = list_items(forms[0])
+            if getattr(head, "name", None) == "define-library":
+                declared = import_spec(name)
+        except (SyntaxError, ValueError):
+            pass
+    if declared is None or declared != tuple(declaration):
+        raise ImportError(f"{path} must declare the requested R7RS library")
+    for unit in session._compile(forms, reader):
+        exec(unit.code, vars(module))
+

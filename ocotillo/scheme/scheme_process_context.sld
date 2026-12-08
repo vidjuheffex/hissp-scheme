@@ -1,0 +1,10 @@
+(define-library (scheme process-context)
+  (export command-line exit emergency-exit get-environment-variable get-environment-variables)
+  (import ocotillo.lang.dot_syntax)
+  (import (scheme base))
+  (begin
+    (define command-line ocotillo.runtime.system_interface..command_line)
+    (define exit ocotillo.runtime.system_interface..exit_process)
+    (define emergency-exit ocotillo.runtime.system_interface..emergency_exit)
+    (define get-environment-variable ocotillo.runtime.system_interface..environment_variable)
+    (define get-environment-variables ocotillo.runtime.system_interface..environment_variables)))
