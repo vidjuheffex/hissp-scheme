@@ -10,18 +10,22 @@ A module's variables are its Python globals. Its syntax table is its
 `__scheme_macros__`. A top-level `define-syntax` compiles to a call that
 defines the macro again from its rules when the generated Python is
 imported, so a library's macros survive the build cache.
+
+`ocotillo.libraries` finds the module of a library that's imported, and
+compiles its source with `compile_library` when the cache has nothing current.
 """
 
 from __future__ import annotations
 
 import ast
 import importlib
+import importlib.util
 import sys
 from functools import partial
 from pathlib import Path, PurePath
 from types import ModuleType
 
-from ocotillo import names
+from ocotillo import libraries, names
 from ocotillo.lang import ir
 from ocotillo.lang.emit import NO_COLUMN, Emitter
 from ocotillo.lang.expand import (
@@ -30,10 +34,10 @@ from ocotillo.lang.expand import (
     source_text,
     written_definitions,
 )
-from ocotillo.lang.read import SourceReader
+from ocotillo.lang.read import SourceReader, read_source
 from ocotillo.lang.syntax import IMPORTED_VALUES, MISSING, ModuleEnv, list_items
 from ocotillo.runtime.pairs import Pair
-from ocotillo.source_libraries import SOURCE_LIBRARY_PREFIX
+from ocotillo.runtime.symbols import Symbol
 
 DEFAULT_FILENAME = "<scheme>"
 
@@ -80,31 +84,36 @@ def _library_module_name(spec):
         return None
     if isinstance(spec[0], str) and names.restore_keyword(spec[0]) in IMPORT_SET_OPERATORS:
         return None
-    parts = [str(part) if type(part) is int else _python_name(part) for part in spec]
-    if spec[0] == "srfi" and len(spec) >= 2:
-        return "_".join(("srfi" + parts[1], *parts[2:]))
-    return "_".join(parts)
+    return libraries.module_name(spec)
 
 
 def library_module_name(spec):
     """Python module name for a library name or a bare Python module name."""
-    module_name = _library_module_name(spec)
-    if module_name is not None:
-        from ocotillo.source_libraries import source_module_name
-
-        return source_module_name(spec, module_name)
+    if _library_module_name(spec) is not None:
+        return libraries.find(spec).name
     if isinstance(spec, str):
         return _python_name(spec)
     raise SyntaxError("library names must be lists or identifiers")
 
 
+def library_available(spec):
+    """Whether an import of the library or Python module that `spec` names would find it."""
+    if _library_module_name(spec) is not None:
+        return libraries.available(spec)
+    try:
+        return importlib.util.find_spec(library_module_name(spec)) is not None
+    except (ImportError, ValueError):
+        return False
+
+
 def _import_tables(spec, only=None):
     """The values and macros that a Scheme library or Python module provides."""
-    module = importlib.import_module(library_module_name(spec))
-    if module.__name__.startswith(SOURCE_LIBRARY_PREFIX) and not hasattr(
-        module, "__scheme_exports__"
-    ):
-        raise ImportError(f"cyclic R7RS library import: {spec}")
+    if _library_module_name(spec) is not None:
+        module = libraries.load(spec)
+        if libraries.loading(module) and not hasattr(module, "__scheme_exports__"):
+            raise ImportError(f"cyclic R7RS library import: {spec}")
+    else:
+        module = importlib.import_module(library_module_name(spec))
     value_exports = getattr(module, "__scheme_exports__", None)
     macro_exports = getattr(module, "__scheme_macros__", None)
     if only is not None and value_exports is None and macro_exports is None:
@@ -337,11 +346,7 @@ class Session:
         if filename is not None:
             self.filename = str(filename)
             self.env["__file__"] = str(filename)
-        python = []
-        for unit in self.units(source):
-            exec(unit.code, self.env)
-            python.append(unit.python)
-        return "\n\n".join(python) + "\n" if python else ""
+        return _execute(self.units(source), self.env)
 
     def execute(self, source, filename=None):
         """Evaluate a source text, reading each form after running the one before.
@@ -482,6 +487,15 @@ _ECHO_CODE = compile(
 _DECLARATIONS = frozenset({ir.Define, ir.DefineSyntax, ir.Import, ir.Exports})
 
 
+def _execute(units, env):
+    """Run each compiled form before the next is compiled. Returns their Python."""
+    python = []
+    for unit in units:
+        exec(unit.code, env)
+        python.append(unit.python)
+    return "\n\n".join(python) + "\n" if python else ""
+
+
 def _code(tree, filename, mode, line):
     """Compile a syntax tree. A node without a source line of its own gets `line`."""
     for node in [tree.body] if mode == "eval" else tree.body:
@@ -516,14 +530,14 @@ def transpile_scheme_file(path, package=None, output_dir=None):
     session = Session(env, filename=str(path), qualname=qualname)
     # What an earlier compilation defined isn't known to be what this one will.
     session.module.defined.clear()
-    python = session.run(source_text(path))
+    with libraries.recording() as record:
+        python = session.run(source_text(path))
     if output_dir is None:
         py = path.with_suffix(".py")
     else:
-        py = Path(output_dir).resolve()
-        py.mkdir(parents=True, exist_ok=True)
-        py = py / f"{path.stem}.py"
-    py.write_text(python, "utf8")
+        py = Path(output_dir).resolve() / f"{path.stem}.py"
+    # In the build directory, this is the library's cache entry from now on.
+    libraries.note_transpiled(qualname, py, path, python, record)
     env["__file__"] = str(py)
     # A finder may have listed the directory before the module was in it.
     importlib.invalidate_caches()
@@ -536,22 +550,69 @@ def evaluate_scheme_file(path, env):
     Session(env).execute(source_text(path), str(path))
 
 
-def exec_source_library(module, path, declaration):
-    """Compile the R7RS library that `path` must declare, in `module`'s namespace."""
-    path = Path(path)
-    session = Session(vars(module), filename=str(path), qualname=module.__name__)
+def compile_library(module, path, declaration=None):
+    """Compile a library's source in `module`'s namespace. Returns the Python it makes.
+
+    While it's compiled, the module's `__file__` is the source, which
+    `include` resolves against. `declaration` is the library name the source
+    has to declare, for a file that was found by that name.
+    """
+    env = vars(module)
+    env["__file__"] = str(path)
+    session = Session(env, filename=str(path), qualname=module.__name__)
     reader = SourceReader(source_text(path), str(path))
     forms = list(reader)
-    declared = None
-    if len(forms) == 1 and forms[0].__class__ is Pair:
-        try:
-            head, name, *_ = list_items(forms[0])
-            if getattr(head, "name", None) == "define-library":
-                declared = import_spec(name)
-        except (SyntaxError, ValueError):
-            pass
-    if declared is None or declared != tuple(declaration):
-        raise ImportError(f"{path} must declare the requested R7RS library")
-    for unit in session._compile(forms, reader):
-        exec(unit.code, vars(module))
+    if declaration is not None:
+        declared = None
+        if len(forms) == 1 and forms[0].__class__ is Pair:
+            try:
+                head, name, *_ = list_items(forms[0])
+                if getattr(head, "name", None) == "define-library":
+                    declared = import_spec(name)
+            except (SyntaxError, ValueError):
+                pass
+        if declared is None or declared != tuple(declaration):
+            raise ImportError(f"{path} must declare the requested R7RS library")
+    return _execute(session._compile(forms, reader), env)
 
+
+def entry_libraries(path):
+    """Yield `(spec, declared)` for each library that a source file names.
+
+    `declared` is true for a library the file defines and false for one it
+    imports. The file is read and not evaluated, so this finds the import
+    declarations of a program and of a `define-library`, and not an import
+    that a macro or a `begin` would make.
+    """
+
+    def imported(sets):
+        for spec in map(import_spec, sets):
+            while (
+                isinstance(spec, tuple)
+                and len(spec) > 1
+                and isinstance(spec[0], str)
+                and names.restore_keyword(spec[0]) in IMPORT_SET_OPERATORS
+            ):
+                spec = spec[1]
+            if _library_module_name(spec) is not None:
+                yield spec, False
+
+    def declared(declarations):
+        for declaration in declarations:
+            if declaration.__class__ is Pair and declaration.car.__class__ is Symbol:
+                body = list_items(declaration.cdr)
+                if declaration.car.name == "import":
+                    yield from imported(body)
+                elif declaration.car.name == "cond-expand":
+                    for clause in body:
+                        if clause.__class__ is Pair:
+                            yield from declared(list_items(clause.cdr))
+
+    for form in read_source(Path(path).read_text("utf8"), str(path)):
+        if form.__class__ is Pair and form.car.__class__ is Symbol:
+            body = list_items(form.cdr)
+            if form.car.name == "import":
+                yield from imported(body)
+            elif form.car.name == "define-library" and body:
+                yield import_spec(body[0]), True
+                yield from declared(body[1:])

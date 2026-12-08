@@ -7,26 +7,20 @@ import unittest
 
 import coverage
 
-from ocotillo import test
-from ocotillo.build import ensure_build_path
+from ocotillo import libraries, test
 
 
 def main():
     with tempfile.TemporaryDirectory() as directory:
-        # Transpilation evaluates forms at synthetic filenames. Import the built
-        # libraries in this fresh interpreter so coverage can trace real files.
+        # A library that is compiled runs its forms at synthetic filenames.
+        # Compile them in another process, so that this one runs the files
+        # in the cache, which coverage can trace.
+        build = libraries.configure(build_dir=directory).build_dir
         subprocess.run(
-            [
-                sys.executable,
-                "-c",
-                "import sys; from ocotillo.build import build_core_libraries; "
-                "build_core_libraries(sys.argv[1])",
-                directory,
-            ],
+            [sys.executable, "-c", "import ocotillo, net_fetch, concurrency_futures"],
             check=True,
         )
-        build = ensure_build_path(directory)
-        libraries = [build / "net_fetch.py", build / "concurrency_futures.py"]
+        compiled = [build / "net_fetch.py", build / "concurrency_futures.py"]
         runtime_files = sorted(
             (test.PROJECT_ROOT / "ocotillo/runtime").glob("fetch*.py")
         )
@@ -34,7 +28,7 @@ def main():
             branch=True,
             config_file=False,
             data_file=None,
-            include=[str(path) for path in libraries + runtime_files],
+            include=[str(path) for path in compiled + runtime_files],
         )
         with cov.collect():
             result = test.run_suites(
@@ -50,7 +44,7 @@ def main():
         # A compiled library is Python statements, a line for each Scheme
         # branch, so the report covers it the way it covers the runtime.
         percent = cov.report(
-            morfs=[str(path) for path in libraries + runtime_files], show_missing=True
+            morfs=[str(path) for path in compiled + runtime_files], show_missing=True
         )
         return int(bool(result) or not passed or percent != 100)
 

@@ -46,9 +46,9 @@ STARTUP_RUNS = 10
 STARTUP_DESCRIPTION = "A new process that loads the implementation and prints `(+ 1 2)`."
 
 OCOTILLO_SESSION = f"""
-from ocotillo.build import build_core_libraries
+from ocotillo import libraries
 from ocotillo.lang.module import Session
-build_core_libraries({str(BUILD_DIR)!r})
+libraries.configure(build_dir={str(BUILD_DIR)!r})
 session = Session({{"__name__": "__main__"}})
 session.bootstrap()
 """

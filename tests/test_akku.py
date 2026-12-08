@@ -42,8 +42,11 @@ class AkkuProjectTests(unittest.TestCase):
             env = {
                 k: v
                 for k, v in os.environ.items()
-                if k not in ("AKKU_ENV", "R7RS_PATH")
+                if k not in ("AKKU_ENV", "R7RS_PATH", "XDG_CACHE_HOME")
+                and not k.startswith("OCOTILLO_")
             }
+            # Outside a project the libraries are compiled into the user's cache.
+            env["HOME"] = env["LOCALAPPDATA"] = temporary
             for cwd, active, args in [
                 (child, {}, []),
                 (Path(temporary), {"AKKU_ENV": str(project)}, []),
@@ -63,17 +66,17 @@ class AkkuProjectTests(unittest.TestCase):
                     self.assertIn("scm> 42\n", result.stdout, result.stderr)
 
     def test_failed_import_can_be_fixed_and_retried(self):
-        from ocotillo import names
-        from ocotillo.build import build_core_libraries
+        from ocotillo import libraries, names
         from ocotillo.lang.module import install_import
-        from ocotillo.source_libraries import configure_library_path
 
-        build_core_libraries()
         with TemporaryDirectory() as directory:
             file = Path(directory) / "retry.sld"
             file.write_text("(define-library (wrong) (export))")
-            configure_library_path([directory])
-            self.addCleanup(configure_library_path, ())
+            before = libraries.settings()
+            libraries.configure(package_path=[directory], build_dir=Path(directory) / "build")
+            self.addCleanup(
+                libraries.configure, package_path=before.package_path, build_dir=before.build_dir
+            )
             with self.assertRaisesRegex(ImportError, "must declare"):
                 install_import({}, ("retry",))
             file.write_text(

@@ -9,9 +9,7 @@ from shutil import copyfile
 from tempfile import TemporaryDirectory
 from zipfile import ZIP_DEFLATED, ZipFile
 
-from ocotillo import core_library_files, package_dir
-from ocotillo.build import build_core_libraries
-from ocotillo.lang.module import transpile_scheme_file
+from ocotillo import libraries, package_dir
 
 
 WEB = Path(__file__).resolve().parent
@@ -29,7 +27,11 @@ def build(*, catalog_dir=WEB / "akku", dist=DIST):
     if not lock["info"]["python"].startswith(python + "."):
         raise ValueError(f"Build with Python {lock['info']['python']} (same major/minor required)")
     release = dist / f"pyodide-{version}"
-    generated = build_core_libraries(WEB.parent / ".scheme-build" / release.name)
+    # The browser's Python isn't the one the tests run on, so it has a cache
+    # of its own.
+    libraries.configure(
+        library_path=[WEB], build_dir=WEB.parent / ".scheme-build" / release.name
+    )
     runtime = release / "pyodide"
     runtime.mkdir(parents=True, exist_ok=True)
     for name in (
@@ -63,9 +65,11 @@ def build(*, catalog_dir=WEB / "akku", dist=DIST):
             previous.unlink()
 
     with ZipFile(release / "scheme.zip", "w", ZIP_DEFLATED) as archive:
+        # The browser loads these as they are, without compiling anything.
         with TemporaryDirectory() as temporary:
-            module = transpile_scheme_file(WEB / "web_repl.sld", output_dir=temporary)
-            archive.write(module, module.name)
+            sources = [WEB / "web_repl.sld", *libraries.bundled_libraries().values()]
+            for module in libraries.build(sources, temporary):
+                archive.write(module, module.name)
         archive.write(WEB / "browser_console.py", "browser_console.py")
         archive.write(WEB / "scheme_packages.py", "scheme_packages.py")
         archive.writestr("akku-catalog.json", catalog)
@@ -74,9 +78,6 @@ def build(*, catalog_dir=WEB / "akku", dist=DIST):
         for source in sorted(package.rglob("*")):
             if source.suffix in {".py", ".sld", ".scm"}:
                 archive.write(source, source.relative_to(package.parent))
-        for library in core_library_files():
-            name = library.with_suffix(".py").name
-            archive.write(generated / name, name)
         dependency = distribution("urllib3")
         for entry in dependency.files:
             if ".." not in entry.parts and "__pycache__" not in entry.parts:

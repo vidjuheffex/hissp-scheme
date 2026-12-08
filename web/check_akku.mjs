@@ -44,7 +44,7 @@ try {
               py = await loadPyodide({ indexURL: data.release + "pyodide/" });
               py.unpackArchive(await (await fetch(data.release + "scheme.zip")).arrayBuffer(),
                 "zip", { extractDir: "/scheme" });
-              py.runPython('import sys; sys.path.insert(0, "/scheme")');
+              py.runPython('import os, sys; sys.path.insert(0, "/scheme"); os.environ["OCOTILLO_PREBUILT"] = "/scheme"');
               py.runPython(data.code);
               py.globals.set("catalog", py.toPy(data.catalog));
               py.globals.set("base", data.base);

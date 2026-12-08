@@ -9,7 +9,7 @@ import tarfile
 from pathlib import Path, PurePosixPath
 from tempfile import TemporaryDirectory
 
-from ocotillo.source_libraries import configure_library_path
+from ocotillo import libraries
 
 
 def safe_path(name):
@@ -112,4 +112,4 @@ class PackageSession:
             response.raise_for_status()
             added[package] = mount_package(self.cache, record, await response.bytes())
         self.installed.update(added)
-        configure_library_path(self.installed.values())
+        libraries.configure(package_path=self.installed.values())

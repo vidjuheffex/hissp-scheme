@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import importlib.util
 import os
 import platform
 import sys
@@ -52,15 +51,9 @@ def feature_q(name):
 
 
 def library_available_q(spec):
-    from ocotillo.lang.module import library_module_name
+    from ocotillo.lang.module import library_available
 
-    module_name = library_module_name(spec)
-    if module_name in sys.modules:
-        return True
-    try:
-        return importlib.util.find_spec(module_name) is not None
-    except (ImportError, ValueError):
-        return False
+    return library_available(spec)
 
 
 def features():

@@ -17,7 +17,6 @@ from urllib.request import urlopen
 from zipfile import ZipFile, ZipInfo
 
 from build import WEB, build
-from ocotillo.build import build_core_libraries
 from ocotillo.lang.read import read
 from ocotillo.runtime.ports import EOF
 from ocotillo.runtime.printer import write_string
@@ -217,7 +216,6 @@ if __name__ == "__main__":
         "--cache", type=Path, default=WEB.parent / ".scheme-build" / "akku-cache"
     )
     args = parser.parse_args()
-    build_core_libraries()
     if args.index:
         data = args.index.read_text()
     else:

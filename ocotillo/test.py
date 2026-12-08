@@ -9,13 +9,11 @@ import types
 from pathlib import Path
 from typing import Any
 
-from ocotillo.build import DEFAULT_BUILD_DIR, build_core_libraries
 from ocotillo.lang.module import Session, main_module
 from ocotillo.runtime.printer import write_string
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 TEST_DIR = PROJECT_ROOT / "tests"
-BUILD_DIR = DEFAULT_BUILD_DIR
 
 TEST_FILES = (
     # The suites share one program, so this one runs before any of them
@@ -442,7 +440,7 @@ def _record_template_library_checks() -> None:
 
 
 def run_suites(files, *, check_compiler=False) -> int:
-    """Run the selected SRFI-64 suites against the libraries on sys.path."""
+    """Run the selected SRFI-64 suites."""
     sys.path.insert(0, str(TEST_DIR))  # Scheme suites can import local fixtures.
 
     env = main_module().__dict__
@@ -472,7 +470,6 @@ def run_suites(files, *, check_compiler=False) -> int:
 
 
 def main() -> int:
-    build_core_libraries(BUILD_DIR)
     local_result = run_suites(TEST_FILES, check_compiler=True)
     chibi_result = subprocess.run([sys.executable, str(TEST_DIR / "chibi" / "run.py")])
     return local_result or chibi_result.returncode

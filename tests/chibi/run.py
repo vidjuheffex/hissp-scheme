@@ -11,7 +11,6 @@ import tempfile
 import unittest
 import warnings
 
-from ocotillo.build import DEFAULT_BUILD_DIR, build_core_libraries
 from ocotillo.lang.module import Session, main_module
 
 HERE = Path(__file__).resolve().parent
@@ -34,7 +33,6 @@ GAPS = {}
 
 def run(*, strict: bool = False) -> int:
     """Run each selected source range in order, preserving top-level bindings."""
-    build_core_libraries(DEFAULT_BUILD_DIR)
     import srfi64
 
     text = SOURCE.read_text(encoding="utf-8")

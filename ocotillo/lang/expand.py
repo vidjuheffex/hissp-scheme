@@ -24,11 +24,9 @@ from __future__ import annotations
 
 import math
 import sys
-from contextvars import ContextVar
-from hashlib import sha256
 from pathlib import Path
 
-from ocotillo import names
+from ocotillo import libraries, names
 from ocotillo.lang import ir
 from ocotillo.lang.syntax import (
     MISSING,
@@ -1226,18 +1224,10 @@ def _written_definitions_in(body, found):
     written_definitions(forms, found)
 
 
-# While a build compiles the bundled libraries, the digest of every source
-# file read, by absolute path.
-source_dependencies: ContextVar[dict[str, str] | None] = ContextVar(
-    "source_dependencies", default=None
-)
-
-
 def source_text(path):
-    """The text of a source file, noted as a dependency of the build in progress."""
+    """The text of a source file, noted as one that the module being compiled read."""
     text = Path(path).read_text("utf8")
-    if (dependencies := source_dependencies.get()) is not None:
-        dependencies[str(Path(path).absolute())] = sha256(text.encode("utf8")).hexdigest()
+    libraries.note_source(path, text)
     return text
 
 

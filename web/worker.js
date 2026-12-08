@@ -25,8 +25,9 @@ async function start() {
   py.setStderr(stream("stderr"));
   py.setStdin({ stdin: () => null });
   const push = py.runPython(`
-import sys
+import os, sys
 sys.path.insert(0, "/scheme")
+os.environ["OCOTILLO_PREBUILT"] = "/scheme"
 from browser_console import start_console
 start_console()
 `);

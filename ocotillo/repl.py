@@ -9,12 +9,10 @@ from code import InteractiveConsole
 from contextlib import contextmanager, suppress
 from pathlib import Path
 
-from ocotillo import __version__, names
-from ocotillo.build import DEFAULT_BUILD_DIR, build_core_libraries
+from ocotillo import __version__, libraries, names
 from ocotillo.lang.module import Session, main_module
 from ocotillo.lang.read import IncompleteInput
 from ocotillo.runtime.printer import write_string
-from ocotillo.source_libraries import configure_library_path, project_library_path
 
 
 PS1 = "scm> "
@@ -137,7 +135,7 @@ def create_console(
     import_base: bool = True,
     show_python: bool = False,
 ) -> SchemeREPL:
-    """Create an interactive console once the bundled libraries are on sys.path."""
+    """Create an interactive console."""
     if locals is None:
         locals = main_module().__dict__
 
@@ -150,19 +148,18 @@ def create_console(
 def interact(
     locals: dict[str, object] | None = None,
     *,
-    build_dir: Path | str = DEFAULT_BUILD_DIR,
+    build_dir: Path | str | None = None,
     import_base: bool = True,
     show_python: bool = False,
     library_path=(),
 ) -> None:
-    """Build bundled libraries and start the interactive Scheme REPL."""
+    """Start the interactive Scheme REPL in the project around the working directory."""
 
-    build_path = build_core_libraries(build_dir)
-    configure_library_path(project_library_path(library_path))
+    libraries.discover(library_path=library_path, build_dir=build_dir)
     console = create_console(locals, import_base=import_base, show_python=show_python)
     base_status = "(scheme base) imported" if import_base else "no libraries imported"
     banner = (
-        f"Ocotillo REPL; {base_status}; build cache: {build_path}\nCtrl-D exits."
+        f"Ocotillo REPL; {base_status}; build cache: {libraries.build_dir()}\nCtrl-D exits."
     )
     console.interact(banner=banner)
 
@@ -173,12 +170,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--build-dir",
         type=Path,
-        default=DEFAULT_BUILD_DIR,
-        help=f"generated library cache directory (default: {DEFAULT_BUILD_DIR})",
+        help="directory for compiled libraries (default: the project's "
+        ".scheme-build, or the user's cache directory)",
     )
     parser.add_argument(
         "--library-path", action="append", type=Path, default=[], metavar="DIR",
-        help="search DIR for R7RS .sld libraries before the Akku project (repeatable)",
+        help="search DIR for libraries before the project's own directories (repeatable)",
     )
     parser.add_argument(
         "--no-base",

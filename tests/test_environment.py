@@ -4,10 +4,10 @@ import gc
 import unittest
 import weakref
 
-from scheme_pairs import scheme_list
-
 from ocotillo.runtime import eval_runtime
 from ocotillo.runtime.symbols import string_to_symbol
+
+from scheme_pairs import scheme_list  # Importing `ocotillo` is what finds it.
 
 
 def _datum(item):

@@ -158,7 +158,7 @@ answer
                 with self.subTest(run=run):
                     result = subprocess.run(
                         [sys.executable, "-m", "ocotillo.repl", "--no-base",
-                         "--library-path", directory],
+                         "--library-path", directory, "--build-dir", directory + "/build"],
                         input=source, text=True, capture_output=True, check=True,
                     )
                     self.assertNotIn("Error", result.stderr)
