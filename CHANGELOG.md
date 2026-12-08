@@ -9,6 +9,12 @@ minor number and anything else raises the patch number.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-08
+
+The minor number goes up because the procedure of an
+`er-macro-transformer` macro is now given identifiers where it was given
+symbols. "Changed" below says what to write instead.
+
 ### Added
 
 - `(srfi 139)`, syntax parameters: `define-syntax-parameter` and
@@ -173,7 +179,8 @@ First release.
 - The feature identifiers `ocotillo` and `ocotillo-0.1.0`, and
   `scheme-repl --version`.
 
-[Unreleased]: https://github.com/vidjuheffex/ocotillo/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/vidjuheffex/ocotillo/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/vidjuheffex/ocotillo/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/vidjuheffex/ocotillo/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/vidjuheffex/ocotillo/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/vidjuheffex/ocotillo/releases/tag/v0.1.0
