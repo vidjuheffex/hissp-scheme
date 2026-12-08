@@ -1,0 +1,67 @@
+# Development
+
+Run these commands from the repository root.
+
+## Running tests
+
+```sh
+make test
+```
+
+`make test` runs the local Scheme suites, the pinned Chibi cases, and the Python
+regression tests. To run just the Scheme and Chibi suites, use `uv run scheme-test`.
+The [Chibi exclusion guide](../tests/chibi/README.md#why-some-upstream-cases-are-excluded)
+explains which upstream cases are omitted and why.
+
+To run the focused [Fetch and futures](fetch.md) suites, transport tests, and 100%
+coverage check for both libraries and the Fetch runtime, run
+`uv run --with coverage python tests/cover_fetch_futures.py`.
+
+## Versions and releases
+
+Releases follow [Semantic Versioning](https://semver.org), and
+[CHANGELOG.md](../CHANGELOG.md) lists what changed in each. While the version is
+0.x, a change that breaks existing programs raises the minor number (0.1 to
+0.2) and anything else raises the patch number.
+
+`scheme-repl --version` prints the version, Python reads it as
+`ocotillo.__version__`, and Scheme sees it as a feature identifier, so
+`(cond-expand (ocotillo-0.1.0 ...))` selects code for one release.
+
+The number is written once, as `__version__` in `ocotillo/__init__.py`. To
+make a release, change it there, move the "Unreleased" notes in the changelog
+under a heading for the new version, commit, and tag the commit `vX.Y.Z`.
+
+## Building the browser REPL
+
+Build and serve the page locally with Node 24 and uv.
+
+```sh
+npm ci --prefix web
+UV_PROJECT_ENVIRONMENT=web/.venv uv run --python 3.12 --locked python web/build.py
+python3 -m http.server 8765 --bind 127.0.0.1 --directory web/dist
+```
+
+Open `http://127.0.0.1:8765/`. The build packages Pyodide, the locked Python
+dependencies, and the transpiled Scheme libraries in `web/dist`.
+
+The catalog and original release archives live under `web/akku/`, so a normal
+site build uses the checked-in versions. To refresh the snapshot, install the
+browser test dependencies and run `UV_PROJECT_ENVIRONMENT=web/.venv uv run --python 3.12 --locked python web/refresh_akku.py`.
+The refresh reads Akku's public index, verifies Snow release hashes, and
+tests individual R7RS libraries in Chromium. It repeats the imports with
+only their selected dependencies before publishing the local snapshot.
+You can supply an independently verified index with `--index Akku-index.scm`.
+[Akku archive](https://archive.akkuscm.org/archive/)
+
+## Continuous integration
+
+GitHub Actions runs `make test` on Python 3.12, 3.13, and 3.14 and exercises
+the built REPL in Chromium on pull requests and pushes to `main`. Successful
+runs on `main` deploy the tested artifact to GitHub Pages. With the local
+server running, use Chromium to exercise the same page.
+
+```sh
+(cd web && npx playwright-core install chromium)
+node web/smoke.mjs http://127.0.0.1:8765/
+```
