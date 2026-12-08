@@ -9,6 +9,15 @@ minor number and anything else raises the patch number.
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-08
+
+### Fixed
+
+- Imported library variables now follow assignments in their defining library,
+  including changes to exported procedures when a library is reloaded.
+- Writing a cyclic record terminates, including when an error message prints
+  a record that contains itself.
+
 ## [0.3.0] - 2026-12-08
 
 The minor number goes up because the procedure of an
@@ -179,7 +188,8 @@ First release.
 - The feature identifiers `ocotillo` and `ocotillo-0.1.0`, and
   `scheme-repl --version`.
 
-[Unreleased]: https://github.com/vidjuheffex/ocotillo/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/vidjuheffex/ocotillo/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/vidjuheffex/ocotillo/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/vidjuheffex/ocotillo/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/vidjuheffex/ocotillo/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/vidjuheffex/ocotillo/compare/v0.1.0...v0.2.0

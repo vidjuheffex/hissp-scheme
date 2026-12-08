@@ -175,5 +175,7 @@ module's globals, as a console does.
 
 `ocotillo.transpile_scheme_file(path, output_dir=directory)` compiles one
 file and writes its Python to `directory`, or beside the source without one.
-It evaluates the forms in the module of that name, so compiling a loaded
-library again replaces its definitions in place, as a hot reload does.
+To reload a Scheme library already imported into Python, call
+`importlib.reload(library_module)`. Scheme importers then see the current
+values of its exported variables and procedures. Forms that use a changed
+macro need to be compiled again.

@@ -11,6 +11,12 @@ A module's variables are its Python globals. Its syntax table is its
 defines the macro again from its rules when the generated Python is
 imported, so a library's macros survive the build cache.
 
+An import shares a library's variable, as R7RS has it. A variable that the
+library assigns is read from the library's globals each time. Any other is
+copied into the importing module's globals, and `publish` replaces the
+copies when the variable gets another value after all (see
+`syntax.Binding`).
+
 `ocotillo.libraries` finds the module of a library that's imported, and
 compiles its source with `compile_library` when the cache has nothing current.
 """
@@ -35,7 +41,16 @@ from ocotillo.lang.expand import (
     written_definitions,
 )
 from ocotillo.lang.read import SourceReader, read_source
-from ocotillo.lang.syntax import IMPORTED_VALUES, MISSING, ModuleEnv, list_items
+from ocotillo.lang.syntax import (
+    EXPORTED_VARIABLES,
+    IMPORTED_CONSTANTS,
+    IMPORTED_HOMES,
+    IMPORTED_VALUES,
+    MISSING,
+    Binding,
+    ModuleEnv,
+    list_items,
+)
 from ocotillo.runtime.pairs import Pair
 from ocotillo.runtime.symbols import Symbol
 
@@ -56,13 +71,21 @@ def main_module():
 #
 # A Scheme library is a Python module that has `__scheme_exports__` (source
 # name to value) and `__scheme_macros__` (source name to the attribute of its
-# `_macro_` namespace). Any other Python module can be imported too: its
-# public attributes are bound under their names with `-` for `_`.
+# `_macro_` namespace). One that `define-library` made also has its
+# `EXPORT_TABLE`. Any other Python module can be imported too: its public
+# attributes are bound under their names with `-` for `_`.
 #
 # Specs are tuples of munged names and integers, as `expand.import_spec`
 # makes them from the source.
 
 IMPORT_SET_OPERATORS = {"only", "except", "rename", "prefix"}
+
+# Module global of a library: the `Binding` of each variable it exports, by
+# the name an importing module's variable gets.
+EXPORT_TABLE = names.PRIVATE + "scheme_export_table"
+# Module global of an importing module: its import sets of each library, by
+# the library's module name, for `publish` to resolve again.
+IMPORT_SETS = names.PRIVATE + "scheme_import_sets"
 
 
 def _python_name(symbol):
@@ -106,9 +129,16 @@ def library_available(spec):
         return False
 
 
-def _import_tables(spec, only=None):
-    """The values and macros that a Scheme library or Python module provides."""
-    if _library_module_name(spec) is not None:
+def _import_tables(spec, only=None, module=None):
+    """The values and macros that a Scheme library or Python module provides, and the module.
+
+    A variable of a library that `define-library` made is its `Binding`.
+    Anything else is the value itself. `module` is the module where the
+    caller has it already.
+    """
+    if module is not None:
+        pass
+    elif _library_module_name(spec) is not None:
         module = libraries.load(spec)
         if libraries.loading(module) and not hasattr(module, "__scheme_exports__"):
             raise ImportError(f"cyclic R7RS library import: {spec}")
@@ -124,7 +154,7 @@ def _import_tables(spec, only=None):
             value = getattr(module, _python_name(name), MISSING)
             if value is not MISSING:
                 selected[name] = value
-        return selected, {}
+        return selected, {}, module
 
     if value_exports is None:
         value_exports = {
@@ -132,7 +162,11 @@ def _import_tables(spec, only=None):
             for name in _public_names(module)
         }
     else:
-        value_exports = {names.munge(name): value for name, value in value_exports.items()}
+        table = vars(module).get(EXPORT_TABLE)
+        if table is None:
+            # A library that Python defines, such as `ocotillo.lang.core`.
+            table = {names.munge(name): value for name, value in value_exports.items()}
+        value_exports = table
 
     if macro_exports is None:
         macro_exports = {}
@@ -141,13 +175,16 @@ def _import_tables(spec, only=None):
             names.munge(name): getattr(module._macro_, macro_name)
             for name, macro_name in macro_exports.items()
         }
-    return value_exports, macro_exports
+    return value_exports, macro_exports, module
 
 
-def _import_plan(spec):
-    """The values and macros of one import set, keyed by local variable name."""
+def _import_plan(spec, module=None):
+    """The values and macros of one import set, keyed by local variable name, and the module.
+
+    The values are as `_import_tables` has them.
+    """
     if isinstance(spec, str) or _library_module_name(spec) is not None:
-        return _import_tables(spec)
+        return _import_tables(spec, module=module)
 
     if not isinstance(spec, tuple) or not spec:
         raise SyntaxError("import spec must be a module name or import set")
@@ -161,9 +198,9 @@ def _import_plan(spec):
         raise SyntaxError(f"import set {names.demunge(operator)} requires a nested import set")
 
     if operator == "only" and isinstance(spec[1], str):
-        value_exports, macro_exports = _import_tables(spec[1], only=spec[2:])
+        value_exports, macro_exports, module = _import_tables(spec[1], spec[2:], module)
     else:
-        value_exports, macro_exports = _import_plan(spec[1])
+        value_exports, macro_exports, module = _import_plan(spec[1], module)
 
     def exported_name(identifier):
         if not isinstance(identifier, str):
@@ -179,6 +216,7 @@ def _import_plan(spec):
         return (
             {name: value for name, value in value_exports.items() if name in selected},
             {name: value for name, value in macro_exports.items() if name in selected},
+            module,
         )
 
     if operator == "except":
@@ -186,6 +224,7 @@ def _import_plan(spec):
         return (
             {name: value for name, value in value_exports.items() if name not in excluded},
             {name: value for name, value in macro_exports.items() if name not in excluded},
+            module,
         )
 
     if operator == "rename":
@@ -210,6 +249,7 @@ def _import_plan(spec):
             | renamed_values,
             {name: macro for name, macro in macro_exports.items() if name not in replaced}
             | renamed_macros,
+            module,
         )
 
     if len(spec) != 3 or not isinstance(spec[2], str):
@@ -224,6 +264,7 @@ def _import_plan(spec):
             names.munge(prefix + names.demunge(name)): value
             for name, value in macro_exports.items()
         },
+        module,
     )
 
 
@@ -256,14 +297,34 @@ def install_import(env, *specs):
     module = ModuleEnv.of(env)
     values = {}
     macros = {}
+    libraries_imported = []
     for spec in specs:
-        value_exports, macro_exports = _import_plan(spec)
+        value_exports, macro_exports, library = _import_plan(spec)
         values.update(value_exports)
         macros.update(macro_exports)
+        if EXPORT_TABLE in vars(library):
+            libraries_imported.append((library.__name__, spec))
 
     module_macros = module.macros
     imported = env.setdefault(IMPORTED_VALUES, {})
+    homes = env.setdefault(IMPORTED_HOMES, {})
+    constants = env.setdefault(IMPORTED_CONSTANTS, set())
     for name, value in values.items():
+        # What an earlier import said of the name no longer holds.
+        constant = True
+        binding = None
+        if value.__class__ is Binding:
+            binding = value
+            value = binding.globals[binding.name]
+            constant = binding.constant
+        if binding is not None and binding.assigned:
+            homes[name] = binding
+        elif homes:
+            homes.pop(name, None)
+        if constant:
+            constants.add(name)
+        else:
+            constants.discard(name)
         if isinstance(value, InteractionProcedure):
             value = value.bind(env)
         env[name] = value
@@ -272,16 +333,31 @@ def install_import(env, *specs):
         if name not in macros:
             module_macros.pop(name, None)
     module_macros.update(macros)
+    if libraries_imported:
+        import_sets = env.setdefault(IMPORT_SETS, {})
+        for name, spec in libraries_imported:
+            import_sets.setdefault(name, {})[spec] = None
 
 
-def install_library_exports(env, specs):
+def install_library_exports(env, specs, assigned=()):
     """Register the exports that end a module's `define-library`.
 
     Each spec is a source name, or `("rename", internal, external)`.
+    `assigned` has the names of the exported variables that the library's
+    source assigns.
+
+    A module that has exports already is a library being loaded again, so
+    the modules that imported it get its new values.
     """
     module_macros = ModuleEnv.of(env).macros
+    homes = env.get(IMPORTED_HOMES, {})
+    constants = env.get(IMPORTED_CONSTANTS, ())
+    before = env.get("__scheme_exports__") if EXPORT_TABLE in env else None
     value_exports = {}
     macro_exports = {}
+    table = {}
+    # The variables of the library's own, by name.
+    variables = {}
     for spec in specs:
         if isinstance(spec, str):
             internal_source = external_source = names.demunge(spec)
@@ -294,10 +370,77 @@ def install_library_exports(env, specs):
             macro_exports[external_source] = internal_name
         elif internal_name in env:
             value_exports[external_source] = env[internal_name]
+            # A variable that an import shares is the other library's.
+            binding = homes.get(internal_name)
+            if binding is None:
+                shared = internal_name in assigned
+                binding = variables[internal_name] = Binding(
+                    env,
+                    internal_name,
+                    assigned=shared,
+                    constant=internal_name in constants and not shared,
+                )
+            table[names.munge(external_source)] = binding
         else:
             raise NameError(f"cannot export unbound identifier: {internal_source}")
-    env["__scheme_exports__"] = value_exports
     env["__scheme_macros__"] = macro_exports
+    env[EXPORT_TABLE] = table
+    env[EXPORTED_VARIABLES] = variables
+    if before is None:
+        env["__scheme_exports__"] = value_exports
+    else:
+        # What the importing modules have, for `publish` to replace.
+        env["__scheme_exports__"] = {
+            name: before.get(name, value) for name, value in value_exports.items()
+        }
+        publish(env)
+
+
+def publish(env):
+    """Give the modules that import a library the values its variables have now.
+
+    The Python generated for an assignment or a definition calls this where
+    importing modules have copies of the variable (see `syntax.Binding`).
+
+    A module that has defined its variable since keeps what it has. A
+    library that exports a copy passes the new value on.
+    """
+    table = env.get(EXPORT_TABLE)
+    name = env.get("__name__")
+    library = sys.modules.get(name)
+    # The modules that import a library are known by its module's name.
+    if not table or library is None or vars(library) is not env:
+        return
+    exports = env["__scheme_exports__"]
+    # Each variable with a new value, and the value that importers have.
+    changed = {}
+    for external_source, old in exports.items():
+        binding = table[names.munge(external_source)]
+        value = binding.value()
+        if value is not old:
+            changed[binding] = old
+            exports[external_source] = value
+    if not changed:
+        return
+    for importer in list(ModuleEnv.instances):
+        globals = importer.globals
+        import_sets = globals.get(IMPORT_SETS, {}).get(name)
+        if not import_sets:
+            continue
+        replaced = False
+        for spec in import_sets:
+            try:
+                values = _import_plan(spec, library)[0]
+            except SyntaxError:
+                # The library no longer exports a name of the import set.
+                continue
+            for local, binding in values.items():
+                old = changed.get(binding, MISSING)
+                if old is not MISSING and globals.get(local, MISSING) is old:
+                    globals[local] = globals[IMPORTED_VALUES][local] = binding.value()
+                    replaced = True
+        if replaced:
+            publish(globals)
 
 
 # ---------------------------------------------------------------------------

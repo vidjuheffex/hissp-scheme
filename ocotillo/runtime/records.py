@@ -19,17 +19,14 @@ class Record:
     _scheme_name = "record"
 
     def __repr__(self):
+        # As `write` has it, so a record that holds itself has a datum label.
         from ocotillo.runtime.printer import write_string
 
-        fields = " ".join(
-            f"{field.name}: {write_string(getattr(self, _slot(field), False))}"
-            for field in self._scheme_fields
-        )
-        name = self._scheme_name.strip("<>")
-        return f"#<{name} {fields}>" if fields else f"#<{name}>"
+        return write_string(self)
 
 
-def _slot(field):
+def field_slot(field):
+    """The attribute of a record that has the value of `field`."""
     # A slot is an attribute, so a dot in the field's name is spelled out.
     return str(field).replace(".", names.DOT)
 
@@ -42,7 +39,7 @@ def make_record_type(name, fields):
         str(name.name),
         (Record,),
         {
-            "__slots__": tuple(_slot(field) for field in fields),
+            "__slots__": tuple(field_slot(field) for field in fields),
             "_scheme_fields": fields,
             "_scheme_name": name.name if isinstance(name, Symbol) else str(name),
         },
@@ -61,9 +58,9 @@ def record_constructor(record_type, name, fields):
     fields = tuple(fields)
     for field in fields:
         _require_field(record_type, field, name.name)
-    slots = tuple(_slot(field) for field in fields)
+    slots = tuple(field_slot(field) for field in fields)
     unset = tuple(
-        _slot(field) for field in record_type._scheme_fields if field not in fields
+        field_slot(field) for field in record_type._scheme_fields if field not in fields
     )
     arity = len(slots)
 
@@ -101,7 +98,7 @@ def _check(record_type, obj, procedure):
 
 def record_accessor(record_type, name, field):
     _require_field(record_type, field, name.name)
-    slot = _slot(field)
+    slot = field_slot(field)
     procedure = name.name
 
     def accessor(obj):
@@ -114,7 +111,7 @@ def record_accessor(record_type, name, field):
 
 def record_modifier(record_type, name, field):
     _require_field(record_type, field, name.name)
-    slot = _slot(field)
+    slot = field_slot(field)
     procedure = name.name
 
     def modifier(obj, value):

@@ -363,8 +363,10 @@ class Emitter:
             else:
                 value = self._expression(node.value, out)
                 out.append(self._at(ast.Assign([_store(node.name)], value), node))
-            if node.forget_macro:
+            if node.forget:
                 out.append(ast.Expr(self._forget(node.name)))
+            if node.publish:
+                out.append(ast.Expr(self._publish(None)))
         else:
             value = self._expression(node, out)
             out.append(_like(ast.Expr(value), value))
@@ -773,12 +775,21 @@ class Emitter:
     def _set_global(self, node):
         value = self.emit(node.value)
         if node.module is None:
-            return ast.NamedExpr(self._global_target(node.name), value)
-        return _call(
-            ast.Attribute(self._module_dict(node.module), "__setitem__", ast.Load()),
-            ast.Constant(node.name),
-            value,
-        )
+            assignment = ast.NamedExpr(self._global_target(node.name), value)
+        else:
+            assignment = _call(
+                ast.Attribute(self._module_dict(node.module), "__setitem__", ast.Load()),
+                ast.Constant(node.name),
+                value,
+            )
+        if node.publish:
+            return _last([assignment, self._publish(node.module)])
+        return assignment
+
+    def _publish(self, module):
+        """The call that gives a module's new values to the modules with copies of them."""
+        variables = self._globals() if module is None else self._module_dict(module)
+        return _call(_python(_MODULE, ("publish",)), variables)
 
     def _set_attribute(self, node):
         return _call(
@@ -952,10 +963,12 @@ class Emitter:
 
     def _define(self, node):
         value = self.emit(node.value)
-        result = ast.NamedExpr(self._global_target(node.name), value)
-        if node.forget_macro:
-            return _last([result, self._forget(node.name)])
-        return result
+        items = [ast.NamedExpr(self._global_target(node.name), value)]
+        if node.forget:
+            items.append(self._forget(node.name))
+        if node.publish:
+            items.append(self._publish(None))
+        return _last(items)
 
     def _forget(self, name):
         return _call(
@@ -993,11 +1006,14 @@ class Emitter:
         )
 
     def _exports(self, node):
-        return _call(
+        call = _call(
             _python(_MODULE, ("install_library_exports",)),
             self._globals(),
             _data(node.specs),
         )
+        if node.assigned:
+            call.args.append(_data(node.assigned))
+        return call
 
     # -- Statements ---------------------------------------------------------
 
@@ -1036,7 +1052,12 @@ class Emitter:
         elif tail is _EFFECT and kind is ir.SetLocal and not node.variable.boxed:
             value = self._expression(node.value, out)
             out.append(self._at(ast.Assign([self.target(node.variable)], value), node))
-        elif tail is _EFFECT and kind is ir.SetGlobal and node.module is None:
+        elif (
+            tail is _EFFECT
+            and kind is ir.SetGlobal
+            and node.module is None
+            and not node.publish
+        ):
             value = self._expression(node.value, out)
             out.append(self._at(ast.Assign([self._global_target(node.name)], value), node))
         else:

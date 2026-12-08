@@ -33,6 +33,7 @@ from __future__ import annotations
 import itertools
 import math
 import sys
+import weakref
 from types import SimpleNamespace
 
 from ocotillo import names
@@ -446,11 +447,54 @@ def module_level(env):
     return True
 
 
+class Binding:
+    """A variable that a library exports: `name` in the globals of its module.
+
+    R7RS has an import share the library's binding. What that takes depends
+    on who can assign the variable:
+
+    - `assigned`: the library's own source does, with `set!`. A module that
+      imports the variable reads the library's each time.
+    - `constant`: nobody can. An import gave the library the value from
+      Python, so it's no Scheme variable anywhere. Only a call of one of
+      these can compile to a Python operator.
+    - Neither: the library defines it and doesn't assign it. An importing
+      module has a copy, which `module.publish` replaces after one of the
+      assignments that are left: by a use of a macro in another module, by
+      source evaluated in the library's module later, or by loading the
+      library again.
+    """
+
+    __slots__ = ("globals", "name", "assigned", "constant")
+
+    def __init__(self, globals, name, assigned=False, constant=False):
+        self.globals = globals
+        self.name = name
+        self.assigned = assigned
+        self.constant = constant
+
+    @property
+    def module(self):
+        """The name of the module that has the variable."""
+        return self.globals["__name__"]
+
+    def value(self):
+        """The variable's value now, or `MISSING`."""
+        return self.globals.get(self.name, MISSING)
+
+
 ENVIRONMENT = names.PRIVATE + "scheme_environment"
 MACROS = "_macro_"
-# Module global recording the values that imports installed, so the compiler
-# can tell an imported binding from a definition.
+# Module globals recording what imports installed. The first has each name's
+# value, so the compiler can tell an imported binding from a definition. The
+# second has the `Binding` of each name that is a variable its library
+# assigns. The third has the names whose values came from Python.
 IMPORTED_VALUES = names.PRIVATE + "scheme_imported"
+IMPORTED_HOMES = names.PRIVATE + "scheme_imported_homes"
+IMPORTED_CONSTANTS = names.PRIVATE + "scheme_imported_constants"
+# Module global of a library: the `Binding` of each variable of its own that
+# it exports, by the variable's name.
+EXPORTED_VARIABLES = names.PRIVATE + "scheme_exported_variables"
 
 
 class ModuleEnv:
@@ -465,9 +509,16 @@ class ModuleEnv:
     parent = None
     local = False
     boot: dict = {}
+    # Every module environment there is, for `module.publish` to go through.
+    instances = weakref.WeakSet()
 
     def __init__(self, globals):
         self.globals = globals
+        self.instances.add(self)
+        # The module's variables that its source assigns with `set!`, and
+        # whether a `define-library` of the module is being compiled.
+        self.assigned = set()
+        self.declaring = False
         # Top-level definitions of identifiers that a macro introduced. Each
         # has a variable of its own, under a fresh name.
         self.aliases = {}
@@ -547,8 +598,56 @@ class ModuleEnv:
         if form is not None:
             return value if form < self.form else MISSING
         if self.globals.get(IMPORTED_VALUES, {}).get(name, MISSING) is value:
-            return value
+            # A variable that its library assigns has no sure value.
+            return MISSING if self.home(name) is not None else value
         return MISSING
+
+    def home(self, name):
+        """The library's variable that the module's variable `name` is, or None.
+
+        It's one where an import gave the module a variable that the library
+        assigns, and the module hasn't defined the name since.
+        """
+        homes = self.globals.get(IMPORTED_HOMES)
+        return homes.get(name) if homes else None
+
+    def constant(self, name):
+        """Whether no Scheme code can change the value of the variable `name`.
+
+        None can where an import gave the module a value from Python under
+        the name, which R7RS doesn't let the module assign, and the module
+        hasn't defined or assigned the name anyway.
+        """
+        return name in self.globals.get(IMPORTED_CONSTANTS, ()) and name not in self.assigned
+
+    def own(self, name):
+        """Note that the module defines the variable `name` itself.
+
+        The name is no longer a macro, a variable that an import shared with
+        a library, or a value from Python. Returns whether it was one.
+        """
+        globals = self.globals
+        found = self.macros.pop(name, None) is not None
+        homes = globals.get(IMPORTED_HOMES)
+        if homes and homes.pop(name, None) is not None:
+            found = True
+        constants = globals.get(IMPORTED_CONSTANTS)
+        if constants and name in constants:
+            constants.discard(name)
+            found = True
+        return found
+
+    def has_copies(self, name):
+        """Whether importing modules may have copies of the variable `name`.
+
+        They may of a variable that the module exports as a library and that
+        its source, as it was when the exports were made, doesn't assign.
+        """
+        if self.declaring:
+            return False
+        exported = self.globals.get(EXPORTED_VARIABLES)
+        binding = exported.get(name) if exported else None
+        return binding is not None and not binding.assigned
 
 
 def lookup(identifier, env):

@@ -900,8 +900,13 @@ def define_transformer(globals, name, transformer, parameter=False):
 
 
 def forget_macro(globals, name):
-    """Remove the module's macro `name`, which a definition has replaced."""
-    ModuleEnv.of(globals).macros.pop(name, None)
+    """Remove what a definition of `name` has replaced in the module.
+
+    That's a macro, or what an import said of the variable (see
+    `ModuleEnv.own`). The Python of such a definition calls this, so that
+    a library loaded from the build cache ends up as it did when compiled.
+    """
+    ModuleEnv.of(globals).own(name)
 
 
 def unbound_identifier(name):
@@ -1006,8 +1011,8 @@ class Expander:
                 if how is not None:
                     yield self._at(form, self._define_python(identifier, how, value, module))
                     continue
-                name, forget = self._define_global(identifier)
-                yield self._at(form, ir.Define(name, value(module, name), forget))
+                name, options = self._define_global(identifier)
+                yield self._at(form, ir.Define(name, value(module, name), **options))
             elif binding is DEFINE_SYNTAX or binding is DEFINE_SYNTAX_PARAMETER:
                 yield self._at(form, self._define_syntax_global(form, binding))
             else:
@@ -1077,9 +1082,21 @@ class Expander:
             else:
                 raise SyntaxError(f"unsupported define-library clause: {operator}")
 
-        for declaration in parts[1:]:
-            yield from declare(declaration)
-        yield ir.Exports(tuple(exports))
+        module = self.module
+        # What an earlier `define-library` of the module assigned isn't
+        # known to be what this one will.
+        module.assigned = set()
+        module.declaring = True
+        try:
+            for declaration in parts[1:]:
+                yield from declare(declaration)
+            variables = {
+                names.munge(names.demunge(spec if spec.__class__ is str else spec[1]))
+                for spec in exports
+            }
+            yield ir.Exports(tuple(exports), tuple(sorted(variables & module.assigned)))
+        finally:
+            module.declaring = False
 
     # -- Forms --------------------------------------------------------------
 
@@ -1266,6 +1283,10 @@ class Expander:
         module = binding.module
         if not name.isidentifier():
             raise SyntaxError(f"invalid identifier: {source(identifier)}")
+        home = module.home(name)
+        if home is not None:
+            # An import shares a variable that its library assigns.
+            return ir.GlobalRef(home.name, home.module)
         if module is self.module:
             if name in LIBRARY_BUILTINS and name not in module.globals:
                 return ir.GlobalRef(name, checked=True)
@@ -1274,7 +1295,8 @@ class Expander:
         # the macro. If this module imported the same procedure under the
         # same name, its own variable will do.
         here = self.module.known_value(name)
-        if here is not MISSING and here is binding.value() and callable(here):
+        if (module.constant(name) and self.module.constant(name)
+                and callable(here) and here is binding.value()):
             return ir.GlobalRef(name)
         return ir.GlobalRef(name, module.name)
 
@@ -1282,7 +1304,7 @@ class Expander:
         """The value a module variable is sure to have, or `MISSING`."""
         if binding.module is self.module:
             return self.module.known_value(binding.name)
-        return binding.value()
+        return binding.value() if binding.module.constant(binding.name) else MISSING
 
     def _application(self, form, binding, env, tail, loop):
         try:
@@ -1317,7 +1339,10 @@ class Expander:
         arguments = [self.expand(item, env) for item in items[1:]]
         if value is not MISSING:
             primitive = _PRIMITIVES.get(id(value))
-            if primitive is not None:
+            # A variable that can be assigned isn't sure to keep the procedure.
+            if primitive is not None and (
+                binding.__class__ is not Global or binding.module.constant(binding.name)
+            ):
                 node = _primitive(*primitive, arguments)
                 if node is not None:
                     return node
@@ -1411,8 +1436,8 @@ class Expander:
                 if how is not None:
                     items.append((form, _PYTHON, (identifier, how, value), False, None))
                 elif toplevel:
-                    name, forget = self._define_global(identifier)
-                    items.append((form, name, value, forget, None))
+                    name, options = self._define_global(identifier)
+                    items.append((form, name, value, options, None))
                 else:
                     if frame.get(identifier).__class__ is ir.Variable:
                         raise SyntaxError(
@@ -1438,7 +1463,7 @@ class Expander:
             return ir.Const(())
         nodes = []
         last = len(items) - 1
-        for index, (form, target, value, forget, written) in enumerate(items):
+        for index, (form, target, value, options, written) in enumerate(items):
             if target is None:
                 final = index == last
                 node = self.expand(
@@ -1448,7 +1473,7 @@ class Expander:
                 node = self._at(form, self._define_python(*value, frame))
                 target = None
             elif toplevel:
-                node = self._at(form, ir.Define(target, value(frame, target), forget))
+                node = self._at(form, ir.Define(target, value(frame, target), **options))
             else:
                 node = value(frame, _python_name(target.name))
             nodes.append((target if not toplevel else None, node))
@@ -1493,7 +1518,10 @@ class Expander:
         return head, value
 
     def _define_global(self, identifier):
-        """The module variable a top-level definition of `identifier` sets."""
+        """The module variable a top-level definition of `identifier` sets.
+
+        Returns its name and what else `ir.Define` is to be told.
+        """
         module = self.module
         if identifier.__class__ is Alias:
             name = module.introduce(identifier)
@@ -1502,8 +1530,14 @@ class Expander:
             if not name.isidentifier():
                 raise SyntaxError(f"cannot define {source(identifier)}")
         # A definition shadows a macro of the same name: now, for the rest of
-        # this source, and when the module runs, for its importers.
-        forget = module.macros.pop(name, None) is not None
+        # this source, and when the module runs, for its importers. It also
+        # gives the module a variable of its own where an import shared a
+        # library's or gave a value from Python.
+        options = {}
+        if module.own(name):
+            options["forget"] = True
+        if module.has_copies(name):
+            options["publish"] = True
         module.defined[name] = module.form
         remaining = module.upcoming.get(name)
         if remaining is not None:
@@ -1511,7 +1545,7 @@ class Expander:
                 module.upcoming[name] = remaining - 1
             else:
                 del module.upcoming[name]
-        return name, forget
+        return name, options
 
     def _syntax_definition(self, form, keyword):
         """The identifier and the transformer spec of a syntax definition."""
@@ -1580,6 +1614,9 @@ class Expander:
         parameter = keyword is DEFINE_SYNTAX_PARAMETER
         if macro is None:
             return ir.DefineSyntax(name, transformer=node, parameter=parameter)
+        # A template's assignment is made where the macro is used, which can
+        # be in another module. The variable is this module's all the same.
+        module.assigned |= _written_assignments(spec)
         return ir.DefineSyntax(
             name,
             rules=macro.encoded(module),
@@ -1759,6 +1796,34 @@ def _written_definitions_in(form, body, found, inside):
         inside.add(id(form))
         _written_definitions(_written_items(body), found, inside)
         inside.discard(id(form))
+
+
+def _written_assignments(datum):
+    """The names of the variables that `datum` has a `set!` of, as its text shows.
+
+    A name that isn't a variable, as a pattern variable isn't, does no harm
+    in `ModuleEnv.assigned`. An assignment that this misses, as it does one
+    in a vector, is published when it's made (see `syntax.Binding`).
+    """
+    found = set()
+    seen = set()
+    pending = [datum]
+    while pending:
+        datum = pending.pop()
+        if datum.__class__ is not Pair or id(datum) in seen:
+            continue
+        seen.add(id(datum))
+        rest = datum.cdr
+        if (
+            identifier_q(datum.car)
+            and root(datum.car).name == "set!"
+            and rest.__class__ is Pair
+            and identifier_q(rest.car)
+        ):
+            found.add(names.rename_keyword(str(root(rest.car))))
+        pending.append(datum.car)
+        pending.append(rest)
+    return found
 
 
 def source_text(path):
@@ -1978,8 +2043,8 @@ def _define(x, form, env, tail, loop):
     how = x.access(identifier)
     if how is not None:
         return x._define_python(identifier, how, value, env)
-    name, forget = x._define_global(identifier)
-    return ir.Define(name, value(env, name), forget)
+    name, options = x._define_global(identifier)
+    return ir.Define(name, value(env, name), **options)
 
 
 def _set(x, form, env, tail, loop):
@@ -2005,7 +2070,16 @@ def _set(x, form, env, tail, loop):
     if not name.isidentifier():
         raise SyntaxError(f"set!: invalid identifier {source(target)}")
     module = binding.module
-    return ir.SetGlobal(name, None if module is x.module else module.name, value)
+    home = module.home(name)
+    if home is not None:
+        # An import shares a variable that its library assigns. R7RS has an
+        # assignment by the importing module as an error. Here it's to the
+        # library's variable.
+        return ir.SetGlobal(home.name, home.module, value)
+    module.assigned.add(name)
+    return ir.SetGlobal(
+        name, None if module is x.module else module.name, value, module.has_copies(name)
+    )
 
 
 def _begin(x, form, env, tail, loop):

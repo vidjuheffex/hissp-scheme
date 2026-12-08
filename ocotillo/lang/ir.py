@@ -138,12 +138,19 @@ class SetLocal(Node):
 
 
 class SetGlobal(Node):
-    __slots__ = ("name", "module", "value")
+    """An assignment to a module variable. `module` is None for the module being compiled.
 
-    def __init__(self, name, module, value):
+    `publish` says that modules which import the variable have copies of its
+    value, to be replaced after the assignment.
+    """
+
+    __slots__ = ("name", "module", "value", "publish")
+
+    def __init__(self, name, module, value, publish=False):
         self.name = name
         self.module = module
         self.value = value
+        self.publish = publish
         self.pos = None
 
 
@@ -313,13 +320,16 @@ class NamedLet(Node):
 class Define(Node):
     """A definition of a module variable."""
 
-    __slots__ = ("name", "value", "forget_macro")
+    __slots__ = ("name", "value", "forget", "publish")
 
-    def __init__(self, name, value, forget_macro=False):
+    def __init__(self, name, value, forget=False, publish=False):
         self.name = name
         self.value = value
-        # The name was a macro in this module until this definition.
-        self.forget_macro = forget_macro
+        # The name was a macro in this module, or a variable that an import
+        # shared with a library, until this definition.
+        self.forget = forget
+        # Modules that import the variable have copies of its value.
+        self.publish = publish
         self.pos = None
 
 
@@ -355,10 +365,15 @@ class Import(Node):
 
 
 class Exports(Node):
-    """The registration of a library's exports, which ends its `define-library`."""
+    """The registration of a library's exports, which ends its `define-library`.
 
-    __slots__ = ("specs",)
+    `assigned` has the names of the exported variables that the library's
+    source assigns.
+    """
 
-    def __init__(self, specs):
+    __slots__ = ("specs", "assigned")
+
+    def __init__(self, specs, assigned=()):
         self.specs = specs
+        self.assigned = assigned
         self.pos = None

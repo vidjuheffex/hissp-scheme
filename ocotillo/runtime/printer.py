@@ -7,6 +7,7 @@ import re
 from fractions import Fraction
 
 from ocotillo.runtime.exact_complex import ExactComplex
+from ocotillo.runtime.records import Record, field_slot
 from ocotillo.runtime.symbols import Symbol
 from ocotillo.runtime.text import CHARACTER_NAMES, Character, MutableString, string_q
 
@@ -80,9 +81,24 @@ def _is_pair(value):
     return type(value).__name__ == "Pair" and hasattr(value, "car")
 
 
+def _parts(value):
+    """The data that a pair, a vector or a record holds, or None for anything else."""
+    if type(value) is list:
+        return value
+    if _is_pair(value):
+        return (value.car, value.cdr)
+    if isinstance(value, Record):
+        return [getattr(value, field_slot(field), False) for field in value._scheme_fields]
+    return None
+
+
 def _datum_labels(root, *, shared=False):
-    """Assign labels to repeated containers for shared output or cyclic data."""
-    if type(root) is not list and not _is_pair(root):
+    """Assign labels to repeated containers for shared output or cyclic data.
+
+    A record has no external representation to read back, but one that
+    holds itself has to be written in finite space like any other datum.
+    """
+    if _parts(root) is None:
         return {}
     seen = set()
     active = set()
@@ -100,7 +116,8 @@ def _datum_labels(root, *, shared=False):
                 repeated.setdefault(key, len(repeated))
             seen.add(key)
             continue
-        if type(value) is not list and not _is_pair(value):
+        parts = _parts(value)
+        if parts is None:
             continue
         if key in seen:
             repeated.setdefault(key, len(repeated))
@@ -109,8 +126,7 @@ def _datum_labels(root, *, shared=False):
         seen.add(key)
         active.add(key)
         stack.append((value, True))
-        children = reversed(value) if type(value) is list else (value.cdr, value.car)
-        stack.extend((child, False) for child in children)
+        stack.extend((child, False) for child in reversed(parts))
     return repeated if shared or cyclic else {}
 
 
@@ -154,7 +170,18 @@ def _render_value(value, display, labels, emitted):
             + " ".join(_render(item, display, labels, emitted) for item in value)
             + ")"
         )
+    if isinstance(value, Record):
+        return _render_record(value, display, labels, emitted)
     return repr(value)
+
+
+def _render_record(value, display, labels, emitted):
+    fields = " ".join(
+        f"{field.name}: {_render(getattr(value, field_slot(field), False), display, labels, emitted)}"
+        for field in value._scheme_fields
+    )
+    name = value._scheme_name.strip("<>")
+    return f"#<{name} {fields}>" if fields else f"#<{name}>"
 
 
 def _render_pair(value, display, labels, emitted):

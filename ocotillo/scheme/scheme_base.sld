@@ -247,7 +247,24 @@
     cdar
     cddr)
   (import ocotillo.lang.core
-          ocotillo.lang.dot_syntax)
+          ocotillo.lang.dot_syntax
+          ;; Calls of these compile to Python operators. They're imported
+          ;; and not defined, because the compiler does that only for a
+          ;; name that no Scheme code can assign, which a variable that a
+          ;; library defines isn't.
+          (rename (only ocotillo.runtime.arithmetic
+                        add sub mul num_eq num_lt num_gt num_le num_ge)
+                  (add +)
+                  (sub -)
+                  (mul *)
+                  (num_eq =)
+                  (num_lt <)
+                  (num_gt >)
+                  (num_le <=)
+                  (num_ge >=))
+          (rename (only ocotillo.runtime.pairs vector_ref vector_set_bang)
+                  (vector_ref vector-ref)
+                  (vector_set_bang vector-set!)))
   (begin
     (define-syntax and
       ;; R7RS `and`: short-circuit left to right and return the last true value.
@@ -349,19 +366,8 @@
     (define eqv? ocotillo.runtime.base_runtime..eqv_q)
     (define equal? ocotillo.runtime.base_runtime..equal_q)
 
-    (define + ocotillo.runtime.arithmetic..add)
-    (define - ocotillo.runtime.arithmetic..sub)
-    (define * ocotillo.runtime.arithmetic..mul)
+    ;; `+`, `-`, `*`, `=`, `<`, `>`, `<=` and `>=` are imported above.
     (define / ocotillo.runtime.arithmetic..div)
-    (define = ocotillo.runtime.arithmetic..num_eq)
-    (define < ocotillo.runtime.arithmetic..num_lt)
-    (define > ocotillo.runtime.arithmetic..num_gt)
-    (define <= ocotillo.runtime.arithmetic..num_le)
-    (define >= ocotillo.runtime.arithmetic..num_ge)
-
-    ;; Calls of the procedures above, and of `vector-ref` and `vector-set!`,
-    ;; compile to Python operators wherever the compiler can tell that the
-    ;; variable still has the procedure defined here.
     (define number? ocotillo.runtime.base_runtime..number_q)
     (define complex? ocotillo.runtime.base_runtime..complex_q)
     (define real? ocotillo.runtime.base_runtime..real_q)
@@ -551,8 +557,7 @@
     (define make-vector ocotillo.runtime.pairs..make_vector)
     (define vector ocotillo.runtime.pairs..scheme_vector)
     (define vector-length ocotillo.runtime.pairs..vector_length)
-    (define vector-ref ocotillo.runtime.pairs..vector_ref)
-    (define vector-set! ocotillo.runtime.pairs..vector_set_bang)
+    ;; `vector-ref` and `vector-set!` are imported above.
     (define vector->list ocotillo.runtime.pairs..vector_to_list)
     (define list->vector ocotillo.runtime.pairs..list_to_vector)
     (define vector-copy ocotillo.runtime.pairs..vector_copy)

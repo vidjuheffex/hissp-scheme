@@ -507,3 +507,23 @@
                 (let ()
                   (define (inner) (define y 2) y)
                   (list (inner) y)))))
+
+
+;; Variables of the program that have procedures of `(scheme base)`, each
+;; assigned after a procedure that calls it was compiled. One is assigned
+;; by a macro's template.
+(define assigned-plus +)
+(define assigned-less <)
+(define assigned-ref vector-ref)
+(define-syntax assigned-replace!
+  (syntax-rules () ((_ variable value) (set! variable value))))
+(define (assigned-results)
+  (list (assigned-plus 1 2) (assigned-less 1 2) (assigned-ref (vector 'a 'b) 1)))
+(define assigned-before (assigned-results))
+(set! assigned-plus -)
+(assigned-replace! assigned-less >)
+(set! assigned-ref (lambda (v i) (vector-ref v (- i 1))))
+
+(test-group "a call follows an assignment of its variable"
+  (test-equal "before the assignments" '(3 #t b) assigned-before)
+  (test-equal "after them" '(-1 #f a) (assigned-results)))
