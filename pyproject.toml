@@ -1,6 +1,6 @@
 [project]
-name = "ocotillo"
-version = "0.1.0"
+name = "ocotillo-scheme"
+dynamic = ["version"]
 description = "R7RS Scheme that compiles to Python, with bundled SRFI libraries."
 readme = "README.md"
 requires-python = ">=3.12,<3.15"
@@ -15,6 +15,9 @@ scheme-test = "ocotillo.test:main"
 [build-system]
 requires = ["setuptools>=69"]
 build-backend = "setuptools.build_meta"
+
+[tool.setuptools.dynamic]
+version = { attr = "ocotillo.__version__" }
 
 [tool.setuptools.packages.find]
 include = ["ocotillo*"]

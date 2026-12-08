@@ -16,6 +16,35 @@ Consumer projects depend on this Python package, but Scheme imports stay clean:
 
 There is no extra bundle namespace in Scheme source.
 
+## Installing
+
+Ocotillo is installed from a release tag on GitHub. The distribution is named
+`ocotillo-scheme` and the Python package it installs is `ocotillo`. In a
+`uv` project:
+
+```toml
+[project]
+dependencies = ["ocotillo-scheme"]
+
+[tool.uv.sources]
+ocotillo-scheme = { git = "https://github.com/vidjuheffex/ocotillo", tag = "v0.1.0" }
+```
+
+## Versions
+
+Releases follow [Semantic Versioning](https://semver.org), and
+[CHANGELOG.md](CHANGELOG.md) lists what changed in each. While the version is
+0.x, a change that breaks existing programs raises the minor number (0.1 to
+0.2) and anything else raises the patch number.
+
+`scheme-repl --version` prints the version, Python reads it as
+`ocotillo.__version__`, and Scheme sees it as a feature identifier, so
+`(cond-expand (ocotillo-0.1.0 ...))` selects code for one release.
+
+The number is written once, as `__version__` in `ocotillo/__init__.py`. To
+make a release, change it there, move the "Unreleased" notes in the changelog
+under a heading for the new version, commit, and tag the commit `vX.Y.Z`.
+
 ## Running Tests
 
 ```sh
@@ -387,8 +416,8 @@ identifier case (not strings or characters) in the included forms.
 
 `include`, `include-ci`, and `cond-expand` also work in programs, at top level
 and in bodies. Feature requirements can test feature identifiers from
-`(features)` (`r7rs`, `ratios`, `full-unicode`, `python`, `srfi-1`, the OS and
-CPU, ...), `(library (srfi 1))`, and `and`/`or`/`not`.
+`(features)` (`r7rs`, `ratios`, `full-unicode`, `ocotillo`, `python`, `srfi-1`,
+the OS and CPU, ...), `(library (srfi 1))`, and `and`/`or`/`not`.
 
 `(scheme load)` lets a program compute a filename at runtime and evaluate
 the Scheme source in that file.

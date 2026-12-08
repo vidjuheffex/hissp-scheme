@@ -9,7 +9,7 @@ from code import InteractiveConsole
 from contextlib import contextmanager, suppress
 from pathlib import Path
 
-from ocotillo import names
+from ocotillo import __version__, names
 from ocotillo.build import DEFAULT_BUILD_DIR, build_core_libraries
 from ocotillo.lang.module import Session, main_module
 from ocotillo.lang.read import IncompleteInput
@@ -169,6 +169,7 @@ def interact(
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Start the Ocotillo REPL.")
+    parser.add_argument("--version", action="version", version=f"Ocotillo {__version__}")
     parser.add_argument(
         "--build-dir",
         type=Path,

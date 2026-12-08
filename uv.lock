@@ -3,8 +3,7 @@ revision = 3
 requires-python = ">=3.12, <3.15"
 
 [[package]]
-name = "ocotillo"
-version = "0.1.0"
+name = "ocotillo-scheme"
 source = { editable = "." }
 dependencies = [
     { name = "urllib3" },

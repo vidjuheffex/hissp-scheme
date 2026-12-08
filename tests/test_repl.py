@@ -1,10 +1,37 @@
 """Regression tests for interactive Scheme input."""
 
+from importlib.metadata import version
 from pathlib import Path
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+
+import ocotillo
+
+
+class VersionTests(unittest.TestCase):
+    def test_the_repl_prints_the_installed_version(self):
+        result = subprocess.run(
+            [sys.executable, "-m", "ocotillo.repl", "--version"],
+            text=True, capture_output=True, check=True,
+        )
+        self.assertEqual(result.stdout, f"Ocotillo {version('ocotillo-scheme')}\n")
+
+    def test_features_name_the_version(self):
+        source = "(import (scheme write))\n(write (and (memq 'ocotillo (features)) #t))\n"
+        source += f"(cond-expand (ocotillo-{ocotillo.__version__} (write 'this-version)))\n"
+        result = subprocess.run(
+            [sys.executable, "-m", "ocotillo.repl"],
+            input=source, text=True, capture_output=True, check=True,
+        )
+        self.assertNotIn("Error", result.stderr)
+        self.assertIn("scm> #t", result.stdout)
+        self.assertIn("this-version", result.stdout)
+
+    def test_the_changelog_describes_this_version(self):
+        changelog = (Path(__file__).parents[1] / "CHANGELOG.md").read_text()
+        self.assertIn(f"\n## [{ocotillo.__version__}] - ", changelog)
 
 
 class SchemeREPLTests(unittest.TestCase):

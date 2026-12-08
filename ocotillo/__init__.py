@@ -11,6 +11,8 @@ from __future__ import annotations
 from importlib import resources
 from pathlib import Path
 
+# The one place the version is written. `pyproject.toml` reads it from here.
+__version__ = "0.1.0"
 
 HOMOGENEOUS_VECTOR_TAGS = (
     "s8", "u8", "s16", "u16", "s32", "u32", "s64", "u64", "f32", "f64", "c64", "c128",

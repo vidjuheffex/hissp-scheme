@@ -7,6 +7,8 @@ import os
 import platform
 import sys
 
+from ocotillo import __version__
+
 _IMPLEMENTATION = (
     "r7rs",
     "exact-closed",
@@ -15,6 +17,7 @@ _IMPLEMENTATION = (
     "full-unicode",
     "ratios",
     "ocotillo",
+    f"ocotillo-{__version__}",
     "python",
 )
 
