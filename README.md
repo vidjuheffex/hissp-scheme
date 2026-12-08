@@ -130,6 +130,47 @@ The browser REPL installs Akku packages with
 `(install-scheme-package '(srfi 8))`. [The REPL](docs/repl.md#akku-packages)
 has the details.
 
+## Compared with Calysto Scheme
+
+[Calysto Scheme](https://github.com/Calysto/calysto_scheme) also runs Scheme
+on Python and uses Python's libraries. Calysto is an interpreter written for
+Python, and Ocotillo compiles each program to Python.
+
+| Design | Calysto Scheme | Ocotillo |
+| --- | --- | --- |
+| Foundation | Continuation-based evaluator | Python code generation |
+| Language | Extended Scheme dialect | Portable, standards-oriented Scheme |
+| Packages | Python | Python and Scheme |
+| Execution | Register machine with a JIT | Ahead-of-time compilation and a runtime library |
+
+| Feature | Calysto Scheme | Ocotillo |
+| --- | --- | --- |
+| R7RS as a design goal | Not stated | Yes |
+| Hygienic macros | No | Yes |
+| Standard `syntax-rules` | No, a pattern language of its own | Yes |
+| R7RS libraries | No | Yes |
+| Akku packages | No | Yes |
+| SRFIs | None documented | Fifteen bundled, others from Akku |
+| Compiled user modules | In memory, by its JIT | Yes, as Python modules |
+| Python interoperability | Yes | Yes, and Python imports Scheme libraries |
+| Proper tail calls | Yes | Yes |
+| First-class continuations | Yes, re-entrant | Escape-only |
+| Backtracking with `choose` and `fail` | Yes | No |
+| Jupyter kernel | Yes | No |
+| REPL in the browser | Through a hosted Jupyter server | Yes |
+
+The Calysto column describes version 2.1.9, from its documentation and from
+running it. Calysto is the one for re-entrant continuations, backtracking,
+and notebooks. Ocotillo is the one for R7RS programs and libraries, and for
+Scheme that Python imports as modules.
+
+The [benchmarks](docs/benchmarks.md) time fourteen small programs. As a
+geometric mean they take 4 times as long in Ocotillo as written by hand in
+Python, and 79 times as long in Calysto. Calysto's JIT is about as fast as
+Python on the procedures it compiles, and Calysto is faster than Ocotillo on
+two of the fourteen. The procedures its JIT doesn't compile make ten of them
+from a hundred to over a thousand times slower than Python.
+
 ## More
 
 - [Scheme and Python](docs/python.md): imports, the dot syntax, names, and embedding
@@ -138,5 +179,6 @@ has the details.
 - [Scheme Fetch](docs/fetch.md): HTTP requests and futures
 - [R7RS status](docs/r7rs.md): what is implemented and where it differs, such as escape-only `call/cc`
 - [Internals](docs/internals.md): the compiler pipeline, the Python it emits, and the repository layout
+- [Benchmarks](docs/benchmarks.md): timings against hand-written Python and Calysto Scheme
 - [Development](docs/development.md): tests, releases, and building the browser REPL
 - [Changelog](CHANGELOG.md)

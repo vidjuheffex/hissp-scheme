@@ -88,7 +88,8 @@ re-export SRFI libraries.
 ## What the compiler emits
 
 Naive `(fib 22)` takes about 1.2 ms, the same as the function
-written in Python, since it compiles to that function. The compiler emits
+written in Python, since it compiles to that function.
+[Benchmarks](benchmarks.md) times other kinds of program. The compiler emits
 plain Python where it can (see `ocotillo/lang/emit.py`):
 
 - A procedure is a `def`, named for the variable it's defined as. Its
@@ -161,4 +162,5 @@ ocotillo/
   repl.py            the REPL
   test.py            package test runner
 tests/               Scheme/SRFI/compiler test suites
+benchmarks/          the benchmark runner and its workloads
 ```
