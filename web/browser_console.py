@@ -2,6 +2,7 @@
 
 import sys
 
+from ocotillo import __version__
 from ocotillo.lang.module import install_import
 from ocotillo.lang.read import IncompleteInput
 from ocotillo.repl import create_console
@@ -81,6 +82,7 @@ def start_console():
     """Return an async push function for the worker's persistent console."""
     console = create_console()
     install_import(console.locals, ("web", "repl"))
+    print(f"Ocotillo {__version__}", flush=True)
 
     async def push(source: str) -> bool:
         console.buffer.append(source)

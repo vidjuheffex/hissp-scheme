@@ -46,17 +46,22 @@ implementation scanner has no Ocotillo target. [Akku manual](https://akkuscm.org
 The browser runs the same console in a Pyodide WebAssembly worker. Press
 **Enter** to evaluate a form or **Shift + Enter** to insert a newline. An
 unfinished form gets a continuation prompt. Definitions and files last for
-the session. **Restart** interrupts running code and starts a fresh session. On a demo page it reruns the setup and restores the example.
+the session. **Restart** interrupts running code and starts a fresh session. In a demo it replays the steps and restores the example.
 The editor supplies Scheme forms. Reads from the default input port return EOF.
 
-The page opens with an empty prompt. Its demo strip opens separate REPLs for
-Scheme packages, Python packages, pattern macros, and lazy streams. Each demo runs its setup,
-shows the result, and leaves an expression to edit.
+The page opens with one session, which prints the Ocotillo version above an
+empty prompt. Each session is a tab with its own interpreter. Press **+** to
+add another, and close a tab to end its session.
+
+The demo strip opens Scheme packages, Python packages, pattern macros, and
+lazy streams as new session tabs. A demo enters its steps one at a time, each
+followed by its output, and then leaves an expression to edit. An error stops
+the remaining steps.
 
 ### Scheme packages
 
 The browser preloads `(web repl)`. Paste these forms together to install an
-Akku-indexed Scheme package, import its macro, and use it in the current tab.
+Akku-indexed Scheme package, import its macro, and use it in the current session.
 
 ```scheme
 (available-scheme-packages)              ; package names accepted by the installer
@@ -88,7 +93,7 @@ Use `install-python-package` for Python packages on PyPI.
 Use the installer as a top-level form. The REPL waits before compiling the
 next form, and an installation error stops the submission. The first install
 loads micropip on demand. Packages need a pure-Python or compatible Pyodide
-wheel and are installed for the current tab's session.
+wheel and are installed for the current session.
 
 [Development](development.md#building-the-browser-repl) covers building and
 serving the page locally and refreshing the Akku snapshot.

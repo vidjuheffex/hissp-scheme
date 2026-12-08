@@ -9,6 +9,13 @@ minor number and anything else raises the patch number.
 
 ## [Unreleased]
 
+### Changed
+
+- The browser REPL keeps its sessions in tabs on one page. Demos open as tabs
+  instead of new browser tabs, and **+** starts another session.
+- A browser demo enters its steps one at a time, each followed by its output.
+- A browser session starts by printing the Ocotillo version.
+
 ## [0.1.0] - 2026-12-07
 
 First release.

@@ -28,12 +28,27 @@ p { line-height: 1.65; color: #44544b; }
 main > p:first-child { max-width: 72ch; margin-top: 0; }
 code, kbd, textarea, pre, label { font-family: var(--mono); }
 .console { margin-top: 1.75rem; border-radius: .75rem; background: #172a23; color: #f1f5ef; overflow: hidden; }
-.toolbar { flex-wrap: wrap; gap: .75rem 1rem; padding: .85rem 1.15rem; border-bottom: 1px solid #42554b; }
-h2 { margin: 0 auto 0 0; font-size: 1rem; }
-#status { font: .85rem var(--mono); color: #bed6c4; }
-#status.demo-loading {
-  order: 1; flex-basis: 100%; display: flex; align-items: center; gap: .65rem;
-  padding: .75rem 1rem; border-radius: .35rem; background: #293e32;
+.tabbar { display: flex; align-items: flex-end; padding: .5rem .75rem 0; background: #0f1e19; }
+#tabs { display: flex; gap: .25rem; min-width: 0; overflow-x: auto; }
+.tab { flex: none; display: flex; align-items: center; border-radius: .45rem .45rem 0 0; color: #a9c0af; }
+.tab:has([aria-selected="true"]) { background: #172a23; color: #f1f5ef; }
+.tab button, #new-session { border: 0; background: transparent; color: inherit; }
+.tab [role="tab"] {
+  max-width: 17rem; padding: .6rem .5rem .6rem .95rem; overflow: hidden;
+  text-overflow: ellipsis; white-space: nowrap; font-size: .9rem; font-weight: 600;
+}
+.tab:only-child [role="tab"] { padding-right: .95rem; }
+.tab:only-child .close { display: none; }
+.close { margin-right: .4rem; padding: .1rem .4rem; font-size: 1.05rem; line-height: 1.2; }
+#new-session { flex: none; margin: 0 0 .3rem .25rem; padding: .2rem .65rem; color: #a9c0af; font-size: 1.15rem; line-height: 1.2; }
+.close:hover, #new-session:hover { background: #33473d; color: #f1f5ef; }
+.tabbar :focus-visible { outline-offset: -2px; }
+.toolbar { gap: 1rem; padding: .7rem 1.15rem; border-bottom: 1px solid #42554b; }
+h2 { margin: 0; font-size: 1rem; }
+.status { flex: 1; font: .85rem var(--mono); color: #bed6c4; }
+.status.demo-loading {
+  display: flex; align-items: center; gap: .65rem;
+  padding: .4rem .85rem; border-radius: .35rem; background: #293e32;
   color: #e4f2d9; font: 500 .95rem "Lexend Deca", system-ui, sans-serif;
 }
 .demo-loading::before {
@@ -45,9 +60,9 @@ h2 { margin: 0 auto 0 0; font-size: 1rem; }
 }
 @keyframes spin { to { transform: rotate(1turn); } }
 button { cursor: pointer; border-radius: .35rem; padding: .45rem .85rem; font: inherit; }
-#restart { background: transparent; color: inherit; border: 1px solid #75867c; }
-#restart:hover { background: #33473d; }
-#transcript {
+.restart { background: transparent; color: inherit; border: 1px solid #75867c; }
+.restart:hover { background: #33473d; }
+.transcript {
   height: clamp(16rem, 40svh, 36rem); margin: 0; padding: 1.25rem; overflow: auto;
   white-space: pre-wrap; overflow-wrap: anywhere; font: .95rem/1.6 var(--mono);
 }
@@ -57,16 +72,15 @@ form { display: flex; align-items: flex-start; gap: .75rem; padding: 1rem 1.15re
 label, textarea { font: .96rem/1.55 var(--mono); }
 label { padding-top: .25rem; color: #b9df99; }
 textarea { flex: 1; min-width: 0; resize: vertical; border: 0; border-radius: .15rem; padding: .25rem; background: transparent; color: inherit; }
-#run { border: 0; background: #c0e3a4; color: #172a23; font-weight: 650; }
-#run:hover:enabled { background: #dbf5c5; }
+.run { border: 0; background: #c0e3a4; color: #172a23; font-weight: 650; }
+.run:hover:enabled { background: #dbf5c5; }
 button:disabled { opacity: .5; cursor: wait; }
 :focus-visible { outline: 2px solid #79a66e; outline-offset: 2px; }
-#transcript:focus-visible { outline-offset: -3px; }
+.transcript:focus-visible { outline-offset: -3px; }
 .keys { font-size: .82rem; }
 .keys span { margin: 0 .35rem; }
 .demos { margin-top: 2rem; }
 .demos-heading { display: flex; align-items: baseline; gap: 1rem; margin-bottom: .75rem; }
-.demos-heading h2 { margin: 0; }
 .demos-heading span { color: #506155; font-size: .8rem; }
 #demo-links {
   display: flex; flex-wrap: wrap; gap: 1px; overflow: hidden;
@@ -85,7 +99,7 @@ button:disabled { opacity: .5; cursor: wait; }
   .demo { flex-basis: calc(50% - 1px); }
 }
 @media (max-width: 40rem) {
-  #transcript { height: clamp(12rem, 33svh, 24rem); }
-  #source { height: calc(2lh + .5rem); }
+  .transcript { height: clamp(12rem, 33svh, 24rem); }
+  textarea { height: calc(2lh + .5rem); }
   .demo { flex-basis: 100%; }
 }

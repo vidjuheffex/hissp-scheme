@@ -17,24 +17,37 @@
     <main>
       <p>Ocotillo is based on R7RS-small and compiles to Python.
         You can import Python modules and call their functions directly from Scheme.</p>
-      <section class="console" aria-labelledby="console-title">
-        <div class="toolbar">
-          <h2 id="console-title">Console</h2>
-          <span id="status" role="status">Loading…</span>
-          <button type="button" id="restart">Restart</button>
+      <section class="console" aria-label="Console">
+        <div class="tabbar">
+          <div id="tabs" role="tablist" aria-label="Sessions"></div>
+          <button type="button" id="new-session" aria-label="New session" title="New session">+</button>
         </div>
-        <pre id="transcript" role="log" aria-label="Session transcript" tabindex="0"></pre>
-        <form>
-          <label for="source" id="prompt" aria-label="Scheme input">scm&gt;</label>
-          <textarea id="source" rows="5" spellcheck="false" autocapitalize="off" autocomplete="off" disabled></textarea>
-          <button id="run" disabled>Run</button>
-        </form>
       </section>
+      <template id="tab">
+        <div class="tab" role="presentation">
+          <button type="button" role="tab"></button>
+          <button type="button" class="close"><span aria-hidden="true">×</span></button>
+        </div>
+      </template>
+      <template id="session">
+        <div class="session" role="tabpanel">
+          <div class="toolbar">
+            <span class="status" role="status">Loading…</span>
+            <button type="button" class="restart">Restart</button>
+          </div>
+          <pre class="transcript" role="log" aria-label="Session transcript" tabindex="0"></pre>
+          <form>
+            <label aria-label="Scheme input">scm&gt;</label>
+            <textarea rows="5" spellcheck="false" autocapitalize="off" autocomplete="off" disabled></textarea>
+            <button class="run" disabled>Run</button>
+          </form>
+        </div>
+      </template>
       <p class="keys"><kbd>Enter</kbd> to run <span aria-hidden="true">·</span> <kbd>Shift + Enter</kbd> for a new line</p>
       <nav class="demos" aria-labelledby="demos-title">
         <div class="demos-heading">
           <h2 id="demos-title">Demos</h2>
-          <span>Open in a fresh tab</span>
+          <span>Each opens as a new session tab</span>
         </div>
         <div id="demo-links"></div>
       </nav>

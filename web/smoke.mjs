@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { chromium } from "playwright-core";
+import { demos } from "./demos.js";
 
 const browser = await chromium.launch();
 try {
@@ -9,14 +10,16 @@ try {
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto(process.argv[2]);
+  // Role locators skip hidden panels, so these follow whichever tab is selected.
   const input = page.getByRole("textbox", { name: "Scheme input" });
   const transcript = page.getByRole("log");
+  const runButton = page.getByRole("button", { name: "Run", exact: true });
 
   /** Fail immediately with the worker's traceback if startup or evaluation stops. */
-  async function waitForStatus(expected, session = page) {
-    const state = session.getByRole("status");
+  async function waitForStatus(expected) {
+    const state = page.getByRole("status");
     await state.filter({ hasText: new RegExp(`^(${expected}|Stopped)$`) }).waitFor();
-    assert.equal(await state.textContent(), expected, await session.getByRole("log").textContent());
+    assert.equal(await state.textContent(), expected, await transcript.textContent());
   }
 
   async function enter(source, expected = "Ready") {
@@ -27,7 +30,10 @@ try {
 
   await waitForStatus("Ready");
   assert.equal(await input.inputValue(), "");
-  assert.equal(await transcript.textContent(), "");
+  const release = (await readFile(new URL("../ocotillo/__init__.py", import.meta.url), "utf8"))
+    .match(/^__version__ = "(.+)"$/m)[1];
+  const banner = `Ocotillo ${release}\n`;
+  assert.equal(await transcript.textContent(), banner);
   await page.evaluate(() => document.fonts.ready.then(() => {}));
   assert.ok(await page.evaluate(() =>
     [...document.fonts].some((font) => font.family.includes("Lexend Deca") && font.status === "loaded")
@@ -99,46 +105,54 @@ print("Chain released")
         await route.continue();
       }, { times: 1 });
     }
-    const opened = page.waitForEvent("popup");
+    // A demo opens as a tab on this page instead of in another window.
+    const windows = page.context().pages().length;
     await page.getByRole("link", { name: new RegExp(title) }).click();
-    const demo = await opened;
-    const loading = demo.locator("#status.demo-loading");
+    await page.getByRole("tab", { name: title, selected: true }).waitFor();
+    assert.equal(page.context().pages().length, windows);
+    const loading = page.locator(".session:not([hidden]) .status.demo-loading");
     if (title === "Python packages with micropip") {
       try {
-        await loading.filter({ hasText: "Running demo setup…" }).waitFor();
-        assert.ok(await demo.getByRole("button", { name: "Run", exact: true }).isDisabled());
+        // With the install still running, the demo hasn't reached its next step.
+        await transcript.filter({ hasText: "Installing humanize…" }).waitFor();
+        assert.equal(await loading.textContent(), "Running demo…");
+        assert.ok(await runButton.isDisabled());
+        assert.equal(await input.inputValue(), "");
+        assert.equal(await transcript.locator(".command").count(), 1);
       } finally {
         download.resolve();
       }
     }
-    await waitForStatus("Ready", demo);
+    await waitForStatus("Ready");
     assert.equal(await loading.count(), 0);
-    const log = demo.getByRole("log");
-    assert.ok((await log.textContent()).endsWith(setupResult + "\n"), await log.textContent());
-    await demo.getByRole("button", { name: "Run", exact: true }).click();
-    await waitForStatus("Ready", demo);
-    assert.ok((await log.textContent()).endsWith(nextResult + "\n"), await log.textContent());
+    assert.ok((await transcript.textContent()).endsWith(setupResult + "\n"), await transcript.textContent());
+    // Each step was entered at its own prompt, ahead of the output it produced.
+    const { steps } = [...demos.values()].find((demo) => demo.title === title);
+    assert.deepEqual(await transcript.locator(".command").allTextContents(), steps.map((step) => `scm> ${step}\n`));
+    if (title === "Scheme packages with Akku") {
+      assert.match(await transcript.textContent(), /\(srfi 8\)\)\nInstalling \(srfi 8\)…\nscm> ;; Then import it\./);
+    }
+    await runButton.click();
+    await waitForStatus("Ready");
+    assert.ok((await transcript.textContent()).endsWith(nextResult + "\n"), await transcript.textContent());
     if (title === "Python packages with micropip") {
-      const editor = demo.getByRole("textbox", { name: "Scheme input" });
-      await editor.fill('(install-python-package "invalid ???")\n(+ 8000 765)');
-      await editor.press("Enter");
-      await waitForStatus("Ready", demo);
-      assert.match((await log.locator(".error").allTextContents()).join(""), /Could not install invalid/);
-      assert.doesNotMatch(await log.textContent(), /\n8765\n/);
-      await editor.fill("(intcomma 1000)");
-      await editor.press("Enter");
-      await waitForStatus("Ready", demo);
-      assert.ok((await log.textContent()).endsWith('"1,000"\n'));
+      await enter('(install-python-package "invalid ???")\n(+ 8000 765)');
+      assert.match((await transcript.locator(".error").allTextContents()).join(""), /Could not install invalid/);
+      assert.doesNotMatch(await transcript.textContent(), /\n8765\n/);
+      await enter("(intcomma 1000)");
+      assert.ok((await transcript.textContent()).endsWith('"1,000"\n'));
     }
     if (title === "Scheme packages with Akku") {
-      await demo.getByRole("button", { name: "Restart" }).click();
-      await waitForStatus("Ready", demo);
-      assert.ok((await log.textContent()).endsWith(setupResult + "\n"));
-      await demo.getByRole("button", { name: "Run", exact: true }).click();
-      await waitForStatus("Ready", demo);
-      assert.ok((await log.textContent()).endsWith(nextResult + "\n"));
+      await page.getByRole("button", { name: "Restart" }).click();
+      await waitForStatus("Ready");
+      assert.ok((await transcript.textContent()).endsWith(setupResult + "\n"));
+      await runButton.click();
+      await waitForStatus("Ready");
+      assert.ok((await transcript.textContent()).endsWith(nextResult + "\n"));
     }
-    await demo.close();
+    await page.getByRole("button", { name: `Close ${title}` }).click();
+    await page.getByRole("tab", { name: "Console", selected: true }).waitFor();
+    assert.equal(await page.getByRole("tab").count(), 1);
   }
 
   await enter('(if (member "(srfi 8)" (available-scheme-packages)) #t #f)');
@@ -160,6 +174,12 @@ print("Chain released")
   await page.context().route(releaseUrl, route => route.abort());
   await enter("(install-scheme-package '(srfi 8))\n(+ 30 7)");
   assert.match(await transcript.textContent(), /\n37\n$/);
+  // A demo stops at a failed step instead of entering the ones that depend on it.
+  await page.getByRole("link", { name: /Scheme packages/ }).click();
+  await waitForStatus("Ready");
+  assert.match((await transcript.locator(".error").allTextContents()).join(""), /Could not install \(srfi 8\)/);
+  assert.equal(await transcript.locator(".command").count(), 1);
+  await page.getByRole("button", { name: /^Close Scheme packages/ }).click();
   const queueUrl = new URL(`akku/${registry["(pfds queue)"].sha256}.tgz`, process.argv[2]).href;
   await page.context().route(queueUrl, route => route.abort(), { times: 1 });
   await enter("(install-scheme-package '(pfds queue))");
@@ -197,6 +217,25 @@ print("Chain released")
   assert.match(await transcript.textContent(), /\n42\n$/);
   await enter("(cond-expand ((library (srfi 8)) #t) (else #f))");
   assert.match(await transcript.textContent(), /\n#f\n$/);
+
+  // Another session gets its own interpreter and leaves this one's transcript alone.
+  await enter("(define here 41)");
+  const first = await transcript.textContent();
+  await page.getByRole("button", { name: "New session" }).click();
+  const second = page.getByRole("tab", { name: "Console 2" });
+  await second.and(page.getByRole("tab", { selected: true })).waitFor();
+  await waitForStatus("Ready");
+  assert.equal(await transcript.textContent(), banner);
+  await enter("here");
+  assert.match((await transcript.locator(".error").allTextContents()).join(""), /unbound identifier: here/);
+  await second.press("ArrowLeft");
+  await page.getByRole("tab", { name: "Console", exact: true, selected: true }).waitFor();
+  assert.equal(await transcript.textContent(), first);
+  await enter("(+ here 1)");
+  assert.match(await transcript.textContent(), /\n42\n$/);
+  await page.getByRole("button", { name: "Close Console 2" }).click();
+  assert.equal(await page.getByRole("tab").count(), 1);
+  assert.equal(await page.getByRole("button", { name: /^Close/ }).count(), 0);
   assert.deepEqual(errors, []);
   console.log("Browser REPL passed.");
 } finally {
