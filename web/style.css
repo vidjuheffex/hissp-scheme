@@ -18,14 +18,14 @@
 * { box-sizing: border-box; }
 body { margin: 0; }
 header, main { width: min(78rem, calc(100% - 2.5rem)); margin-inline: auto; }
-header, .brand, .toolbar { display: flex; align-items: center; }
+header, .toolbar { display: flex; align-items: center; }
 header { justify-content: space-between; padding: 1.25rem 0; border-bottom: 1px solid #c8cec4; }
-.brand { gap: .65rem; font-weight: 650; }
+h1 { margin: 0; }
+h1 img { display: block; width: auto; height: 7rem; }
 a { color: inherit; text-underline-offset: .22em; }
 main { padding-block: clamp(1.25rem, 3vw, 2rem); }
-h1 { margin: 0; font: 500 clamp(1.5rem, 3vw, 2rem)/1.2 "Baskervville", Georgia, serif; letter-spacing: -.03em; }
 p { line-height: 1.65; color: #44544b; }
-h1 + p { max-width: 72ch; }
+main > p:first-child { max-width: 72ch; margin-top: 0; }
 code, kbd, textarea, pre, label { font-family: var(--mono); }
 .console { margin-top: 1.75rem; border-radius: .75rem; background: #172a23; color: #f1f5ef; overflow: hidden; }
 .toolbar { flex-wrap: wrap; gap: .75rem 1rem; padding: .85rem 1.15rem; border-bottom: 1px solid #42554b; }

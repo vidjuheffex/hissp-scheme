@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="web/logo-dark.png">
+    <img src="web/logo.png" alt="Ocotillo" width="224">
+  </picture>
+</p>
+
 # Ocotillo
 
 This package is an R7RS Scheme that compiles to Python. It has its own
