@@ -14,7 +14,9 @@ the pieces Python lacks:
   error objects, multiple values, and parameter objects. The handlers and
   parameter bindings are each thread's own. A thread that runs on behalf of
   another, as a coroutine's does, puts that one's outside its own with
-  `adopt_dynamic_environment`.
+  `adopt_dynamic_environment`. So does a stack that Pyodide switches to on
+  the one thread a browser has: Pyodide gives each stack thread-local values
+  of its own, and `mark_stack` tells one from another.
 
 Wrappers are closures, not instances of a class with `__call__`: CPython calls
 Python functions without consuming C stack, but every `__call__` dispatch does,
@@ -266,6 +268,11 @@ class ContinuationError(RuntimeError):
     """Raised when a continuation can't be resumed under escape-only semantics."""
 
 
+# What tells the stack that is running from the others: its thread, until
+# `mark_stack` has been called.
+_stack_identity = threading.get_ident
+
+
 class ContinuationInvoked(BaseException):
     """Unwinds the Python stack to the `call_cc` that owns `continuation`.
 
@@ -288,7 +295,8 @@ class Continuation:
 
     def __init__(self):
         self.active = True
-        self.thread = threading.get_ident()
+        # The stack its `call/cc` is on: an escape must unwind to there.
+        self.thread = _stack_identity()
 
     def __call__(self, *items):
         if not self.active:
@@ -296,13 +304,15 @@ class Continuation:
                 "re-entrant continuations are not supported: "
                 "this continuation's call/cc has already returned"
             )
-        if self.thread != threading.get_ident() and self.thread not in getattr(
+        if self.thread != _stack_identity() and self.thread not in getattr(
             _state, "callers", ()
         ):
             # A thread running for the one that captured the continuation
             # (see `adopt_dynamic_environment`) can invoke it too.
             raise ContinuationError(
                 "a continuation can only be invoked on the thread that captured it"
+                if self.thread.__class__ is int
+                else "a continuation can only be invoked on the stack that captured it"
             )
         raise ContinuationInvoked(self, values(*items))
 
@@ -623,6 +633,32 @@ def binding(parameter, value):
 # ---------------------------------------------------------------------------
 
 
+def _marked_stack_identity():
+    return getattr(_state, "stack", None) or threading.get_ident()
+
+
+def running_stack():
+    """What stands for the stack that is running: its thread, or its mark."""
+    return _stack_identity()
+
+
+def mark_stack(identity):
+    """Tell the stack that is running from the others on its thread.
+
+    This is for a Python that switches between stacks on one thread, as
+    Pyodide does, where a thread's identifier doesn't say which of them is
+    running. `identity` stands for the stack from here on, in what
+    `dynamic_environment` says of it and for a continuation captured on it.
+    With None the stack is the thread's own again.
+
+    The mark is kept in a thread-local value, so this needs each stack to
+    have its own: Pyodide swaps the Python thread state when it switches.
+    """
+    global _stack_identity
+    _stack_identity = _marked_stack_identity
+    _state.stack = identity
+
+
 class DynamicEnvironment:
     """What `dynamic_environment` saw of a thread, for another to adopt."""
 
@@ -647,7 +683,7 @@ def dynamic_environment():
     handlers = current_handlers()
     outer = getattr(_state, "outer", None)
     return DynamicEnvironment(
-        (threading.get_ident(), *getattr(_state, "callers", ())),
+        (_stack_identity(), *getattr(_state, "callers", ())),
         (handlers, outer) if handlers or outer is not None else None,
         getattr(_state, "adopted", ()),
         getattr(_state, "bindings", None),

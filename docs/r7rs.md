@@ -65,7 +65,10 @@
   which parses one datum from a port into the same values `quote` builds
   (including `#|...|#` and `#;` comments, `|symbols|`, datum labels, and
   `#!fold-case`), leaving the rest of the port unread; read errors satisfy
-  `read-error?`. It also re-exports `read-line`; as an extension,
+  `read-error?`. A literal in a program can have datum labels too, and be
+  circular: `'#0=(a b . #0#)`. A cycle anywhere else in a program is a
+  syntax error, as in `#0=(when #t #0#)`, `(+ . #0=(1 . #0#))`, a
+  `syntax-rules` form or a quasiquote template. It also re-exports `read-line`; as an extension,
   `(read-line "prompt> ")` writes a prompt first. `(scheme file)` provides R7RS file procedures such as
   `open-input-file`, `call-with-output-file`, `file-exists?`, and
   `delete-file`.
@@ -134,9 +137,11 @@
   and `guard` clauses like any raised object.
 - Parameters: `make-parameter` and `parameterize`.
 - Macro system: `define-syntax`, `syntax-rules` (with nested ellipses, a
-  custom ellipsis, and `(... ...)`), `let-syntax`, `letrec-syntax`, and
-  `er-macro-transformer` for a transformer written as a procedure
-  `(lambda (form rename compare) ...)`. Macros are hygienic. A name that a
+  custom ellipsis, and `(... ...)`), `let-syntax` and `letrec-syntax`.
+  Beyond the report, [libraries](libraries.md#srfis) of SRFI 211 and
+  SRFI 139 have `er-macro-transformer` for a transformer written as a
+  procedure `(lambda (form rename compare) ...)`, `identifier-syntax`,
+  `make-variable-transformer`, and syntax parameters. Macros are hygienic. A name that a
   template introduces means what it meant where the macro was defined, also
   where the macro's user binds the same name, and a variable that a template
   binds is never the one its user wrote. A macro reads and assigns the local
@@ -158,8 +163,7 @@
   argument, gives `car`. The body of `let-syntax` and `letrec-syntax` is a
   scope of its own: its definitions are local to it, also at the top level,
   and one of them hides the local macro of the same name. A use of a
-  macro, made with `syntax-rules` or `er-macro-transformer`, is read as it
-  expands. A definition it writes, or a `begin` of them, belongs to the
+  macro, whichever kind of transformer it has, is read as it expands. A definition it writes, or a `begin` of them, belongs to the
   body or `begin` the use is in, and a variable of the use that the
   expansion binds or assigns is the one in scope where the use is.
   A template's dotted tail is the rest of the list it writes, so
@@ -179,7 +183,9 @@
   `string?` is false for symbols and `equal?` doesn't conflate them with
   strings.
 - Equivalence: R7RS `eq?`, `eqv?` (exactness-aware for numbers), and
-  `equal?` (structural over pairs, vectors, and strings). `case` uses `eqv?`.
+  `equal?` (structural over pairs, vectors, and strings). `equal?` returns
+  for circular lists and vectors too: two are equal when they'd be written
+  the same with every datum label written out. `case` uses `eqv?`.
 - Numbers: exact integers and rationals (`fractions.Fraction`, reader syntax
   `1/2`), exact rectangular complex numbers such as `1/2+3/4i`, inexact floats and complex numbers, `+inf.0`/`-inf.0`/`+nan.0`, and
   `#x`/`#b`/`#o`/`#e`/`#i` prefixes. `/` of exact numbers stays exact.
@@ -211,8 +217,8 @@
   `"str"`, `1/2`, `#(1 2)`, `(a . b)`).
 - Rest parameters: dotted and variadic `define`/`lambda` forms bind Scheme
   `Pair` lists, not Python tuples.
-- Bundled SRFIs include 1, 18, 27, 28, 64, 69, 128, 132, 151, 158, 160,
-  170, 177, 180, 192 and 215.
+- Bundled SRFIs include 1, 18, 27, 28, 64, 69, 128, 132, 139, 151, 158,
+  160, 170, 177, 180, 190, 192 and 215, and four of the libraries of 211 with part of a fifth.
 
 ## Partial or intentionally explicit errors
 

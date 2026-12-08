@@ -460,6 +460,10 @@
   (letrec ((g (make-coroutine-generator (lambda (yield) (yield (g))))))
     (test-error "it can't be called from its own body" CoroutineError (g))
     (test-assert "…which exhausts it" (g158-exhausted? g)))
+  (test-equal "the error says what was done"
+    "a coroutine generator was called from within its own body"
+    (letrec ((g (make-coroutine-generator (lambda (yield) (yield (g))))))
+      (guard (e (#t (error-object-message e))) (g))))
   (test-error "…or from a body its own is waiting for" CoroutineError
     (letrec* ((outer (make-coroutine-generator (lambda (yield) (yield (inner)))))
               (inner (make-coroutine-generator (lambda (yield) (yield (outer))))))
@@ -477,50 +481,107 @@
         (lambda (yield)
           (generator->list (make-coroutine-generator (lambda (inner-yield) (yield 'wrong)))))))))
 
-(define (g158-eventually? condition)
-  (let loop ((tries 300))
-    (cond ((condition) #t)
-          ((= tries 0) #f)
-          (else (thread-sleep! 0.01) (loop (- tries 1))))))
-
-;; Reads two values and lets go of the generator, whose body is then suspended.
-(define (g158-start-and-drop!)
-  (let* ((thread #f)
-         (g (make-coroutine-generator
-              (lambda (yield)
-                (set! thread (python-thread))
-                (dynamic-wind
-                  (lambda () (g158-note! 'in))
-                  (lambda () (g158-count-from 0 yield))
-                  (lambda () (g158-note! (list 'out (g158-setting)))))))))
+;; Reads two values and lets go of the generator, whose body is then
+;; suspended. The body calls `started` first.
+(define (g158-start-and-drop! started)
+  (let ((g (make-coroutine-generator
+             (lambda (yield)
+               (started)
+               (dynamic-wind
+                 (lambda () (g158-note! 'in))
+                 (lambda () (g158-count-from 0 yield))
+                 (lambda () (g158-note! (list 'out (g158-setting)))))))))
     (parameterize ((g158-setting 'of-the-last-call))
-      (generator->list g 2))
-    thread))
+      (generator->list g 2))))
 
-(test-group "a coroutine generator that is dropped part way"
-  (let ((thread (g158-start-and-drop!)))
-    (collect-garbage)
-    (test-assert "its thread ends" (g158-eventually? (lambda () (not (.is_alive thread)))))
-    (test-equal "…after the body has left its dynamic-wind, in no call's environment"
-      '(in (out default)) (g158-notes))))
+;; Reads one value of a generator whose body is in a `dynamic-wind`, and
+;; lets go of it. The exit of the `dynamic-wind` calls `exit` with the
+;; body's `yield`.
+(define (g158-read-one-and-drop! exit)
+  (let ((g (make-coroutine-generator
+             (lambda (yield)
+               (dynamic-wind
+                 (lambda () #f)
+                 (lambda () (yield 1) (yield 2))
+                 (lambda () (exit yield)))))))
+    (g)
+    #t))
 
-(test-group "a coroutine generator and threads"
-  (test-equal "it can be made on one thread and read on another"
-    '(a b c)
-    (let ((g (g158-leaves '(a b c))))
-      (thread-join! (thread-start! (make-thread (lambda () (generator->list g)))))))
-  (test-equal "it can be read from a thread, then from another"
-    '(a (b c))
-    (let* ((g (g158-leaves '(a b c)))
-           (first (thread-join! (thread-start! (make-thread g)))))
-      (list first (generator->list g))))
-  (test-equal "two threads reading it at once each get values of their own"
-    (iota 1000)
-    (let* ((g (make-coroutine-generator (lambda (yield) (g158-count-from 0 yield))))
-           (read (lambda () (generator->list g 500)))
-           (one (thread-start! (make-thread read)))
-           (two (thread-start! (make-thread read))))
-      (list-sort < (append (thread-join! one) (thread-join! two))))))
+;; A browser's Python can't start a thread. A body has a stack of its own
+;; there, on the thread of its caller.
+(cond-expand
+  ((not emscripten)
+   (define (g158-eventually? condition)
+     (let loop ((tries 300))
+       (cond ((condition) #t)
+             ((= tries 0) #f)
+             (else (thread-sleep! 0.01) (loop (- tries 1))))))
+
+   (test-group "a coroutine generator that is dropped part way"
+     (let ((thread #f))
+       (g158-start-and-drop! (lambda () (set! thread (python-thread))))
+       (collect-garbage)
+       (test-assert "its thread ends" (g158-eventually? (lambda () (not (.is_alive thread)))))
+       (test-equal "…after the body has left its dynamic-wind, in no call's environment"
+         '(in (out default)) (g158-notes))))
+
+   (test-group "a coroutine generator and threads"
+     (test-equal "it can be made on one thread and read on another"
+       '(a b c)
+       (let ((g (g158-leaves '(a b c))))
+         (thread-join! (thread-start! (make-thread (lambda () (generator->list g)))))))
+     (test-equal "it can be read from a thread, then from another"
+       '(a (b c))
+       (let* ((g (g158-leaves '(a b c)))
+              (first (thread-join! (thread-start! (make-thread g)))))
+         (list first (generator->list g))))
+     (test-equal "two threads reading it at once each get values of their own"
+       (iota 1000)
+       (let* ((g (make-coroutine-generator (lambda (yield) (g158-count-from 0 yield))))
+              (read (lambda () (generator->list g 500)))
+              (one (thread-start! (make-thread read)))
+              (two (thread-start! (make-thread read))))
+         (list-sort < (append (thread-join! one) (thread-join! two)))))))
+  (else
+   (test-group "a coroutine generator that is dropped part way"
+     (g158-start-and-drop! (lambda () #f))
+     (collect-garbage)
+     (test-equal "its body stays where it is while no coroutine generator is called"
+       '(in) (g158-notes))
+     (test-equal "…and leaves its dynamic-wind, in no call's environment, before the next one starts"
+       '((out default) started 1)
+       (begin
+         (parameterize ((g158-setting 'of-another-call))
+           (g158-note!
+             ((make-coroutine-generator (lambda (yield) (g158-note! 'started) (yield 1))))))
+         (g158-notes)))
+     (test-equal "one that is dropped in a body does the same, before that body goes on"
+       '(dropped out resumed)
+       (let ((outer (make-coroutine-generator
+                      (lambda (yield)
+                        (g158-read-one-and-drop! (lambda (yield) (g158-note! 'out)))
+                        (collect-garbage)
+                        (g158-note! 'dropped)
+                        (yield 1)
+                        (g158-note! 'resumed)))))
+         (generator->list outer)
+         (g158-notes)))
+     (test-equal "a body that unwinds can call a coroutine generator"
+       '((out a b))
+       (begin
+         (g158-read-one-and-drop!
+           (lambda (yield) (g158-note! (cons 'out (generator->list (g158-leaves '(a b)))))))
+         (collect-garbage)
+         ((make-coroutine-generator (lambda (yield) (yield 1))))
+         (g158-notes)))
+     (test-equal "…and can't yield"
+       '(out)
+       (begin
+         (g158-read-one-and-drop!
+           (lambda (yield) (g158-note! 'out) (yield 3) (g158-note! 'unreached)))
+         (collect-garbage)
+         ((make-coroutine-generator (lambda (yield) (yield 1))))
+         (g158-notes))))))
 
 ;; ---------------------------------------------------------------------------
 ;; Operations

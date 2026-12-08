@@ -275,6 +275,137 @@ class HygieneTests(unittest.TestCase):
         self.assertEqual(raised.exception.filename, "example.scm")
         self.assertEqual(raised.exception.lineno, 3)
 
+    def test_a_form_keeps_its_position_through_a_transformer_in_a_template(self):
+        # `guard` has a transformer procedure, and here a template wrote its
+        # keyword, so the procedure gets the form with its symbols sealed.
+        session = Session({"__name__": "test_lang_module"}, filename="example.scm")
+        with self.assertRaises(SyntaxError) as raised:
+            session.run(
+                "(import (scheme base))\n"
+                "(define-syntax try\n"
+                "  (syntax-rules () ((_ body) (guard (e (#t #f)) body))))\n"
+                "(define (f x)\n"
+                "  (try\n"
+                "    (list 1\n"
+                "      (let ((y)) y))))\n"
+            )
+        self.assertEqual(raised.exception.lineno, 7)
+
+    def test_a_form_keeps_its_position_beside_a_circular_literal(self):
+        # The form that `guard`'s procedure gets has a cycle in it, directly
+        # and from a template, and a part that the template has twice.
+        for use in ("(guard (e (#t #f))", "(try", "(try-twice"):
+            session = Session({"__name__": "test_lang_module"}, filename="example.scm")
+            with self.subTest(use=use), self.assertRaises(SyntaxError) as raised:
+                session.run(
+                    "(import (scheme base))\n"
+                    "(define-syntax try\n"
+                    "  (syntax-rules () ((_ body ...) (guard (e (#t #f)) body ...))))\n"
+                    "(define-syntax try-twice\n"
+                    "  (syntax-rules () ((_ body ...) (guard (e (#t #f)) body ... body ...))))\n"
+                    "(define (f x)\n"
+                    f"  {use}\n"
+                    "    (car '#0=(a . #0#))\n"
+                    "    (list 1\n"
+                    "      (let ((y)) y))))\n"
+                )
+            self.assertEqual(raised.exception.lineno, 10)
+
+
+class CircularProgramTests(unittest.TestCase):
+    """A cycle in a program's text outside a literal is a syntax error (R7RS 2.4).
+
+    The forms here are a module's own, which the compiler reads before it
+    expands them. `tests/test_literals.scm` has the forms that `eval` is given.
+    """
+
+    def _error(self, text):
+        session = Session({"__name__": "test_lang_circular"}, filename="circular.scm")
+        with self.assertRaises(SyntaxError) as raised:
+            session.run("(import (scheme base))\n" + text)
+        return raised.exception.msg
+
+    def test_a_begin_that_is_one_of_its_own_forms(self):
+        self.assertEqual(
+            self._error("#0=(begin (define x 1) #0#)"),
+            "#0=(begin (define x 1) #0#) is a part of itself, "
+            "and only a literal can be circular",
+        )
+
+    def test_a_begin_whose_forms_are_a_circular_list(self):
+        self.assertEqual(
+            self._error("(begin . #0=((define x 1) . #0#))"),
+            "begin can't be a circular list",
+        )
+
+    def test_a_library_with_such_a_begin(self):
+        self.assertEqual(
+            self._error(
+                "(define-library (circular one) (import (scheme base))\n"
+                "  #0=(begin (define x 1) #0#))"
+            ),
+            "#0=(begin (define x 1) #0#) is a part of itself, "
+            "and only a literal can be circular",
+        )
+
+    def test_a_library_whose_declarations_are_a_circular_list(self):
+        self.assertEqual(
+            self._error("(define-library (circular two) . #0=((begin (define x 1)) . #0#))"),
+            "define-library can't be a circular list",
+        )
+
+    def test_a_circular_literal_in_a_module(self):
+        env = {"__name__": "test_lang_circular"}
+        Session(env, filename="circular.scm").run(
+            "(import (scheme base))\n"
+            "(begin (define ring '#0=(a b . #0#)))\n"
+            "(define third (car (cddr ring)))\n"
+        )
+        self.assertEqual(str(env["third"]), "a")
+
+    def test_a_begin_that_is_written_once_and_is_two_forms(self):
+        # It's in the program twice and isn't a part of itself.
+        env = {"__name__": "test_lang_circular"}
+        Session(env, filename="circular.scm").run(
+            "(import (scheme base))\n"
+            "(define n 0)\n"
+            "(begin #0=(begin (set! n (+ n 1)) (define x n)) (define (get) x) #0#)\n"
+            "(define got (get))\n"
+        )
+        self.assertEqual(env["got"], 2)
+
+    def test_the_libraries_a_file_names_when_a_declaration_is_there_twice(self):
+        from ocotillo.lang.module import entry_libraries
+
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "twice.sld"
+            path.write_text(
+                "(define-library (circular five)"
+                " #0=(cond-expand (else (import (scheme base)))) #0#)"
+            )
+            self.assertEqual(
+                list(entry_libraries(path)),
+                [
+                    (("circular", "five"), True),
+                    (("scheme", "base"), False),
+                    (("scheme", "base"), False),
+                ],
+            )
+
+    def test_the_libraries_a_file_names_when_its_declarations_have_a_cycle(self):
+        from ocotillo.lang.module import entry_libraries
+
+        with TemporaryDirectory() as directory:
+            for text in (
+                "(define-library (circular three) #0=(cond-expand (else #0#)))",
+                "(define-library (circular four) . #0=((import (scheme base)) . #0#))",
+                "(import . #0=((scheme base) . #0#))",
+            ):
+                path = Path(directory) / "circular.sld"
+                path.write_text(text)
+                with self.subTest(text=text), self.assertRaises(SyntaxError):
+                    list(entry_libraries(path))
+
 
 class ModuleTests(unittest.TestCase):
     LIBRARY = """

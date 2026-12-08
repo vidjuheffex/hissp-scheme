@@ -7,6 +7,11 @@ caller's stack. It runs on a thread of its own instead. The two threads take
 turns: the caller waits while the body runs to its next `yield`, and the body
 waits there until it is called again.
 
+A browser's Python can't start a thread. There a body has a WebAssembly
+stack of its own instead, and `srfi158_switching` has what this module has
+for it. `make_coroutine_generator` picks between the two when it is called,
+by the Python it runs on.
+
 A body is meant to behave as if it ran on its caller's stack:
 
 - While it runs, its dynamic environment is the caller's, with what the body
@@ -26,6 +31,7 @@ anything that depends on the thread it is called from.
 
 from __future__ import annotations
 
+import sys
 import threading
 import weakref
 
@@ -234,16 +240,30 @@ class _Coroutine:
             self._wait_for_unwinding()
 
 
+def _backend():
+    """The class of coroutine for the Python this runs on.
+
+    This is asked on each call and not when a library is compiled, since
+    the libraries a browser loads are compiled on the machine that builds
+    the page.
+    """
+    if sys.platform == "emscripten":
+        from ocotillo.runtime.srfi158_switching import SwitchingCoroutine
+
+        return SwitchingCoroutine
+    return _Coroutine
+
+
 def make_coroutine_generator(procedure):
     if not callable(procedure):
         raise TypeError(f"make-coroutine-generator expected a procedure, got {procedure!r}")
-    coroutine = _Coroutine(procedure)
+    coroutine = _backend()(procedure)
 
-    # The body's thread holds the coroutine and not this function, so the
-    # function is collected when the program lets go of the generator.
+    # The body holds the coroutine and not this function, so the function is
+    # collected when the program lets go of the generator.
     def generator():
         return coroutine.next()
 
-    # At exit the threads are stopped where they are, as daemon threads are.
+    # At exit the bodies are stopped where they are, as daemon threads are.
     weakref.finalize(generator, coroutine.cancel).atexit = False
     return generator

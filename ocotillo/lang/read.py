@@ -518,6 +518,41 @@ def _patch(datum, placeholder, value):
                     stack.append(item)
 
 
+def reference(index):
+    """What a part given to `linked` has where the part of that index goes."""
+    return _Placeholder(index)
+
+
+def linked(datum, *parts):
+    """The value of a literal that has a datum label in it. Compiled code calls this.
+
+    `parts` are the pairs and vectors that the literal has more than once,
+    newly built, and `datum` is the literal. Each has `reference(index)`
+    where it has one of `parts`, and this puts the part there.
+    """
+    stack = [datum, *parts]
+    while stack:
+        node = stack.pop()
+        if node.__class__ is Pair:
+            item = node.car
+            if item.__class__ is _Placeholder:
+                node.car = parts[item.label]
+            elif item.__class__ is Pair or item.__class__ is list:
+                stack.append(item)
+            item = node.cdr
+            if item.__class__ is _Placeholder:
+                node.cdr = parts[item.label]
+            elif item.__class__ is Pair or item.__class__ is list:
+                stack.append(item)
+        elif node.__class__ is list:
+            for index, item in enumerate(node):
+                if item.__class__ is _Placeholder:
+                    node[index] = parts[item.label]
+                elif item.__class__ is Pair or item.__class__ is list:
+                    stack.append(item)
+    return parts[datum.label] if datum.__class__ is _Placeholder else datum
+
+
 # ---------------------------------------------------------------------------
 # Entry points
 # ---------------------------------------------------------------------------

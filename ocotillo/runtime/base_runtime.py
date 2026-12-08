@@ -68,29 +68,127 @@ def eqv_q(first, second):
     return False
 
 
+class _Deep(Exception):
+    """`_equal_trees` went a long way into its arguments, as it would around a cycle."""
+
+
+# How many lists and vectors inside one another `_equal_trees` follows.
+_EQUAL_DEPTH = 100
+
+
 def equal_q(first, second):
+    """R7RS `equal?`, which returns for circular arguments too.
+
+    Lists and vectors are compared as trees first, which is all that most
+    are. A comparison that goes far down, or around a list that never ends,
+    is started again by `_equal_graphs`, which keeps track of where it has
+    been.
+    """
+    kind = first.__class__
+    if kind is not Pair and kind is not list:
+        if eqv_q(first, second):
+            return True
+        return kind is not Symbol and _equal_atoms(first, second)
+    try:
+        return _equal_trees(first, second, 0)
+    except (_Deep, RecursionError):
+        return _equal_graphs(first, second)
+
+
+def _equal_atoms(first, second):
+    """`equal?` of two objects that aren't `eqv?` and aren't both lists or both vectors."""
+    if isinstance(first, (Symbol, Pair, bool)) or isinstance(second, (Symbol, Pair, bool)):
+        return False
+    if string_q(first) and string_q(second):
+        return first == second
+    if number_q(first) or number_q(second):
+        return False
+    # Bytevectors and other Python values compare structurally.
+    return first.__class__ is second.__class__ and first == second
+
+
+def _equal_trees(first, second, depth):
+    if depth > _EQUAL_DEPTH:
+        raise _Deep
+    # A pair of the list `first`, a power of two of them back: where a walk
+    # along a circular list comes to again.
+    mark = None
+    steps = 0
+    limit = 16
     while True:
         if eqv_q(first, second):
             return True
         if first.__class__ is Pair and second.__class__ is Pair:
-            if not equal_q(first.car, second.car):
+            if first is mark:
+                raise _Deep
+            item = first.car
+            other = second.car
+            if item is not other and not _equal_trees(item, other, depth + 1):
                 return False
+            steps += 1
+            if steps == limit:
+                mark = first
+                limit += limit
             first, second = first.cdr, second.cdr
             continue
         if first.__class__ is list and second.__class__ is list:
-            return len(first) == len(second) and all(
-                equal_q(a, b) for a, b in zip(first, second)
-            )
-        if isinstance(first, (Symbol, Pair, bool)) or isinstance(
-            second, (Symbol, Pair, bool)
-        ):
-            return False
-        if string_q(first) and string_q(second):
-            return first == second
-        if number_q(first) or number_q(second):
-            return False
-        # Bytevectors and other Python values compare structurally.
-        return first.__class__ is second.__class__ and first == second
+            if len(first) != len(second):
+                return False
+            for a, b in zip(first, second):
+                if not _equal_trees(a, b, depth + 1):
+                    return False
+            return True
+        return _equal_atoms(first, second)
+
+
+def _equal_graphs(first, second):
+    """`equal?` of arguments that can be circular, or nested deeper than calls go.
+
+    Two parts that are being compared are put in one class, by `id`, and a
+    comparison of two parts of one class is already under way or done, so
+    it isn't made again. Every comparison made merges two classes, so there
+    are fewer of them than there are pairs and vectors in the arguments.
+    """
+    classes = {}
+
+    def find(key):
+        root = key
+        while True:
+            parent = classes.get(root)
+            if parent is None:
+                break
+            root = parent
+        while key != root:
+            classes[key], key = root, classes[key]
+        return root
+
+    waiting = [(first, second)]
+    while waiting:
+        first, second = waiting.pop()
+        while True:
+            if eqv_q(first, second):
+                break
+            kind = first.__class__
+            if kind is Pair and second.__class__ is Pair:
+                one, other = find(id(first)), find(id(second))
+                if one == other:
+                    break
+                classes[one] = other
+                waiting.append((first.car, second.car))
+                first, second = first.cdr, second.cdr
+                continue
+            if kind is list and second.__class__ is list:
+                if len(first) != len(second):
+                    return False
+                one, other = find(id(first)), find(id(second))
+                if one != other:
+                    classes[one] = other
+                    waiting.extend(zip(first, second))
+                break
+            if not _equal_atoms(first, second):
+                return False
+            break
+    return True
 
 
 # Numbers

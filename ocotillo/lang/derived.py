@@ -17,8 +17,10 @@ from __future__ import annotations
 
 from ocotillo.lang import expand
 from ocotillo.lang.syntax import (
+    cyclic_q,
     identifier_q,
     list_items,
+    list_parts,
     null_q,
     root,
     scheme_list,
@@ -59,6 +61,9 @@ def _identifier(value, what, form_name):
 
 def _body(form):
     """The items of a form after its keyword."""
+    if form.__class__ is not Pair:
+        # The keyword alone, which calls the transformer too.
+        raise SyntaxError(f"{source(form)}: syntax keyword used as a variable")
     return list_items(form.cdr, source(form.car))
 
 
@@ -235,10 +240,8 @@ def define_record_type(form, rename, compare):
 
 def _split_formals(formals, form_name):
     """The required names and the rest name (or None) of lambda-style formals."""
-    required = []
-    while formals.__class__ is Pair:
-        required.append(_identifier(formals.car, "a formal", form_name))
-        formals = formals.cdr
+    items, formals = list_parts(formals, f"the formals of {form_name}")
+    required = [_identifier(item, "a formal", form_name) for item in items]
     if null_q(formals):
         return required, None
     if not identifier_q(formals):
@@ -417,6 +420,8 @@ def cond_expand_body(clauses, form_name="cond-expand", else_q=None):
             root(requirement) is _ELSE or (else_q is not None and else_q(requirement))
         ):
             return list_items(clause.cdr, form_name)
+        if cyclic_q(requirement):
+            raise SyntaxError(f"{form_name}: a feature requirement can't have a cycle in it")
         if _requirement_q(requirement):
             return list_items(clause.cdr, form_name)
     return []

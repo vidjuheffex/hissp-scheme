@@ -327,15 +327,20 @@ class DefineSyntax(Node):
     """A top-level macro definition, made again when the module is loaded.
 
     `rules` is the encoded `syntax-rules` data (see `syntax.encode`), or
-    `procedure` the expression for an `er-macro-transformer` procedure.
+    `transformer` the expression whose value is the transformer, such as a
+    call of `er-macro-transformer`. `identifier` says that the rules are
+    those of `identifier-syntax`, and `parameter` that the definition is a
+    `define-syntax-parameter`.
     """
 
-    __slots__ = ("name", "rules", "procedure")
+    __slots__ = ("name", "rules", "transformer", "identifier", "parameter")
 
-    def __init__(self, name, rules=None, procedure=None):
+    def __init__(self, name, rules=None, transformer=None, identifier=False, parameter=False):
         self.name = name
         self.rules = rules
-        self.procedure = procedure
+        self.transformer = transformer
+        self.identifier = identifier
+        self.parameter = parameter
         self.pos = None
 
 

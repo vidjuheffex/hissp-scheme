@@ -35,15 +35,20 @@ from ocotillo.lang.syntax import (
     Global,
     Mark,
     ModuleEnv,
+    Shared,
+    copy_graph,
+    cyclic_q,
     decode,
     encode,
     identifier_q,
     interop,
     list_items,
+    list_parts,
     lookup,
     module_level,
     module_of,
     null_q,
+    part_of_itself_q,
     root,
     same_binding,
     scheme_list,
@@ -116,7 +121,14 @@ class _Repeated(list):
 
 
 class SyntaxRules:
-    """A `syntax-rules` macro and the environment it was defined in."""
+    """A `syntax-rules` macro and the environment it was defined in.
+
+    Every kind of macro has `expand(form, use_env)`, where `form` is the use
+    `(keyword datum ...)` or the keyword alone, and `assign(form, use_env)`,
+    where `form` is `(set! keyword datum)`. Each returns the form to expand
+    instead. Only a variable transformer (what `make-variable-transformer`
+    returns, or `identifier-syntax` with a `set!` clause) can be assigned.
+    """
 
     __slots__ = (
         "name", "env", "ellipsis", "literals", "written_literals", "rules", "data",
@@ -143,6 +155,9 @@ class SyntaxRules:
     @classmethod
     def parse(cls, spec, env, name):
         """The macro for the form `(syntax-rules [ellipsis] (literal ...) rule ...)`."""
+        if cyclic_q(spec):
+            # R7RS 2.4: only a literal can be circular, and a template isn't one.
+            raise SyntaxError("syntax-rules can't have a cycle in it")
         parts = list_items(spec.cdr, "syntax-rules")
         ellipsis = None
         if parts and identifier_q(parts[0]):
@@ -295,10 +310,7 @@ class SyntaxRules:
         while after.__class__ is Pair:
             fixed.append(after.car)
             after = after.cdr
-        items = []
-        while form.__class__ is Pair:
-            items.append(form.car)
-            form = form.cdr
+        items, form = list_parts(form, f"a use of {self.name}")
         count = len(items) - len(fixed)
         if count < 0:
             return False
@@ -423,85 +435,468 @@ class SyntaxRules:
                 results.append(self._instantiate(template, inner, alias))
         return results
 
+    def _transcribe(self, template, bindings):
+        """`template` with its pattern variables replaced, in an expansion of its own."""
+        mark = Mark(self.env)
+        renames = {}
+
+        def alias(identifier):
+            renamed = renames.get(identifier)
+            if renamed is None:
+                renamed = renames[identifier] = Alias(identifier, mark)
+            return renamed
+
+        try:
+            return self._instantiate(template, bindings, alias)
+        except SyntaxError as error:
+            raise SyntaxError(f"{self.name}: {error.msg}") from None
+
     def expand(self, form, use_env):
+        if form.__class__ is not Pair:
+            # A pattern is a list, so the keyword alone matches none.
+            raise SyntaxError(f"{source(form)}: syntax keyword used as a variable")
         if self.data is not None:
             self._load()
         arguments = form.cdr
         for pattern, template in self.rules:
             bindings = {}
             if self._match(pattern.cdr, arguments, bindings, use_env):
-                mark = Mark(self.env)
-                renames = {}
-
-                def alias(identifier):
-                    renamed = renames.get(identifier)
-                    if renamed is None:
-                        renamed = renames[identifier] = Alias(identifier, mark)
-                    return renamed
-
-                try:
-                    return self._instantiate(template, bindings, alias)
-                except SyntaxError as error:
-                    raise SyntaxError(f"{self.name}: {error.msg}") from None
+                return self._transcribe(template, bindings)
         raise SyntaxError(f"no syntax-rules pattern matched for {self.name}")
+
+    def assign(self, form, use_env):
+        raise SyntaxError(f"set!: {source(form.cdr.car)} is a syntax keyword")
+
+
+class IdentifierSyntax(SyntaxRules):
+    """An `identifier-syntax` macro: the template its keyword is replaced by.
+
+    `rules` has `(id, template)` for the keyword where an expression goes,
+    with False for the `id` of the form that has none. The form that says
+    what `set!` does has `((id pattern), template)` after it.
+    """
+
+    __slots__ = ()
+
+    @classmethod
+    def parse(cls, spec, env, name):
+        """The macro for `(identifier-syntax template)` or its form with two clauses."""
+        if cyclic_q(spec):
+            raise SyntaxError("identifier-syntax can't have a cycle in it")
+        parts = list_items(spec.cdr, "identifier-syntax")
+        try:
+            if len(parts) == 1:
+                rules = ((False, parts[0]),)
+            else:
+                reference, assignment = parts
+                identifier, template = list_items(reference)
+                target, assigned = list_items(assignment)
+                keyword, variable, pattern = list_items(target)
+                if not (
+                    identifier_q(identifier)
+                    and identifier_q(variable)
+                    and _means_q(keyword, SET, env)
+                ):
+                    raise ValueError
+                rules = (
+                    (identifier, template),
+                    (scheme_list([variable, pattern]), assigned),
+                )
+        except (SyntaxError, ValueError):
+            raise SyntaxError(
+                "identifier-syntax requires a template, "
+                "or (id template) and ((set! id pattern) template)"
+            ) from None
+        macro = cls(name, env, rules=rules)
+        if len(rules) == 2:
+            macro._check_pattern(rules[1][0])
+        return macro
+
+    def _replacement(self, keyword, use_env):
+        identifier, template = self.rules[0]
+        bindings = {}
+        if identifier is not False:
+            self._match(identifier, keyword, bindings, use_env)
+        return self._transcribe(template, bindings)
+
+    def expand(self, form, use_env):
+        if self.data is not None:
+            self._load()
+        if form.__class__ is Pair:
+            # (keyword datum ...) is (template datum ...).
+            return Pair(self._replacement(form.car, use_env), form.cdr)
+        return self._replacement(form, use_env)
+
+    def assign(self, form, use_env):
+        if self.data is not None:
+            self._load()
+        if len(self.rules) == 1:
+            return super().assign(form, use_env)
+        target, template = self.rules[1]
+        bindings = {}
+        if not self._match(target, form.cdr, bindings, use_env):
+            raise SyntaxError(f"set!: no identifier-syntax pattern matched for {self.name}")
+        return self._transcribe(template, bindings)
+
+
+class _Seal:
+    """Tells the symbols a transformer procedure was given from the ones it made.
+
+    Each symbol of the form goes to the procedure as an alias under this
+    seal's mark, and comes back out of it as the symbol. The procedure's own
+    symbols are plain ones, so the two differ where SRFI 211 has them differ:
+
+    - `rename` gives a symbol the meaning it has where the macro was defined
+      and leaves an identifier of the form as its user wrote it.
+    - A symbol in the procedure's output stands for the identifier of that
+      name written where the macro's keyword was, which is how a macro binds
+      a name for its user on purpose. Where another macro's template wrote
+      the keyword, that isn't the symbol of that name in the form: the
+      template's user wrote that one.
+    """
+
+    __slots__ = ("mark", "keyword", "sealed", "injected", "originals")
+
+    def __init__(self, keyword, use_env):
+        self.mark = Mark(use_env)
+        self.keyword = keyword
+        self.sealed = {}
+        self.injected = {}
+        # The pairs and vectors of the form by the id of their sealed copies,
+        # so that what the procedure passes through is the form's own again,
+        # with its source positions.
+        self.originals = {}
+
+    def seal(self, datum):
+        """The form as the procedure gets it: see the class."""
+        try:
+            return self._seal(datum, set())
+        except Shared:
+            # The form has a literal with a datum label in it, or a part
+            # that a template put in it twice.
+            copies = {}
+            sealed = copy_graph(datum, self._seal_leaf, copies)
+            for copy, original in copies.values():
+                self.originals[id(copy)] = (copy, original)
+            return sealed
+
+    def _seal_leaf(self, datum):
+        if datum.__class__ is Symbol:
+            alias = self.sealed.get(datum)
+            if alias is None:
+                alias = self.sealed[datum] = Alias(datum, self.mark)
+            return alias
+        return datum
+
+    def _seal(self, datum, seen):
+        """`seal` for a form that no pair or vector is in twice, which `seen` tells."""
+        kind = datum.__class__
+        if kind is Symbol:
+            alias = self.sealed.get(datum)
+            if alias is None:
+                alias = self.sealed[datum] = Alias(datum, self.mark)
+            return alias
+        if kind is Pair:
+            pairs = []
+            while datum.__class__ is Pair:
+                if id(datum) in seen:
+                    raise Shared
+                seen.add(id(datum))
+                pairs.append(datum)
+                datum = datum.cdr
+            tail = self._seal(datum, seen)
+            changed = tail is not datum
+            for pair in reversed(pairs):
+                item = self._seal(pair.car, seen)
+                if changed or item is not pair.car:
+                    changed = True
+                    tail = Pair(item, tail)
+                    self.originals[id(tail)] = (tail, pair)
+                else:
+                    tail = pair
+            return tail
+        if kind is list:
+            if id(datum) in seen:
+                raise Shared
+            seen.add(id(datum))
+            items = [self._seal(item, seen) for item in datum]
+            if all(new is old for new, old in zip(items, datum)):
+                return datum
+            self.originals[id(items)] = (items, datum)
+            return items
+        return datum
+
+    def inject(self, symbol):
+        """The identifier `symbol` is where the keyword was written."""
+        identifier = self.injected.get(symbol)
+        if identifier is None:
+            identifier = self.injected[symbol] = _respell(self.keyword, symbol)
+        return identifier
+
+    def open(self, datum):
+        """The procedure's output as a form: see the class."""
+        try:
+            return self._open(datum, set())
+        except Shared:
+            return copy_graph(datum, self._open_leaf, known=self._original)
+
+    def _open_leaf(self, datum):
+        kind = datum.__class__
+        if kind is Symbol:
+            return self.inject(datum)
+        if kind is Alias:
+            return datum.symbol if datum.mark is self.mark else datum
+        return datum
+
+    def _original(self, part):
+        """The pair or vector of the form that `part` is the sealed copy of, or None."""
+        original = self.originals.get(id(part))
+        if original is not None and original[0] is part:
+            return original[1]
+        return None
+
+    def _open(self, datum, seen):
+        """`open` for output that no pair or vector is in twice, which `seen` tells."""
+        kind = datum.__class__
+        if kind is Symbol:
+            return self.inject(datum)
+        if kind is Alias:
+            return datum.symbol if datum.mark is self.mark else datum
+        if kind is Pair:
+            pairs = []
+            while datum.__class__ is Pair:
+                if id(datum) in seen:
+                    raise Shared
+                seen.add(id(datum))
+                pairs.append(datum)
+                datum = datum.cdr
+            tail = self._open(datum, seen)
+            for pair in reversed(pairs):
+                item = self._open(pair.car, seen)
+                original = self.originals.get(id(pair))
+                if (
+                    original is not None
+                    and original[0] is pair
+                    and item is original[1].car
+                    and tail is original[1].cdr
+                ):
+                    tail = original[1]
+                elif item is pair.car and tail is pair.cdr:
+                    tail = pair
+                else:
+                    tail = Pair(item, tail)
+            return tail
+        if kind is list:
+            if id(datum) in seen:
+                raise Shared
+            seen.add(id(datum))
+            items = [self._open(item, seen) for item in datum]
+            original = self.originals.get(id(datum))
+            if (
+                original is not None
+                and original[0] is datum
+                and len(items) == len(original[1])
+                and all(new is old for new, old in zip(items, original[1]))
+            ):
+                return original[1]
+            if all(new is old for new, old in zip(items, datum)):
+                return datum
+            return items
+        return datum
+
+
+class ExplicitRenaming:
+    """What `er-macro-transformer` returns: a transformer, which a keyword can be given.
+
+    `variable` says that `make-variable-transformer` made it, so that a
+    `set!` of its keyword is a use of the macro too.
+    """
+
+    __slots__ = ("procedure", "variable")
+
+    def __init__(self, procedure, variable=False):
+        self.procedure = procedure
+        self.variable = variable
+
+    def __repr__(self):
+        return "#<transformer>"
+
+
+def er_macro_transformer(procedure):
+    """The transformer whose expansions `procedure` computes (SRFI 211)."""
+    if not callable(procedure):
+        raise TypeError(f"er-macro-transformer expected a procedure, got {source(procedure)}")
+    return ExplicitRenaming(procedure)
+
+
+def make_variable_transformer(transformer):
+    """`transformer` as one that is also used for a `set!` of its keyword (SRFI 211)."""
+    if transformer.__class__ is not ExplicitRenaming:
+        raise TypeError(
+            f"make-variable-transformer expected a transformer, got {source(transformer)}"
+        )
+    return ExplicitRenaming(transformer.procedure, True)
+
+
+def identifier_symbol(identifier):
+    """The symbol an identifier was written as (`identifier->symbol` of SRFI 211)."""
+    if not identifier_q(identifier):
+        raise TypeError(f"identifier->symbol expected an identifier, got {source(identifier)}")
+    return root(identifier)
+
+
+def construct_identifier(identifier, symbol):
+    """The identifier that `symbol` would be, written where `identifier` was.
+
+    `construct-identifier` of SRFI 211. A transformer procedure makes a name
+    with it for whoever wrote one of its form's identifiers, where a symbol
+    in its output is a name for whoever wrote the macro's keyword.
+    """
+    if not identifier_q(identifier):
+        raise TypeError(
+            f"construct-identifier expected an identifier, got {source(identifier)}"
+        )
+    if symbol.__class__ is not Symbol:
+        raise TypeError(f"construct-identifier expected a symbol, got {source(symbol)}")
+    return _respell(identifier, symbol)
 
 
 class Transformer:
-    """A macro whose expansion a procedure computes (`er-macro-transformer`).
+    """A macro whose expansion a procedure computes: a keyword's `ExplicitRenaming`.
 
-    The procedure gets the form, a `rename` procedure that gives an identifier
-    the meaning it has where the macro was defined, and a `compare` procedure
-    that tells whether two identifiers mean the same thing.
+    The procedure gets the form, a `rename` procedure and a `compare`
+    procedure, and returns the form to expand instead, as SRFI 211 has it:
+
+    - The identifiers of the form aren't symbols (see `_Seal`), so the
+      procedure can tell them from the symbols it writes.
+    - `rename` gives each symbol of a datum the meaning it has where the
+      macro was defined, and leaves the form's identifiers as they are.
+    - A symbol in what the procedure returns means what it does where the
+      macro's keyword was written (see `_Seal`).
+    - `compare` tells whether two identifiers mean the same thing, a symbol
+      meaning what it does where the keyword was written.
     """
 
-    __slots__ = ("name", "env", "procedure")
+    __slots__ = ("name", "env", "procedure", "variable")
 
-    def __init__(self, name, env, procedure):
+    def __init__(self, name, env, procedure, variable=False):
         self.name = name
         self.env = env
         self.procedure = procedure
+        self.variable = variable
 
     def __repr__(self):
         return f"#<macro {self.name}>"
 
     def expand(self, form, use_env):
+        return self._transcribe(form, use_env, form.car if form.__class__ is Pair else form)
+
+    def assign(self, form, use_env):
+        keyword = form.cdr.car
+        if not self.variable:
+            raise SyntaxError(f"set!: {source(keyword)} is a syntax keyword")
+        return self._transcribe(form, use_env, keyword)
+
+    def _transcribe(self, form, use_env, keyword):
         mark = Mark(self.env)
         renames = {}
+        seal = _Seal(keyword, use_env)
 
-        def rename(identifier):
-            if not identifier_q(identifier):
-                raise TypeError(f"rename expected an identifier, got {identifier!r}")
-            renamed = renames.get(identifier)
-            if renamed is None:
-                renamed = renames[identifier] = Alias(identifier, mark)
-            return renamed
+        def rename(datum):
+            kind = datum.__class__
+            if kind is Symbol:
+                renamed = renames.get(datum)
+                if renamed is None:
+                    renamed = renames[datum] = Alias(datum, mark)
+                return renamed
+            if kind is Pair or kind is list:
+                return copy_graph(datum, rename)
+            # An identifier that isn't a symbol is the form's, or renamed already.
+            return datum
 
         def compare(first, second):
-            return (
-                identifier_q(first)
-                and identifier_q(second)
-                and same_binding(first, use_env, second, use_env)
-            )
+            if not (identifier_q(first) and identifier_q(second)):
+                return False
+            if first.__class__ is Symbol:
+                first = seal.inject(first)
+            if second.__class__ is Symbol:
+                second = seal.inject(second)
+            return same_binding(first, use_env, second, use_env)
 
-        return self.procedure(form, rename, compare)
+        return seal.open(self.procedure(seal.seal(form), rename, compare))
 
 
-_MACROS = (SyntaxRules, Transformer)
+class SyntaxParameter:
+    """A keyword that `syntax-parameterize` gives another transformer (SRFI 139).
+
+    `default` is the macro of its `define-syntax-parameter`. The macro it has
+    at a use is the one that the innermost `syntax-parameterize` around the
+    use gave it, which the frames of the environment there tell. The keyword
+    is this one binding throughout, so a template written anywhere means the
+    adjusted macro when its expansion is in such a body.
+    """
+
+    __slots__ = ("name", "default")
+
+    def __init__(self, name, default):
+        self.name = name
+        self.default = default
+
+    def __repr__(self):
+        return f"#<macro {self.name}>"
+
+    def current(self, env):
+        while env.__class__ is Env:
+            parameters = env.parameters
+            if parameters is not None:
+                macro = parameters.get(self)
+                if macro is not None:
+                    return macro
+            env = env.parent
+        return self.default
+
+    def expand(self, form, use_env):
+        return self.current(use_env).expand(form, use_env)
+
+    def assign(self, form, use_env):
+        return self.current(use_env).assign(form, use_env)
 
 
-def define_syntax(globals, name, data):
-    """Give the module a `syntax-rules` macro from its encoded rules.
+_MACROS = (SyntaxRules, IdentifierSyntax, Transformer, SyntaxParameter)
 
-    Generated Python calls this for a top-level `define-syntax`.
+
+def define_syntax(globals, name, data, identifier=False, parameter=False):
+    """Give the module a macro from its encoded rules.
+
+    Generated Python calls this for a top-level `define-syntax` or
+    `define-syntax-parameter` whose transformer is `syntax-rules`, or
+    `identifier-syntax` where `identifier` is true.
     """
     module = ModuleEnv.of(globals)
-    module.macros[name] = SyntaxRules(names.demunge(name), module, data=data)
+    kind = IdentifierSyntax if identifier else SyntaxRules
+    macro = kind(names.demunge(name), module, data=data)
+    module.macros[name] = SyntaxParameter(macro.name, macro) if parameter else macro
 
 
-def define_transformer(globals, name, procedure):
-    """Give the module a macro that `procedure` expands."""
+def _macro_of(name, env, transformer):
+    """The macro of a keyword `name` given `transformer` in `env`."""
+    if transformer.__class__ is not ExplicitRenaming:
+        raise SyntaxError(
+            f"{name}: a transformer must be syntax-rules, identifier-syntax or "
+            f"the value of er-macro-transformer, got {source(transformer)}"
+        )
+    return Transformer(name, env, transformer.procedure, transformer.variable)
+
+
+def define_transformer(globals, name, transformer, parameter=False):
+    """Give the module a macro whose transformer is the value `transformer`.
+
+    Generated Python calls this for a top-level `define-syntax` or
+    `define-syntax-parameter` whose transformer is an expression.
+    """
     module = ModuleEnv.of(globals)
-    module.macros[name] = Transformer(names.demunge(name), module, procedure)
+    macro = _macro_of(names.demunge(name), module, transformer)
+    module.macros[name] = SyntaxParameter(macro.name, macro) if parameter else macro
 
 
 def forget_macro(globals, name):
@@ -570,6 +965,8 @@ class Expander:
         self.evaluate = evaluate
         # The offset of the innermost form with a known position, for errors.
         self.offset = None
+        # The ids of the forms being expanded, each inside the one before.
+        self.open = set()
 
     # -- Top level ----------------------------------------------------------
 
@@ -581,13 +978,21 @@ class Expander:
         """
         module = self.module
         pending = [form]
+        # The ids of the forms whose `begin` is being spliced.
+        splicing = set()
         while pending:
-            form = pending.pop()
+            written = pending.pop()
+            if written.__class__ is _Spliced:
+                splicing.discard(written.key)
+                continue
             module.form += 1
-            form, binding = self.head_expand(form, module)
+            form, binding = self.head_expand(written, module)
             if binding is BEGIN:
                 forms = list_items(form.cdr, "begin")
                 self._introduce_definitions(forms)
+                mark = _splice(written, splicing)
+                if mark is not None:
+                    pending.append(mark)
                 pending.extend(reversed(forms))
             elif binding is INCLUDE or binding is INCLUDE_CI:
                 pending.extend(
@@ -603,10 +1008,12 @@ class Expander:
                     continue
                 name, forget = self._define_global(identifier)
                 yield self._at(form, ir.Define(name, value(module, name), forget))
-            elif binding is DEFINE_SYNTAX:
-                yield self._at(form, self._define_syntax_global(form))
+            elif binding is DEFINE_SYNTAX or binding is DEFINE_SYNTAX_PARAMETER:
+                yield self._at(form, self._define_syntax_global(form, binding))
             else:
-                yield self.expand(form, module)
+                yield self.expand(
+                    form, module, written=written if written.__class__ is Pair else None
+                )
 
     def _introduce_definitions(self, forms):
         """Name the variables that the forms of a macro's `begin` define.
@@ -748,37 +1155,93 @@ class Expander:
             )
 
     def head_expand(self, form, env):
-        """Expand `form` until its head isn't a macro. Returns it with the head's meaning."""
-        while form.__class__ is Pair:
-            offset = self.positions.get(id(form))
-            if offset is not None:
-                self.offset = offset
-            binding = self.head_binding(form, env)
-            if binding.__class__ not in _MACROS:
-                return form, binding
-            form = binding.expand(form, env)
-        return form, None
+        """Expand `form` until it isn't a macro use. Returns it with its head's meaning.
 
-    def expand(self, form, env, tail=False, loop=None):
+        A macro use is a pair whose head is a macro's keyword, or such a
+        keyword alone.
+        """
+        while True:
+            kind = form.__class__
+            if kind is Pair:
+                offset = self.positions.get(id(form))
+                if offset is not None:
+                    self.offset = offset
+                binding = self.head_binding(form, env)
+                if binding.__class__ not in _MACROS:
+                    return form, binding
+            elif kind is Symbol or kind is Alias:
+                binding = self._keyword(form, env)
+                if binding is None:
+                    return form, None
+            else:
+                return form, None
+            form = binding.expand(form, env)
+
+    def _keyword(self, identifier, env):
+        """The macro that `identifier` alone is a use of, or None."""
+        if self.access(identifier) is not None:
+            return None
+        binding = lookup(identifier, env)
+        if binding.__class__ not in _MACROS or self._variable_instead(identifier, binding, env):
+            return None
+        return binding
+
+    def _variable_instead(self, identifier, binding, env):
+        """Whether a keyword alone is the module's variable of that name.
+
+        It is where the keyword alone has no expansion, as that of a core
+        form or a `syntax-rules` macro has none, and the module has such a
+        variable: one defined before the keyword was, say.
+        """
+        if binding.__class__ is SyntaxParameter:
+            binding = binding.current(env)
+        return (
+            (binding.__class__ is Special or binding.__class__ is SyntaxRules)
+            and identifier.__class__ is Symbol
+            and _python_name(identifier) in self.module.globals
+        )
+
+    def expand(self, form, env, tail=False, loop=None, written=None):
+        """The node for the expression `form`.
+
+        `written` is the pair that `form` is the expansion of, where the
+        caller has expanded the macro uses at its head already.
+        """
         kind = form.__class__
         if kind is Pair:
-            form, binding = self.head_expand(form, env)
-            if form.__class__ is Pair:
-                if binding.__class__ is Special:
-                    node = binding.handler(self, form, env, tail, loop)
-                else:
-                    node = self._application(form, binding, env, tail, loop)
-                return self._at(form, node)
+            # A form that is being expanded inside itself is a part of
+            # itself, if it isn't one that a macro's procedure put there.
+            if written is None:
+                written = form
+            key = id(written)
+            open_ = self.open
+            if key in open_:
+                if part_of_itself_q(written):
+                    raise SyntaxError(_CIRCULAR.format(source(written)))
+                key = None
+            else:
+                open_.add(key)
+            try:
+                form, binding = self.head_expand(form, env)
+                if form.__class__ is Pair:
+                    if binding.__class__ is Special:
+                        node = binding.handler(self, form, env, tail, loop)
+                    else:
+                        node = self._application(form, binding, env, tail, loop)
+                    return self._at(form, node)
+            finally:
+                if key is not None:
+                    open_.discard(key)
             kind = form.__class__
         if kind is Symbol or kind is Alias:
-            return self._reference(form, env)
+            return self._reference(form, env, tail, loop)
         if isinstance(form, ir.Node):
             return form
         if kind is list or kind is MutableString:
             return ir.Const(strip(form))
         return ir.Const(form)
 
-    def _reference(self, identifier, env):
+    def _reference(self, identifier, env, tail=False, loop=None):
         how = self.access(identifier)
         if how is not None:
             return self._python(identifier, how, env)
@@ -791,9 +1254,11 @@ class Expander:
             return self._global(identifier, binding, env)
         # A syntax keyword where a variable is expected. A module can have a
         # variable of the same name.
-        name = _python_name(identifier)
-        if identifier.__class__ is Symbol and name in self.module.globals:
-            return ir.GlobalRef(name)
+        if self._variable_instead(identifier, binding, env):
+            return ir.GlobalRef(_python_name(identifier))
+        if kind in _MACROS:
+            # The keyword alone is a macro use.
+            return self.expand(binding.expand(identifier, env), env, tail, loop)
         raise SyntaxError(f"{source(identifier)}: syntax keyword used as a variable")
 
     def _global(self, identifier, binding, env):
@@ -876,11 +1341,7 @@ class Expander:
         parts = procedure.cdr
         if parts.__class__ is not Pair:
             return None
-        formals = parts.car
-        parameters = []
-        while formals.__class__ is Pair:
-            parameters.append(formals.car)
-            formals = formals.cdr
+        parameters, formals = list_parts(parts.car, "the formals of lambda")
         if not null_q(formals) or len(parameters) != len(values):
             return None
         return self._let(
@@ -914,20 +1375,33 @@ class Expander:
         # Whether the body's expressions have begun.
         expressions = False
         pending = list(reversed(forms))
+        # The ids of the forms whose `begin` is being spliced.
+        splicing = set()
         while pending:
-            form, binding = self.head_expand(pending.pop(), frame)
+            written = pending.pop()
+            if written.__class__ is _Spliced:
+                splicing.discard(written.key)
+                continue
+            form, binding = self.head_expand(written, frame)
             if binding is BEGIN:
                 forms = list_items(form.cdr, "begin")
                 # An empty `begin` is for where definitions go.
                 if not forms and (expressions or sequence is not None):
                     raise SyntaxError("begin needs an expression")
                 self._introduce_definitions(forms)
+                mark = _splice(written, splicing)
+                if mark is not None:
+                    pending.append(mark)
                 pending.extend(reversed(forms))
             elif binding is INCLUDE or binding is INCLUDE_CI:
                 pending.extend(
                     reversed(self.include_forms(form, fold_case=binding is INCLUDE_CI))
                 )
-            elif (binding is DEFINE or binding is DEFINE_SYNTAX) and expressions and sequence is None:
+            elif (
+                (binding is DEFINE or binding is DEFINE_SYNTAX or binding is DEFINE_SYNTAX_PARAMETER)
+                and expressions
+                and sequence is None
+            ):
                 raise SyntaxError(
                     f"a definition must come before its body's expressions: {source(form)}"
                 )
@@ -935,10 +1409,10 @@ class Expander:
                 identifier, value = self._parse_define(form)
                 how = self.access(identifier)
                 if how is not None:
-                    items.append((form, _PYTHON, (identifier, how, value), False))
+                    items.append((form, _PYTHON, (identifier, how, value), False, None))
                 elif toplevel:
                     name, forget = self._define_global(identifier)
-                    items.append((form, name, value, forget))
+                    items.append((form, name, value, forget, None))
                 else:
                     if frame.get(identifier).__class__ is ir.Variable:
                         raise SyntaxError(
@@ -947,23 +1421,29 @@ class Expander:
                     variable = ir.Variable(root(identifier))
                     frame.bind(identifier, variable)
                     variables.append(variable)
-                    items.append((form, variable, value, False))
-            elif binding is DEFINE_SYNTAX:
-                identifier, macro = self._parse_define_syntax(form, frame)
+                    items.append((form, variable, value, False, None))
+            elif binding is DEFINE_SYNTAX or binding is DEFINE_SYNTAX_PARAMETER:
+                identifier, macro = self._parse_define_syntax(form, frame, binding)
+                if binding is DEFINE_SYNTAX_PARAMETER:
+                    macro = SyntaxParameter(macro.name, macro)
                 frame.bind(identifier, macro)
             else:
                 expressions = True
-                items.append((form, None, None, False))
+                items.append(
+                    (form, None, None, False, written if written.__class__ is Pair else None)
+                )
         if sequence is None and not expressions:
             raise SyntaxError("a body needs an expression after its definitions")
         if not items:
             return ir.Const(())
         nodes = []
         last = len(items) - 1
-        for index, (form, target, value, forget) in enumerate(items):
+        for index, (form, target, value, forget, written) in enumerate(items):
             if target is None:
                 final = index == last
-                node = self.expand(form, frame, tail and final, loop if final else None)
+                node = self.expand(
+                    form, frame, tail and final, loop if final else None, written
+                )
             elif target is _PYTHON:
                 node = self._at(form, self._define_python(*value, frame))
                 target = None
@@ -1033,58 +1513,78 @@ class Expander:
                 del module.upcoming[name]
         return name, forget
 
-    def _parse_define_syntax(self, form, env):
+    def _syntax_definition(self, form, keyword):
+        """The identifier and the transformer spec of a syntax definition."""
         try:
             identifier, spec = list_items(form.cdr)
         except (SyntaxError, ValueError):
-            raise SyntaxError("define-syntax requires a name and a transformer") from None
+            identifier = None
         if not identifier_q(identifier):
-            raise SyntaxError("define-syntax requires a name and a transformer")
+            raise SyntaxError(f"{keyword.name} requires a name and a transformer")
         self._variable_name(identifier, "a macro")
+        return identifier, spec
+
+    def _parse_define_syntax(self, form, env, keyword):
+        identifier, spec = self._syntax_definition(form, keyword)
         return identifier, self.transformer(spec, env, source(identifier))
 
     def transformer(self, spec, env, name):
-        """The macro that a transformer spec in `env` makes."""
+        """The macro of a keyword `name` whose transformer is `spec` in `env`."""
+        macro, node = self._transformer_parts(spec, env, name)
+        if macro is None:
+            if self.evaluate is None:
+                raise SyntaxError(f"{name}: a transformer can't be evaluated here")
+            macro = _macro_of(name, env, self.evaluate(node))
+        return macro
+
+    def _transformer_parts(self, spec, env, name):
+        """What the transformer `spec` of a syntax definition in `env` is.
+
+        Returns the macro and None for rules (`syntax-rules` or
+        `identifier-syntax`), which aren't expressions. Anything else is an
+        expression whose value is the transformer, as that of a call of
+        `er-macro-transformer` is: then None and the expression's node.
+        """
         spec, binding = self.head_expand(spec, env)
         if binding is SYNTAX_RULES:
-            return SyntaxRules.parse(spec, env, name)
-        if binding is ER_MACRO_TRANSFORMER:
-            procedure = self._transformer_procedure(spec, env)
-            if self.evaluate is None:
-                raise SyntaxError("er-macro-transformer can't be evaluated here")
-            return Transformer(name, env, self.evaluate(procedure))
-        raise SyntaxError(
-            f"{name}: a transformer must be syntax-rules or er-macro-transformer"
-        )
+            return SyntaxRules.parse(spec, env, name), None
+        if binding is IDENTIFIER_SYNTAX:
+            return IdentifierSyntax.parse(spec, env, name), None
+        # The expression is evaluated as the program is compiled, when a
+        # variable of the procedures it's written in has no value. Every use
+        # of a local variable is counted, so a count that moved is a use.
+        counts = []
+        frame = env
+        while frame.__class__ is Env:
+            for bound in frame.bindings.values():
+                if bound.__class__ is ir.Variable:
+                    counts.append((bound, bound.references))
+            frame = frame.parent
+        node = self.expand(spec, env)
+        for variable, references in counts:
+            if variable.references != references:
+                raise SyntaxError(
+                    f"{name}: a transformer is evaluated when the program is "
+                    f"compiled, so it can't use the local variable {variable.name}"
+                )
+        return None, node
 
-    def _transformer_procedure(self, spec, env):
-        try:
-            (procedure,) = list_items(spec.cdr)
-        except (SyntaxError, ValueError):
-            raise SyntaxError("er-macro-transformer requires one procedure") from None
-        return self.expand(procedure, env)
-
-    def _define_syntax_global(self, form):
+    def _define_syntax_global(self, form, keyword):
         module = self.module
-        try:
-            identifier, spec = list_items(form.cdr)
-        except (SyntaxError, ValueError):
-            raise SyntaxError("define-syntax requires a name and a transformer") from None
-        if not identifier_q(identifier):
-            raise SyntaxError("define-syntax requires a name and a transformer")
-        self._variable_name(identifier, "a macro")
+        identifier, spec = self._syntax_definition(form, keyword)
         if identifier.__class__ is Alias:
             name = module.introduce(identifier)
         else:
             name = names.rename_keyword(str(identifier))
-        spec, binding = self.head_expand(spec, module)
-        if binding is SYNTAX_RULES:
-            macro = SyntaxRules.parse(spec, module, source(identifier))
-            return ir.DefineSyntax(name, rules=macro.encoded(module))
-        if binding is ER_MACRO_TRANSFORMER:
-            return ir.DefineSyntax(name, procedure=self._transformer_procedure(spec, module))
-        raise SyntaxError(
-            f"{source(identifier)}: a transformer must be syntax-rules or er-macro-transformer"
+        macro, node = self._transformer_parts(spec, module, source(identifier))
+        parameter = keyword is DEFINE_SYNTAX_PARAMETER
+        if macro is None:
+            return ir.DefineSyntax(name, transformer=node, parameter=parameter)
+        return ir.DefineSyntax(
+            name,
+            rules=macro.encoded(module),
+            identifier=macro.__class__ is IdentifierSyntax,
+            parameter=parameter,
         )
 
     # -- Procedures and binding forms ---------------------------------------
@@ -1181,6 +1681,33 @@ class Expander:
         return forms
 
 
+_CIRCULAR = "{} is a part of itself, and only a literal can be circular"
+
+
+class _Spliced:
+    """Marks, among the forms waiting to be expanded, the end of a `begin`'s forms."""
+
+    __slots__ = ("key",)
+
+    def __init__(self, key):
+        self.key = key
+
+
+def _splice(form, splicing):
+    """Note that the forms of the `begin` that `form` is are next, and return their mark.
+
+    A `begin` that is one of its own forms would be spliced for ever. One
+    that comes up again because a macro's procedure returned it has no mark.
+    """
+    key = id(form)
+    if key in splicing:
+        if form.__class__ is Pair and part_of_itself_q(form):
+            raise SyntaxError(_CIRCULAR.format(source(form)))
+        return None
+    splicing.add(key)
+    return _Spliced(key)
+
+
 def written_definitions(forms, found):
     """Count, by variable name, the definitions written in top-level `forms`.
 
@@ -1188,6 +1715,11 @@ def written_definitions(forms, found):
     definitions that macros make and counts a `define` that isn't the usual
     one. It's a hint for `ModuleEnv.known_value`.
     """
+    return _written_definitions(forms, found, set())
+
+
+def _written_definitions(forms, found, inside):
+    """`written_definitions`, where `inside` has the ids of the `begin`s that `forms` are in."""
     for form in forms:
         while form.__class__ is Pair and form.car.__class__ is Symbol:
             head = form.car.name
@@ -1200,28 +1732,33 @@ def written_definitions(forms, found):
                     name = names.rename_keyword(str(target))
                     found[name] = found.get(name, 0) + 1
             elif head == "begin":
-                _written_definitions_in(rest, found)
+                _written_definitions_in(form, rest, found, inside)
             elif head == "define-library" and rest.__class__ is Pair:
-                declarations = rest.cdr
-                while declarations.__class__ is Pair:
-                    declaration = declarations.car
+                for declaration in _written_items(rest.cdr):
                     if (
                         declaration.__class__ is Pair
                         and declaration.car.__class__ is Symbol
                         and declaration.car.name == "begin"
                     ):
-                        _written_definitions_in(declaration.cdr, found)
-                    declarations = declarations.cdr
+                        _written_definitions_in(declaration, declaration.cdr, found, inside)
             break
     return found
 
 
-def _written_definitions_in(body, found):
-    forms = []
-    while body.__class__ is Pair:
-        forms.append(body.car)
-        body = body.cdr
-    written_definitions(forms, found)
+def _written_items(body):
+    """The items of a list as it's written. A circular one, which is an error, has none."""
+    try:
+        return list_parts(body)[0]
+    except SyntaxError:
+        return []
+
+
+def _written_definitions_in(form, body, found, inside):
+    # A `begin` that is one of its own forms is an error that the expander reports.
+    if id(form) not in inside:
+        inside.add(id(form))
+        _written_definitions(_written_items(body), found, inside)
+        inside.discard(id(form))
 
 
 def source_text(path):
@@ -1293,9 +1830,14 @@ def _primitive(kind, operator, arguments):
 
 def import_spec(datum):
     """An import set or library name as the tuples of strings the importer takes."""
-    datum = strip(datum)
+    if cyclic_q(datum):
+        raise SyntaxError("an import set can't have a cycle in it")
+    return _import_spec(strip(datum))
+
+
+def _import_spec(datum):
     if datum.__class__ is Pair or null_q(datum):
-        return tuple(import_spec(item) for item in list_items(datum, "an import set"))
+        return tuple(_import_spec(item) for item in list_items(datum, "an import set"))
     if datum.__class__ is Symbol:
         return str(datum)
     if datum.__class__ is int:
@@ -1344,13 +1886,30 @@ def _quote(x, form, env, tail, loop):
 
 def _quasiquote(x, form, env, tail, loop):
     (template,) = _arguments(form, "quasiquote", 1, 1)
-    return _quasi(x, template, 1, env)
+    return _quasi(x, template, 1, env, set())
 
 
-def _quasi(x, datum, depth, env):
-    """The node that builds the quasiquoted `datum`."""
+def _quasi(x, datum, depth, env, path):
+    """The node that builds the quasiquoted `datum`.
+
+    `path` has the ids of the pairs and vectors of the template that `datum`
+    is a part of. R7RS 2.4 has a circular template as an error, where a
+    literal in an expression that the template unquotes can be circular.
+    """
     kind = datum.__class__
-    if kind is Pair:
+    if kind is not Pair and kind is not list:
+        return ir.Const(strip(datum))
+    if id(datum) in path:
+        raise SyntaxError("a quasiquote template can't have a cycle in it")
+    path.add(id(datum))
+    try:
+        return _quasi_parts(x, datum, depth, env, path)
+    finally:
+        path.discard(id(datum))
+
+
+def _quasi_parts(x, datum, depth, env, path):
+    if datum.__class__ is Pair:
         head = datum.car
         operand = datum.cdr
         unary = operand.__class__ is Pair and null_q(operand.cdr)
@@ -1358,11 +1917,11 @@ def _quasi(x, datum, depth, env):
             if depth == 1:
                 return x.expand(operand.car, env)
             return _quasi_list(
-                [ir.Const(strip(head)), _quasi(x, operand.car, depth - 1, env)]
+                [ir.Const(strip(head)), _quasi(x, operand.car, depth - 1, env, path)]
             )
         if unary and _means_q(head, QUASIQUOTE, env):
             return _quasi_list(
-                [ir.Const(strip(head)), _quasi(x, operand.car, depth + 1, env)]
+                [ir.Const(strip(head)), _quasi(x, operand.car, depth + 1, env, path)]
             )
         if (
             head.__class__ is Pair
@@ -1370,23 +1929,23 @@ def _quasi(x, datum, depth, env):
             and head.cdr.__class__ is Pair
             and null_q(head.cdr.cdr)
         ):
-            rest = _quasi(x, datum.cdr, depth, env)
+            rest = _quasi(x, datum.cdr, depth, env, path)
             if depth == 1:
                 spliced = x.expand(head.cdr.car, env)
                 if rest.__class__ is ir.Const and null_q(rest.value):
                     return spliced
                 return ir.Call(runtime(_PAIRS, "scheme_append"), [spliced, rest])
             first = _quasi_list(
-                [ir.Const(strip(head.car)), _quasi(x, head.cdr.car, depth - 1, env)]
+                [ir.Const(strip(head.car)), _quasi(x, head.cdr.car, depth - 1, env, path)]
             )
             return _quasi_cons(first, rest)
-        return _quasi_cons(_quasi(x, head, depth, env), _quasi(x, datum.cdr, depth, env))
-    if kind is list:
-        items = _quasi(x, scheme_list(datum), depth, env)
-        if items.__class__ is ir.Const:
-            return ir.Const(strip(datum))
-        return ir.Call(runtime(_PAIRS, "list_to_vector"), [items])
-    return ir.Const(strip(datum))
+        return _quasi_cons(
+            _quasi(x, head, depth, env, path), _quasi(x, datum.cdr, depth, env, path)
+        )
+    items = _quasi(x, scheme_list(datum), depth, env, path)
+    if items.__class__ is ir.Const:
+        return ir.Const(strip(datum))
+    return ir.Call(runtime(_PAIRS, "list_to_vector"), [items])
 
 
 def _quasi_cons(first, rest):
@@ -1431,8 +1990,11 @@ def _set(x, form, env, tail, loop):
     if how is not None:
         return x._set_python(target, how, x.expand(value, env), env)
     binding = lookup(target, env)
-    value = x.expand(value, env)
     kind = binding.__class__
+    if kind in _MACROS:
+        # The keyword of a variable transformer: the macro says what's assigned.
+        return x.expand(binding.assign(form, env), env, tail, loop)
+    value = x.expand(value, env)
     if kind is ir.Variable:
         binding.references += 1
         binding.assigned = True
@@ -1659,9 +2221,44 @@ def _local_syntax(recursive):
     return handler
 
 
+def _syntax_parameterize(x, form, env, tail, loop):
+    name = "syntax-parameterize"
+    parts = form.cdr
+    if parts.__class__ is not Pair:
+        raise SyntaxError(f"{name} requires bindings")
+    try:
+        bindings = list_items(parts.car)
+    except SyntaxError:
+        raise SyntaxError(f"{name} bindings must be a list") from None
+    adjusted = {}
+    for binding in bindings:
+        try:
+            keyword, spec = list_items(binding)
+        except (SyntaxError, ValueError):
+            raise SyntaxError(
+                f"{name} bindings must be (keyword transformer) pairs"
+            ) from None
+        if not identifier_q(keyword):
+            raise SyntaxError(
+                f"{name}: a keyword must be an identifier, got {source(keyword)}"
+            )
+        parameter = None if x.access(keyword) is not None else lookup(keyword, env)
+        if parameter.__class__ is not SyntaxParameter:
+            raise SyntaxError(f"{name}: {source(keyword)} is not a syntax parameter")
+        if parameter in adjusted:
+            raise SyntaxError(f"{name}: {source(keyword)} is adjusted twice")
+        adjusted[parameter] = x.transformer(spec, env, source(keyword))
+    # The body is a scope of its own, as a `let-syntax` body is. The keywords
+    # aren't bound in it: its frame says which macro each one has there.
+    frame = Env(env)
+    frame.parameters = adjusted
+    return x.body(list_items(parts.cdr, f"{name} body"), frame, tail, loop)
+
+
 def _transformer_spec(name):
+    # Rules aren't an expression, as R7RS has `syntax-rules`: they have no value.
     def handler(x, form, env, tail, loop):
-        raise SyntaxError(f"{name} is only allowed in a syntax definition")
+        raise SyntaxError(f"{name} is only allowed as the transformer of a syntax definition")
 
     return handler
 
@@ -1768,6 +2365,8 @@ def _lambda_kw(x, form, env, tail, loop):
 def _define_kw(form, rename, compare):
     # (define/kw (name formal ... (keyword ...)) body ...) is
     # (define name (lambda/kw (formal ... (keyword ...)) body ...)).
+    if form.__class__ is not Pair:
+        raise SyntaxError(f"{source(form)}: syntax keyword used as a variable")
     parts = form.cdr
     if not (parts.__class__ is Pair and parts.car.__class__ is Pair):
         raise SyntaxError("define/kw requires a function head")
@@ -1816,15 +2415,15 @@ QUASIQUOTE = Special("quasiquote", _quasiquote)
 BEGIN = Special("begin", _begin)
 DEFINE = Special("define", _define)
 DEFINE_SYNTAX = Special("define-syntax", _define_syntax)
+DEFINE_SYNTAX_PARAMETER = Special("define-syntax-parameter", _define_syntax)
+SET = Special("set!", _set)
 DEFINE_LIBRARY = Special("define-library", _define_library)
 IMPORT = Special("import", _import)
 INCLUDE = Special("include", _include(False))
 INCLUDE_CI = Special("include-ci", _include(True))
 LAMBDA = Special("lambda", _lambda)
 SYNTAX_RULES = Special("syntax-rules", _transformer_spec("syntax-rules"))
-ER_MACRO_TRANSFORMER = Special(
-    "er-macro-transformer", _transformer_spec("er-macro-transformer")
-)
+IDENTIFIER_SYNTAX = Special("identifier-syntax", _transformer_spec("identifier-syntax"))
 _NAMED_LAMBDA_KW = Special("lambda/kw", _named_lambda_kw)
 
 # The core forms by the names that `ocotillo.lang.core` exports them under.
@@ -1839,7 +2438,7 @@ CORE = {
     "...": ELLIPSIS,
     "lambda": LAMBDA,
     "define": DEFINE,
-    "set!": Special("set!", _set),
+    "set!": SET,
     "begin": BEGIN,
     "if": Special("if", _if),
     "let": Special("let", _let),
@@ -1852,7 +2451,9 @@ CORE = {
     "let-syntax": Special("let-syntax", _local_syntax(False)),
     "letrec-syntax": Special("letrec-syntax", _local_syntax(True)),
     "syntax-rules": SYNTAX_RULES,
-    "er-macro-transformer": ER_MACRO_TRANSFORMER,
+    "identifier-syntax": IDENTIFIER_SYNTAX,
+    "define-syntax-parameter": DEFINE_SYNTAX_PARAMETER,
+    "syntax-parameterize": Special("syntax-parameterize", _syntax_parameterize),
     "include": INCLUDE,
     "include-ci": INCLUDE_CI,
     "import": IMPORT,

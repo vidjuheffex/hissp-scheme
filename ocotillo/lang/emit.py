@@ -48,6 +48,7 @@ import re
 
 from ocotillo import names
 from ocotillo.lang import ir
+from ocotillo.lang.syntax import shared_parts
 from ocotillo.runtime.pairs import Pair
 from ocotillo.runtime.symbols import Symbol
 from ocotillo.runtime.text import Character, MutableString
@@ -63,6 +64,7 @@ NO_COLUMN = -1
 _CONTROL = "ocotillo.runtime.control_runtime"
 _PAIRS = "ocotillo.runtime.pairs"
 _EXPAND = "ocotillo.lang.expand"
+_READ = "ocotillo.lang.read"
 _MODULE = "ocotillo.lang.module"
 _PACKAGES = ("ocotillo.runtime.", "ocotillo.lang.", "ocotillo.")
 
@@ -495,8 +497,8 @@ class Emitter:
         elif kind is ir.Attribute:
             self._capture(node.value, closure, region)
         elif kind is ir.DefineSyntax:
-            if node.procedure is not None:
-                self._capture(node.procedure, closure, region)
+            if node.transformer is not None:
+                self._capture(node.transformer, closure, region)
 
     def _home(self, variable, closure, region):
         variable.home = closure
@@ -611,17 +613,18 @@ class Emitter:
             )
         if kind is tuple and not value:
             return ast.Tuple([], ast.Load())
-        if kind is Pair:
+        if kind is Pair or kind is list:
             # Compound data is built again on each evaluation.
-            items = []
-            while value.__class__ is Pair:
-                items.append(self._literal(value.car))
-                value = value.cdr
-            if value.__class__ is tuple and not value:
-                return _call(self._runtime(_PAIRS, "scheme_list"), *items)
-            return _call(self._runtime(_PAIRS, "list_star"), *items, self._literal(value))
-        if kind is list:
-            return ast.List([self._literal(item) for item in value], ast.Load())
+            shared = shared_parts(value)
+            if not shared:
+                return self._compound(value, shared)
+            # The literal has a datum label in it. Each part with a label is
+            # built with references where the labelled parts go, and
+            # `linked` puts the parts there.
+            parts = [None] * len(shared)
+            for index, part in shared.values():
+                parts[index] = self._compound(part, shared)
+            return _call(self._runtime(_READ, "linked"), self._part(value, shared), *parts)
         if kind is bytearray:
             return _call(self._runtime("builtins", "bytearray"), ast.Constant(bytes(value)))
         if kind is MutableString:
@@ -658,6 +661,32 @@ class Emitter:
                 ),
             )
         raise SyntaxError(f"cannot compile the literal {value!r}")
+
+    def _compound(self, value, shared):
+        """The expression that builds a pair or a vector of a literal.
+
+        `shared` has the pairs and vectors that the literal has more than
+        once (see `shared_parts`). `value` is built up to those.
+        """
+        if value.__class__ is list:
+            return ast.List([self._part(item, shared) for item in value], ast.Load())
+        items = [self._part(value.car, shared)]
+        value = value.cdr
+        while value.__class__ is Pair and id(value) not in shared:
+            items.append(self._part(value.car, shared))
+            value = value.cdr
+        if value.__class__ is tuple and not value:
+            return _call(self._runtime(_PAIRS, "scheme_list"), *items)
+        return _call(self._runtime(_PAIRS, "list_star"), *items, self._part(value, shared))
+
+    def _part(self, value, shared):
+        kind = value.__class__
+        if kind is Pair or kind is list:
+            found = shared.get(id(value))
+            if found is not None:
+                return _call(self._runtime(_READ, "reference"), ast.Constant(found[0]))
+            return self._compound(value, shared)
+        return self._literal(value)
 
     # -- Expressions --------------------------------------------------------
 
@@ -934,19 +963,27 @@ class Emitter:
         )
 
     def _define_syntax(self, node):
-        if node.procedure is not None:
-            return _call(
+        if node.transformer is not None:
+            call = _call(
                 _python(_EXPAND, ("define_transformer",)),
                 self._globals(),
                 ast.Constant(node.name),
-                self.emit(node.procedure),
+                self.emit(node.transformer),
             )
-        return _call(
-            _python(_EXPAND, ("define_syntax",)),
-            self._globals(),
-            ast.Constant(node.name),
-            _data(node.rules),
-        )
+        else:
+            call = _call(
+                _python(_EXPAND, ("define_syntax",)),
+                self._globals(),
+                ast.Constant(node.name),
+                _data(node.rules),
+            )
+        # What kind of macro it is, where it isn't the plain kind.
+        call.keywords = [
+            ast.keyword(option, ast.Constant(True))
+            for option in ("identifier", "parameter")
+            if getattr(node, option)
+        ]
+        return call
 
     def _import(self, node):
         return _call(

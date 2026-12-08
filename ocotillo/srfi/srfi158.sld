@@ -6,9 +6,10 @@
 ;; and returns what it has made of them when called with an end-of-file object.
 ;;
 ;; Everything here is a closure over a little state, except
-;; `make-coroutine-generator`, whose procedure runs on a thread of its own
-;; (see `ocotillo.runtime.srfi158_runtime`), and `make-for-each-generator`,
-;; which is built on it.
+;; `make-coroutine-generator`, whose procedure runs on a thread of its own,
+;; or in a browser on a WebAssembly stack of its own (see
+;; `ocotillo.runtime.srfi158_runtime`), and `make-for-each-generator`, which
+;; is built on it.
 ;;
 ;; A generator made from others stays exhausted once it has returned an
 ;; end-of-file object: it doesn't call them again. One that only passes on

@@ -9,6 +9,86 @@ minor number and anything else raises the patch number.
 
 ## [Unreleased]
 
+### Added
+
+- `(srfi 139)`, syntax parameters: `define-syntax-parameter` and
+  `syntax-parameterize`. A macro can give its user a keyword, such as
+  `return`, that means something only inside the macro's body.
+- Four of the libraries of SRFI 211, each whole:
+  `(srfi 211 explicit-renaming)` with `er-macro-transformer` and
+  `identifier?`, `(srfi 211 identifier-syntax)`,
+  `(srfi 211 variable-transformer)` with `make-variable-transformer`, and
+  `(srfi 211 syntax-parameter)`. A keyword can now stand for an expression
+  where it's written alone, and say what `set!` of it does.
+  [Libraries](docs/libraries.md#srfis) lists the libraries of the SRFI that
+  aren't provided.
+- `(srfi 211 low-level)` with `identifier->symbol`, which gives the symbol
+  an identifier was written as, and `construct-identifier`, which makes a
+  name for whoever wrote another identifier. The rest of what the SRFI
+  lists for the library isn't there yet.
+- `(srfi 190)`, coroutine generators written as a body:
+  `coroutine-generator`, `define-coroutine-generator` and `yield`. They are
+  the generators of `(srfi 158)` and run as those do.
+- Coroutine generators work in the browser REPL: `make-coroutine-generator`
+  and `make-for-each-generator` of `(srfi 158)`, and `(srfi 190)`. The
+  procedure runs on a WebAssembly stack of its own there, which needs a
+  browser with WebAssembly stack switching (JavaScript Promise
+  Integration). Before, the first call raised an error, as it still does in
+  a browser without it. [Libraries](docs/libraries.md#srfis) says what
+  differs from the desktop.
+
+### Changed
+
+- The keyword of an `er-macro-transformer` macro written alone, such as `k`
+  in `(list k)`, is a use of the macro, and the procedure is called with the
+  identifier. Before, it was a syntax error, as a `syntax-rules` keyword
+  written alone still is.
+- `er-macro-transformer` is a procedure, as SRFI 211 has it, and no longer
+  syntax. The transformer of a syntax definition can be any expression
+  whose value it returned, evaluated while the program is compiled:
+  `(define-syntax k (make-my-transformer 1))`. An import of it from
+  `ocotillo.lang.core` still works.
+- The procedure of `er-macro-transformer` is given the identifiers of its
+  form as identifier objects, as SRFI 211 has it, and no longer as symbols.
+  `symbol?` is false of one and `(eq? (cadr form) 'else)` is always false:
+  use `identifier?`, `(compare (cadr form) (rename 'else))`, and
+  `identifier->symbol` of `(srfi 211 low-level)` for the name. A macro that
+  only puts the parts of its form in its result is unaffected.
+- `rename` takes a whole form as well as a symbol. It renames the symbols
+  the procedure wrote and leaves the identifiers of the macro's use as they
+  are.
+- A symbol that the procedure puts in its result means what it would where
+  the macro's keyword was written, which matters when another macro's
+  template wrote the keyword: before, such a symbol was looked up in the
+  program that used that template.
+- A keyword defined with `er-macro-transformer` where the module already
+  had a variable of its name is the keyword from then on. Before, the name
+  written alone was still the variable.
+
+### Fixed
+
+- A transformer procedure in `let-syntax`, `letrec-syntax` or a body that
+  used a local variable of the procedure around it failed with an internal
+  `ValueError`. It's a syntax error now that names the variable, since the
+  procedure is called while the program is compiled.
+- A circular literal in a program, such as `'#0=(a b . #0#)`, is the
+  circular list it's written as. Before, compiling it never ended and used
+  more and more memory.
+- A part of a literal with a datum label is one object wherever the literal
+  has it: in `'(#0=(a) #0#)` the two elements are `eq?`. Before, each was a
+  list of its own.
+- `equal?` returns for circular lists and vectors, as R7RS requires:
+  `(equal? '#0=(a b . #0#) '#0=(a b a b . #0#))` is `#t`. Before, it never
+  returned for circular lists and raised `RecursionError` for vectors, as
+  it did for lists nested some thousands deep, which it now compares.
+- A cycle in a program outside a literal is a syntax error, as R7RS has it
+  as an error: a form that is a part of itself, such as `#0=(when #t #0#)`,
+  a circular list where a form has a list, such as the arguments in
+  `(+ . #0=(1 . #0#))`, and a cycle in a `syntax-rules` or
+  `identifier-syntax` form, a quasiquote template, a `cond-expand`
+  requirement or an import set. Before, compiling one never ended, and most
+  used more and more memory.
+
 ## [0.2.1] - 2026-12-08
 
 ### Added

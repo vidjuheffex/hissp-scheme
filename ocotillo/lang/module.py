@@ -597,6 +597,9 @@ def entry_libraries(path):
             if _library_module_name(spec) is not None:
                 yield spec, False
 
+    # The ids of the `cond-expand` declarations being read, each in the one before.
+    inside = set()
+
     def declared(declarations):
         for declaration in declarations:
             if declaration.__class__ is Pair and declaration.car.__class__ is Symbol:
@@ -604,9 +607,13 @@ def entry_libraries(path):
                 if declaration.car.name == "import":
                     yield from imported(body)
                 elif declaration.car.name == "cond-expand":
+                    if id(declaration) in inside:
+                        raise SyntaxError("a cond-expand declaration can't be a part of itself")
+                    inside.add(id(declaration))
                     for clause in body:
                         if clause.__class__ is Pair:
                             yield from declared(list_items(clause.cdr))
+                    inside.discard(id(declaration))
 
     for form in read_source(Path(path).read_text("utf8"), str(path)):
         if form.__class__ is Pair and form.car.__class__ is Symbol:

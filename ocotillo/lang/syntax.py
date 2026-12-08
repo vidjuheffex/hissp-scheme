@@ -95,8 +95,166 @@ def root(identifier):
     return identifier
 
 
+class Shared(Exception):
+    """A walk of a datum as a tree came to one of its pairs or vectors again.
+
+    A literal can have a part more than once, and can have itself as a part
+    (R7RS 2.4), so a walk that follows every pair has to notice. It keeps
+    the ids of the pairs and vectors it has been to and raises this at one
+    it meets twice, for its caller to start over with `copy_graph`.
+    """
+
+
+def copy_graph(datum, leaf, copies=None, known=None):
+    """A copy of `datum` with `leaf(part)` for each part that isn't a pair or a vector.
+
+    The copy has the shape of `datum`: a part that `datum` has twice is one
+    object in the copy too, and a cycle is a cycle. `copies` gets
+    `(copy, original)` under the id of each pair and vector copied.
+    `known(part)` can return what stands for a pair or a vector, or None for
+    it to be copied.
+    """
+    if copies is None:
+        copies = {}
+
+    def copy(node):
+        kind = node.__class__
+        if kind is Pair:
+            first = last = None
+            while node.__class__ is Pair:
+                made = copies.get(id(node))
+                if made is not None:
+                    made = made[0]
+                    found = True
+                else:
+                    made = known(node) if known is not None else None
+                    found = made is not None
+                    if not found:
+                        made = Pair(None, ())
+                    copies[id(node)] = (made, node)
+                if last is None:
+                    first = made
+                else:
+                    last.cdr = made
+                if found:
+                    return first
+                last = made
+                made.car = copy(node.car)
+                node = node.cdr
+            last.cdr = copy(node)
+            return first
+        if kind is list:
+            made = copies.get(id(node))
+            if made is not None:
+                return made[0]
+            made = known(node) if known is not None else None
+            if made is not None:
+                copies[id(node)] = (made, node)
+                return made
+            made = []
+            copies[id(node)] = (made, node)
+            for item in node:
+                made.append(copy(item))
+            return made
+        return leaf(node)
+
+    return copy(datum)
+
+
+def shared_parts(datum):
+    """`(index, part)` for each pair and vector that `datum` has more than once, by id.
+
+    They are the parts that `write-shared` would give a datum label.
+    """
+    seen = set()
+    shared = {}
+    stack = [datum]
+    while stack:
+        node = stack.pop()
+        kind = node.__class__
+        if kind is Pair or kind is list:
+            key = id(node)
+            if key in seen:
+                if key not in shared:
+                    shared[key] = (len(shared), node)
+            else:
+                seen.add(key)
+                if kind is Pair:
+                    stack.append(node.cdr)
+                    stack.append(node.car)
+                else:
+                    stack.extend(node)
+    return shared
+
+
+def cyclic_q(datum):
+    """Whether `datum` has itself as a part of one of its parts."""
+    active = set()
+    done = set()
+
+    def visit(node):
+        walked = []
+        try:
+            while node.__class__ is Pair or node.__class__ is list:
+                key = id(node)
+                if key in active:
+                    return True
+                if key in done:
+                    break
+                active.add(key)
+                walked.append(key)
+                if node.__class__ is list:
+                    return any(visit(item) for item in node)
+                if visit(node.car):
+                    return True
+                node = node.cdr
+            return False
+        finally:
+            active.difference_update(walked)
+            done.update(walked)
+
+    return visit(datum)
+
+
+def part_of_itself_q(datum):
+    """Whether the pair or vector `datum` is a part of one of its own parts."""
+    seen = set()
+    stack = [datum.car, datum.cdr] if datum.__class__ is Pair else list(datum)
+    while stack:
+        node = stack.pop()
+        kind = node.__class__
+        if kind is Pair or kind is list:
+            if node is datum:
+                return True
+            if id(node) not in seen:
+                seen.add(id(node))
+                if kind is Pair:
+                    stack.append(node.car)
+                    stack.append(node.cdr)
+                else:
+                    stack.extend(node)
+    return False
+
+
 def strip(datum):
     """`datum` as data: every alias in it replaced by its symbol."""
+    kind = datum.__class__
+    if kind is Alias:
+        return root(datum)
+    if kind is Pair or kind is list:
+        try:
+            return _strip(datum, set())
+        except Shared:
+            return copy_graph(datum, _strip_leaf)
+    return datum
+
+
+def _strip_leaf(datum):
+    return root(datum) if datum.__class__ is Alias else datum
+
+
+def _strip(datum, seen):
+    """`strip` for a datum that no pair or vector is in twice, which `seen` tells."""
     kind = datum.__class__
     if kind is Alias:
         return root(datum)
@@ -105,18 +263,24 @@ def strip(datum):
         changed = False
         node = datum
         while node.__class__ is Pair:
-            item = strip(node.car)
+            if id(node) in seen:
+                raise Shared
+            seen.add(id(node))
+            item = _strip(node.car, seen)
             changed = changed or item is not node.car
             items.append(item)
             node = node.cdr
-        tail = strip(node)
+        tail = _strip(node, seen)
         if not changed and tail is node:
             return datum
         for item in reversed(items):
             tail = Pair(item, tail)
         return tail
     if kind is list:
-        items = [strip(item) for item in datum]
+        if id(datum) in seen:
+            raise Shared
+        seen.add(id(datum))
+        items = [_strip(item, seen) for item in datum]
         if all(new is old for new, old in zip(items, datum)):
             return datum
         return items
@@ -131,14 +295,44 @@ def source(datum):
 
 
 def list_items(datum, what="form"):
-    """The elements of a proper list."""
+    """The elements of a proper list. A circular list isn't one."""
     items = []
+    # A pair of the list, a power of two of them back: where a walk along a
+    # circular list comes to again. Only a literal can be circular (R7RS
+    # 2.4), and what's read here is the program.
+    mark = None
+    limit = 32
     while datum.__class__ is Pair:
         items.append(datum.car)
         datum = datum.cdr
+        if datum is mark:
+            raise SyntaxError(f"{what} can't be a circular list")
+        if len(items) == limit:
+            mark = datum
+            limit += limit
     if not (datum.__class__ is tuple and not datum):
         raise SyntaxError(f"{what} must be a proper list")
     return items
+
+
+def list_parts(datum, what="form"):
+    """The elements of a list that needn't be a proper one, and what it ends with.
+
+    `(a b . c)` gives `[a, b]` and `c`, and a proper list gives `()` for its
+    end. A circular list is a syntax error, as in `list_items`.
+    """
+    items = []
+    mark = None
+    limit = 32
+    while datum.__class__ is Pair:
+        items.append(datum.car)
+        datum = datum.cdr
+        if datum is mark:
+            raise SyntaxError(f"{what} can't be a circular list")
+        if len(items) == limit:
+            mark = datum
+            limit += limit
+    return items, datum
 
 
 def scheme_list(items, tail=()):
@@ -203,14 +397,18 @@ class Env:
 
     A frame that isn't `local` only has macros (`let-syntax`, or a `begin`
     outside any body), so definitions in it belong to the scope around it.
+
+    `parameters` is None, or what a `syntax-parameterize` form gave its body:
+    the transformer each syntax parameter it adjusts has there.
     """
 
-    __slots__ = ("parent", "bindings", "local")
+    __slots__ = ("parent", "bindings", "local", "parameters")
 
     def __init__(self, parent, local=True):
         self.parent = parent
         self.bindings = {}
         self.local = local
+        self.parameters = None
 
     def get(self, identifier):
         return self.bindings.get(identifier)

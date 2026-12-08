@@ -212,15 +212,113 @@ print("Chain released")
         (file-info-directory? (file-info "/tmp" #t)) (read-u8 port)))`);
   assert.match(await transcript.textContent(), /\(0 0 \(-5 7\) #t 43\)\n$/);
 
-  // The browser's Python has no threads, which a coroutine generator needs.
+  // The browser's Python has no threads. The procedure of a coroutine
+  // generator has a WebAssembly stack of its own here instead.
   await enter(`(import (srfi 158))
 (list (generator->list (gmap + (make-range-generator 0 3) (generator 10 20 30)))
-      (guard (e (#t (error-object-message e)))
-        ((make-coroutine-generator (lambda (yield) (yield 1))))))`);
+      (generator->list (make-coroutine-generator (lambda (yield) (yield 1) (yield 2))))
+      (generator->list (make-for-each-generator vector-for-each #(a b))))`);
+  assert.match(await transcript.textContent(), /\(\(10 21 32\) \(1 2\) \(a b\)\)\n$/);
+
+  // Syntax parameters and identifier macros are the compiler's, so they work
+  // here. A coroutine generator of SRFI 190 is one of SRFI 158's.
+  await enter(`(import (srfi 139) (srfi 190) (srfi 211 identifier-syntax))
+(define-syntax-parameter it (identifier-syntax 'default))
+(list it
+      (syntax-parameterize ((it (identifier-syntax 'adjusted))) it)
+      (generator->list (coroutine-generator (yield 1) (yield 2))))`);
+  assert.match(await transcript.textContent(), /\(default adjusted \(1 2\)\)\n$/);
+
+  // A body sees the parameter bindings and the handlers of each call, and
+  // keeps its own from one value to the next.
+  await enter(`(define setting (make-parameter 'default))
+(define g
+  (make-coroutine-generator
+    (lambda (yield)
+      (yield (setting))
+      (parameterize ((setting 'of-the-body))
+        (yield (setting))
+        (guard (e (#t (yield (list 'caught e (setting)))))
+          (yield (setting))
+          (raise 'in-the-body)))
+      (yield (setting))
+      (raise 'out-of-the-body))))
+(let* ((a (g))
+       (b (parameterize ((setting 'of-the-call)) (g)))
+       (c (g))
+       (d (g))
+       (e (parameterize ((setting 'of-the-call)) (g)))
+       (f (guard (e (#t (list 'reached-the-call e))) (g))))
+  (list a b c d e f (setting) (eof-object? (g))))`);
   assert.match(
     await transcript.textContent(),
-    /\(\(10 21 32\) "make-coroutine-generator runs its procedure on a thread, and this Python can't start one"\)\n$/,
+    /\(default of-the-body of-the-body \(caught in-the-body of-the-body\) of-the-call \(reached-the-call out-of-the-body\) default #t\)\n$/,
   );
+
+  // A stack that starts here is given the Python thread state of one that
+  // has finished. What a body adopted from its caller isn't left in it, and
+  // neither is the mark that says the stack is that body's: the event loop
+  // calls look! on such a thread state while the last call waits for its
+  // body.
+  await enter(`(import (only (scheme python) dot-syntax) (only asyncio get_event_loop))
+(define seen '())
+(define (reader) (make-coroutine-generator (lambda (yield) (yield (setting)))))
+(define finished (reader))
+(define (look!) (set! seen (list (setting) (eof-object? (finished)))))
+(parameterize ((setting 'of-a-call-that-returned)) (generator->list finished))
+(.call_soon (get_event_loop) look!)
+(list (generator->list (reader)) seen)`);
+  assert.match(await transcript.textContent(), /\(\(default\) \(default #t\)\)\n$/);
+
+  // A generator that is let go while its procedure is suspended is unwound
+  // at the event loop's next turn, in no call's dynamic environment.
+  await enter(`(define log '())
+(define (note! item) (set! log (cons item log)))
+(define (start-and-drop!)
+  (let ((g (make-coroutine-generator
+             (lambda (yield)
+               (dynamic-wind
+                 (lambda () (note! 'in))
+                 (lambda () (yield 1) (yield 2))
+                 (lambda () (note! (list 'out (setting)))))))))
+    (parameterize ((setting 'of-the-call)) (g))))
+(start-and-drop!)
+(import (only gc collect))
+(collect)
+log`);
+  assert.match(await transcript.textContent(), /\n\(in\)\n$/);
+  for (let tries = 0; ; tries++) {
+    await enter("log");
+    if (/\n\(\(out default\) in\)\n$/.test(await transcript.textContent())) break;
+    assert.ok(tries < 20, await transcript.textContent());
+  }
+
+  // The suites that the tests run on a Python with threads, without what
+  // needs a thread there.
+  for (const suite of ["test_srfi158.scm", "test_srfi190.scm"]) {
+    await enter(await readFile(new URL(`../tests/${suite}`, import.meta.url), "utf8"));
+    assert.match(
+      await transcript.textContent(),
+      /%%%% Summary: [1-9]\d* passed, 0 failed, 0 skipped, 0 expected failed, 0 unexpected passed\n(#[tf]\n)?$/,
+      suite,
+    );
+  }
+  assert.equal(await transcript.locator(".error").count(), stderr.length);
+  console.log("Coroutine generator suites passed.");
+
+  await enter(`(import (only time perf_counter))
+(let* ((count 20000)
+       (start (perf_counter))
+       (total (generator-fold + 0
+                (make-coroutine-generator
+                  (lambda (yield)
+                    (let loop ((i 0))
+                      (when (< i count) (yield i) (loop (+ i 1))))))))
+       (elapsed (- (perf_counter) start)))
+  (list total (exact (round (* 1e6 (/ elapsed count))))))`);
+  const cost = (await transcript.textContent()).match(/\n\(199990000 (\d+)\)\n$/);
+  assert.ok(cost, await transcript.textContent());
+  console.log(`A value of a coroutine generator took ${cost[1]} µs.`);
 
   // Restart must also work while Scheme owns the worker's event loop.
   await input.fill("(let loop () (loop))");

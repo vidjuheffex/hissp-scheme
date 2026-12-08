@@ -24,13 +24,16 @@ language, SRFIs, and optional libraries must be imported explicitly:
 (import (srfi 69))
 (import (srfi 128))
 (import (srfi 132))
+(import (srfi 139))
 (import (srfi 151))
 (import (srfi 158))
 (import (srfi 160 f32))
 (import (srfi 170))
 (import (srfi 177))
 (import (srfi 180))
+(import (srfi 190))
 (import (srfi 192))
+(import (srfi 211 identifier-syntax))
 (import (scheme write))
 (import (scheme inexact))
 (import (scheme read))
@@ -76,6 +79,13 @@ identifier case (not strings or characters) in the included forms.
 and in bodies. Feature requirements can test feature identifiers from
 `(features)` (`r7rs`, `ratios`, `full-unicode`, `ocotillo`, `python`, `srfi-1`,
 the OS and CPU, ...), `(library (srfi 1))`, and `and`/`or`/`not`.
+
+In the browser REPL the OS and CPU are `emscripten` and `wasm32`, so
+`(cond-expand (emscripten ...) (else ...))` tells the browser from the
+desktop in code that is compiled there, such as what is entered at the
+REPL. The libraries that come with Ocotillo
+are compiled when the REPL is built, on the machine that builds it, and a
+`cond-expand` in one of them has chosen for that machine.
 
 ### `(scheme load)`
 
@@ -176,6 +186,55 @@ stable and the `stable` variants are aliases. Note SRFI-132's argument order:
 the comparator comes first, except for `vector-sort!` and `vector-stable-sort!`,
 which take the vector first.
 
+`(srfi 139)` provides syntax parameters. `define-syntax-parameter` defines a
+keyword as `define-syntax` does, and `syntax-parameterize` gives the keyword
+another transformer in its body. A macro uses the pair to hand its user a
+keyword that means something only inside the macro's body:
+
+```scheme
+(import (scheme base) (srfi 139))
+
+(define-syntax-parameter return
+  (syntax-rules ()
+    ((_ . _) (syntax-error "return used outside of define/return"))))
+
+(define-syntax define/return
+  (syntax-rules ()
+    ((_ (name . formals) body ...)
+     (define (name . formals)
+       (call/cc
+         (lambda (k)
+           (syntax-parameterize ((return (syntax-rules () ((_ value) (k value)))))
+             body ...)))))))
+
+(define/return (first-negative numbers)
+  (for-each (lambda (n) (when (negative? n) (return n))) numbers)
+  #f)
+(first-negative '(3 -1 4))  ; => -1
+```
+
+A template can't bind `return` for its user with `let-syntax`, since a name
+a template binds is never the one its user wrote. `syntax-parameterize`
+binds nothing: the keyword keeps its one binding, which has the new
+transformer for every form of the body, also a form that another macro
+expands to there. Outside the body it has the transformer it had. The
+keyword is the same one under a renamed or prefixed import and in the
+libraries that import it.
+
+- The transformer is any kind that `define-syntax` takes, so a parameter can
+  be an identifier macro or a variable transformer of SRFI 211, below.
+- The body is a scope of its own, as a `let-syntax` body is: its definitions
+  are local to it, also at the top level.
+- A keyword can be adjusted once in one form. A keyword that isn't a syntax
+  parameter can't be adjusted, and neither can a local variable or macro of
+  a parameter's name.
+- A transformer whose expansion uses its own keyword uses itself, not the
+  transformer the keyword had outside. So
+  `(syntax-parameterize ((k (syntax-rules () ((_) (k))))) (k))` expands
+  without end, as a `syntax-rules` macro that expands to itself does.
+
+[SRFI 139](https://srfi.schemers.org/srfi-139/srfi-139.html)
+
 `(srfi 151)` operates on arbitrary-width exact integers. For example,
 `(bit-field #x1234 4 12)` extracts `#x23` and `(bit-count -1)` returns zero.
 
@@ -243,9 +302,26 @@ The thread shows in these ways:
   procedure can reach, through a variable it closes over, isn't collected.
 - A generator called from within its own procedure raises an error, since
   it would wait for itself. So does `yield` called from outside it.
-- The browser REPL's Python has no threads. There the first call raises an
-  error, and so does `make-for-each-generator`'s, which is built on it. The
-  rest of the library works.
+
+The browser REPL's Python has no threads. There the procedure has a
+WebAssembly stack of its own instead, on the one thread there is, and the
+two stacks take turns as the two threads do. What's said above holds, with
+these differences:
+
+- The browser needs WebAssembly stack switching (JavaScript Promise
+  Integration). In one without it the first call raises an error that says
+  so, and so does `make-for-each-generator`'s, which is built on it. The
+  rest of the library works there.
+- A value costs two stack switches, which is more than two thread switches.
+  Summing 20,000 values took 65 microseconds a value in Chromium 159 and
+  270 in Firefox 159. In WebKit 27.2 a value took 10 milliseconds.
+- A generator that is let go before it is exhausted isn't unwound when it
+  is collected but soon after: when a coroutine generator is next called,
+  before that call does anything else, or else when the form the REPL is
+  evaluating is done.
+- A generator called while another call of it waits for its procedure
+  raises an error, where a thread waits its turn. That takes a `dynamic-wind`
+  exit of a generator that was let go, or a Python `asyncio` task.
 
 SRFI 160 provides packed numeric vectors. Import `(srfi 160 base)` for basic
 operations across all twelve types, or import a type-specific library such as
@@ -302,10 +378,179 @@ Integers are exact. Fractional and exponent literals use finite Python floats.
 RS-delimited RFC 7464 records and resumes at the next RS after malformed input.
 [SRFI 180](https://srfi.schemers.org/srfi-180/srfi-180.html)
 
+`(srfi 190)` writes a coroutine generator of `(srfi 158)` as a body.
+`(coroutine-generator body ...)` is a generator of the values the body
+yields, and `(define-coroutine-generator name body ...)` defines one, or with
+`(name . formals)` a procedure that makes one. In the body, `yield` is a
+procedure of one argument:
+
+```scheme
+(import (scheme base) (srfi 158) (srfi 190))
+
+(define-coroutine-generator (leaves tree)
+  (let walk ((tree tree))
+    (cond ((pair? tree) (walk (car tree)) (walk (cdr tree)))
+          ((not (null? tree)) (yield tree)))))
+(generator->list (leaves '((a b) (c (d)))))                       ; => (a b c d)
+(generator->list (coroutine-generator (for-each yield '(2 4 6))))  ; => (2 4 6)
+```
+
+`yield` is a syntax parameter that the two forms adjust, so it's the
+innermost generator's wherever it's written in the body, also in a procedure
+or a macro use there. Anywhere else it's a syntax error, and so is assigning
+it. A variable named `yield` hides it as it would any keyword. The body runs
+as a procedure given to `make-coroutine-generator` does, on a thread of its
+own or in the browser on a stack of its own, so what's said of that above
+holds here.
+[SRFI 190](https://srfi.schemers.org/srfi-190/srfi-190.html)
+
 `(srfi 192)` saves and restores the position of a seekable port with
 `port-position` and `set-port-position!`. Binary positions are byte offsets.
 Text positions can be saved and restored across multibyte characters and
 Scheme reader lookahead. Test for seeking with `port-has-set-port-position!?`.
+
+SRFI 211 names the libraries that the macro facilities beyond `syntax-rules`
+are imported from, and an implementation provides the ones it has. Ocotillo
+has four with everything the SRFI lists for them, and part of a fifth:
+
+| Library | Exports |
+| --- | --- |
+| `(srfi 211 explicit-renaming)` | `er-macro-transformer`, `identifier?` |
+| `(srfi 211 identifier-syntax)` | `identifier-syntax` |
+| `(srfi 211 variable-transformer)` | `make-variable-transformer` |
+| `(srfi 211 syntax-parameter)` | `define-syntax-parameter`, `syntax-parameterize` |
+| `(srfi 211 low-level)` | `identifier->symbol`, `construct-identifier`, and nothing else yet |
+
+`(srfi 211 low-level)` isn't the library the SRFI describes: that one also
+has `syntax`, `unwrap-syntax`, `identifier?`, `free-identifier=?`,
+`bound-identifier=?` and `generate-identifier`, and an import of any of
+those fails. `cond-expand` with `(library (srfi 211 low-level))` is true all
+the same, so test for what you need by importing it.
+
+The others (`syntax-case`, `with-ellipsis`, `syntactic-closures`,
+`implicit-renaming`, `define-macro`, `presyntax`) and the library
+`(srfi 211)` that gathers them aren't provided. `cond-expand` with
+`(library (srfi 211 syntax-case))` is false, and there is no `srfi-211`
+feature. The syntax parameters are those of `(srfi 139)`, above.
+
+`identifier-syntax` makes a keyword that stands for an expression wherever
+it's written alone. With two clauses it also says what `set!` of it does,
+and matches the assigned form against a pattern:
+
+```scheme
+(import (scheme base) (srfi 211 identifier-syntax))
+
+(define cell (vector 1))
+(define-syntax count
+  (identifier-syntax
+    (_ (vector-ref cell 0))
+    ((set! _ value) (vector-set! cell 0 value))))
+(set! count (+ count 1))
+count  ; => 2
+```
+
+Where it heads a form, `(count 1 2)` is `((vector-ref cell 0) 1 2)`. A
+keyword with one clause can't be assigned. The `set!` in the second clause
+has to be the one of `(scheme base)`, under whatever name it's imported.
+
+`er-macro-transformer` is a procedure that makes a transformer from a
+procedure `(lambda (form rename compare) ...)`. `rename` gives a symbol, or
+every symbol in a form, the meaning it has where the macro is defined, and
+`compare` tells whether two identifiers mean the same.
+
+The transformer of a syntax definition is `syntax-rules`,
+`identifier-syntax`, or an expression whose value `er-macro-transformer`
+returned. The expression is evaluated while the program is compiled, so a
+procedure can make transformers and one transformer can serve several
+keywords:
+
+```scheme
+(import (scheme base) (srfi 211 explicit-renaming))
+
+(define (constant value)
+  (er-macro-transformer
+    (lambda (form rename compare) `(,(rename 'quote) ,value))))
+(define-syntax seven (constant 7))
+(seven)  ; => 7
+```
+
+- The identifiers of the form reach the procedure as identifier objects and
+  not as symbols. `identifier?` is true of one, `symbol?` is false, and it
+  isn't `eq?` to a quoted symbol: `(eq? (cadr form) 'else)` is always false.
+  Ask what one means with `(compare (cadr form) (rename 'else))`, and what
+  it was written as with `identifier->symbol` of `(srfi 211 low-level)`.
+  Numbers, strings and the other data of the form are themselves.
+- `rename` leaves an identifier of the form as it is, so a whole result can
+  be renamed at once: in `(rename `(list ,(cadr form) 1))`, `list` is the
+  one where the macro is defined and `(cadr form)` still means what the
+  macro's user wrote.
+- A symbol the procedure puts in its result as it is means what it would
+  where the macro's keyword was written. That is the macro's user, also
+  when the user is another macro's template.
+- `(construct-identifier identifier symbol)` of `(srfi 211 low-level)`
+  returns the identifier that `symbol` would be if it were written where
+  `identifier` was. Make a name with it from an identifier of the form, and
+  the name belongs to whoever wrote that identifier:
+
+  ```scheme
+  (import (scheme base) (scheme cxr)
+          (srfi 211 explicit-renaming) (srfi 211 low-level))
+
+  (define-syntax define-getter
+    (er-macro-transformer
+      (lambda (form rename compare)
+        (let* ((name (cadr form))
+               (text (symbol->string (identifier->symbol name)))
+               (getter (string->symbol (string-append "get-" text))))
+          `(,(rename 'define) (,(construct-identifier name getter))
+            ,(caddr form))))))
+  (define-getter width 80)
+  (get-width)  ; => 80
+  ```
+
+  With the symbol `getter` in the result instead, the name would belong to
+  whoever wrote the keyword `define-getter`. That is the same program when
+  the macro is used as above, and a different one when a template of
+  another macro writes `(define-getter name value)` with a `name` that its
+  own user gave it: then the symbol is a name of the template's, which its
+  user can't see, and `construct-identifier` makes the user's.
+- The keyword alone is a use of the macro, and the procedure is called with
+  the identifier in place of a form. `(if (identifier? form) ...)` tells the
+  two apart. A `syntax-rules` keyword written alone is a syntax error.
+- A transformer is evaluated, and its procedure called, while the program
+  is compiled. It can use the module's definitions above it, and not the
+  variables of a procedure or `let` that the syntax definition is in, which
+  is a syntax error.
+- `syntax-rules` and `identifier-syntax` aren't expressions, as R7RS has
+  `syntax-rules`, so neither can be inside one.
+- A literal in the form can be circular, as `'#0=(a b . #0#)` is. `rename`
+  and the form that the procedure returns keep its shape.
+
+`make-variable-transformer` is a procedure that takes a transformer made by
+`er-macro-transformer` and returns one that `set!` reaches too:
+`(set! keyword value)` is then a use of the macro, whose procedure gets the
+whole `set!` form. The transformer it was given is left as it was.
+
+```scheme
+(import (scheme base) (scheme cxr)
+        (srfi 211 explicit-renaming) (srfi 211 variable-transformer))
+
+(define cell (vector 1))
+(define-syntax place
+  (make-variable-transformer
+    (er-macro-transformer
+      (lambda (form rename compare)
+        (cond ((identifier? form) `(,(rename 'vector-ref) cell 0))
+              ((compare (car form) (rename 'set!))
+               `(,(rename 'vector-set!) cell 0 ,(caddr form)))
+              (else `((,(rename 'vector-ref) cell 0) ,@(cdr form))))))))
+(set! place 5)
+place  ; => 5
+```
+
+A keyword whose transformer isn't a variable transformer can't be assigned:
+`(set! when 1)` is a syntax error.
+[SRFI 211](https://srfi.schemers.org/srfi-211/srfi-211.html)
 
 `(srfi 215)` provides the Central Log Exchange. Its default callback retains
 the most recent 64 messages and replays them in order when a callback is installed.
