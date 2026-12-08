@@ -1,0 +1,60 @@
+name: Release
+
+# Pushing the tag `vX.Y.Z` publishes that version to PyPI. PyPI trusts this
+# workflow, in the environment `pypi`, as a publisher of `ocotillo-scheme`,
+# so there is no token to keep.
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and check the distributions
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: latest-known
+          require-checksums: true
+          python-version: "3.12"
+      - run: uv build
+      - name: The tag names the version that was built
+        run: test -f "dist/ocotillo_scheme-${GITHUB_REF_NAME#v}-py3-none-any.whl"
+      - name: Install the wheel outside the checkout, where it can't be written
+        run: |
+          uv venv "$RUNNER_TEMP/venv"
+          uv pip install --python "$RUNNER_TEMP/venv/bin/python" dist/*.whl
+          chmod -R a-w "$RUNNER_TEMP/venv/lib"
+      - run: '"$RUNNER_TEMP/venv/bin/python" tests/check_wheel.py'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist
+          path: dist
+          if-no-files-found: error
+
+  publish:
+    name: Publish to PyPI
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+    environment:
+      name: pypi
+      url: https://pypi.org/project/ocotillo-scheme/
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: latest-known
+          require-checksums: true
+      - run: uv publish --trusted-publishing always dist/*

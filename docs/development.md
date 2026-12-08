@@ -32,6 +32,14 @@ Releases follow [Semantic Versioning](https://semver.org), and
 The number is written once, as `__version__` in `ocotillo/__init__.py`. To
 make a release, change it there, move the "Unreleased" notes in the changelog
 under a heading for the new version, commit, and tag the commit `vX.Y.Z`.
+After a change of the number, `uv sync --reinstall-package ocotillo-scheme`
+gives the environment's copy the new one.
+
+Pushing the tag runs the release workflow, which builds the distributions,
+checks the wheel as [continuous integration](#continuous-integration) does,
+and publishes them to PyPI as `ocotillo-scheme`. PyPI trusts the workflow
+`release.yml` in the GitHub environment `pypi` as a publisher of that
+project, so no token is kept.
 
 ## Building the browser REPL
 
@@ -59,7 +67,10 @@ You can supply an independently verified index with `--index Akku-index.scm`.
 ## Continuous integration
 
 GitHub Actions runs `make test` on Python 3.12, 3.13, and 3.14 and exercises
-the built REPL in Chromium on pull requests and pushes to `main`. Successful
+the built REPL in Chromium on pull requests and pushes to `main`. It also
+builds the wheel, installs it outside the checkout in an environment that
+can't be written, and runs `tests/check_wheel.py` with it, which starts the
+REPL and runs programs as an installed `ocotillo` would. Successful
 runs on `main` deploy the tested artifact to GitHub Pages. With the local
 server running, use Chromium to exercise the same page.
 

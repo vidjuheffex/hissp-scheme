@@ -7,6 +7,23 @@ requires-python = ">=3.12,<3.15"
 dependencies = [
     "urllib3>=2.6.3,<3",
 ]
+keywords = ["scheme", "r7rs", "lisp", "compiler", "srfi"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Scheme",
+    "Topic :: Software Development :: Compilers",
+    "Topic :: Software Development :: Interpreters",
+]
+
+[project.urls]
+Homepage = "https://vidjuheffex.github.io/ocotillo/"
+Repository = "https://github.com/vidjuheffex/ocotillo"
+Changelog = "https://github.com/vidjuheffex/ocotillo/blob/main/CHANGELOG.md"
 
 [project.scripts]
 ocotillo = "ocotillo.cli:main"
