@@ -9,9 +9,10 @@ and the libraries it imports are the ones it was compiled with.
 `find` says which module and source file an import names. The bundled
 libraries come first and can't be replaced. Then come the program's own
 directories (`library_path`), whose libraries are modules named for them, as
-`(world terrain)` is `world_terrain`. Last come the directories of installed
-packages (`package_path`), whose libraries get private module names, so that
-no package can take the name of a Python module.
+`(world terrain)` is `world_terrain`, so Python can import them by name.
+Last come the directories of installed packages (`package_path`), whose
+libraries get private module names, so that no package can take the name of
+a Python module.
 
 `discover` works those directories out for a program: from the project
 around it, which is the nearest directory above it with a `[tool.ocotillo]`
@@ -187,6 +188,9 @@ def _project_table(file):
     try:
         table = tomllib.loads(text).get("tool", {}).get("ocotillo")
     except tomllib.TOMLDecodeError as error:
+        # A file that doesn't mention Ocotillo is somebody else's to fix.
+        if "ocotillo" not in text:
+            return None
         raise ValueError(f"{file}: {error}") from None
     if table is None:
         return None
@@ -275,7 +279,9 @@ def find(spec):
                         continue
                 path = path.resolve()
                 name = flat
-                if private or not flat.isidentifier():
+                # A library can be named for one of Python's modules, as
+                # `(random)` is, and mustn't be imported in its place.
+                if private or not flat.isidentifier() or flat in sys.stdlib_module_names:
                     key = sha256(repr((parts, str(path))).encode()).hexdigest()
                     name = SOURCE_LIBRARY_PREFIX + key
                 library = _located[name] = Library(name, path, declaration)
