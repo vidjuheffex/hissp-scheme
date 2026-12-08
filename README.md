@@ -190,3 +190,9 @@ from a hundred to over a thousand times slower than Python.
 - [Benchmarks](docs/benchmarks.md): timings against hand-written Python and Calysto Scheme
 - [Development](docs/development.md): tests, releases, and building the browser REPL
 - [Changelog](CHANGELOG.md)
+
+## License
+
+Ocotillo is released under the [Apache License 2.0](LICENSE). The
+implementation of `(srfi 128)` it bundles is John Cowan's, under the MIT
+license that its files state.

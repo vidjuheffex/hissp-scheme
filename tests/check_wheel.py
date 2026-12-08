@@ -15,7 +15,7 @@ if a run needs anything from the repository or writes beside the package.
 import os
 import subprocess
 import sys
-from importlib.metadata import version
+from importlib.metadata import files, metadata, version
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -97,6 +97,15 @@ def main():
         for command in ("ocotillo", "ocotillo-scheme"):
             expected = f"Ocotillo {version('ocotillo-scheme')}\n"
             check(run(command, "--version") == expected, f"{command} --version")
+
+        check(
+            metadata("ocotillo-scheme")["License-Expression"] == "Apache-2.0 AND MIT",
+            "the license the wheel declares",
+        )
+        check(
+            any(file.name == "LICENSE" for file in files("ocotillo-scheme")),
+            "the wheel has no LICENSE file",
+        )
 
         output = run("ocotillo", input="(+ 1 2)\n")
         check("scm> 3\n" in output, f"the REPL printed:\n{output}")

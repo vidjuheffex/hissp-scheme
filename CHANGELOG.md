@@ -31,6 +31,7 @@ so nothing is built first and no program keeps a list of them.
   import, and a run with `OCOTILLO_PREBUILT=DIR` loads them without their
   sources.
 - `ocotillo.run(path, argv)` and `ocotillo.repl()` in Python.
+- A license: Ocotillo is released under the Apache License 2.0.
 
 ### Changed
 
