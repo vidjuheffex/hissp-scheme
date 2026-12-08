@@ -11,7 +11,10 @@ the pieces Python lacks:
   its continuation is invoked. Once `call_cc` returns, the continuation is
   dead and invoking it raises `ContinuationError`.
 - R7RS dynamic state: `dynamic-wind`, the exception-handler stack, `guard`,
-  error objects, multiple values, and parameter objects.
+  error objects, multiple values, and parameter objects. The handlers and
+  parameter bindings are each thread's own. A thread that runs on behalf of
+  another, as a coroutine's does, puts that one's outside its own with
+  `adopt_dynamic_environment`.
 
 Wrappers are closures, not instances of a class with `__call__`: CPython calls
 Python functions without consuming C stack, but every `__call__` dispatch does,
@@ -293,7 +296,11 @@ class Continuation:
                 "re-entrant continuations are not supported: "
                 "this continuation's call/cc has already returned"
             )
-        if self.thread != threading.get_ident():
+        if self.thread != threading.get_ident() and self.thread not in getattr(
+            _state, "callers", ()
+        ):
+            # A thread running for the one that captured the continuation
+            # (see `adopt_dynamic_environment`) can invoke it too.
             raise ContinuationError(
                 "a continuation can only be invoked on the thread that captured it"
             )
@@ -417,16 +424,30 @@ def _raise_secondary(obj):
         _state.handlers = handlers
 
 
+def _raise_outside(obj, continuable):
+    """Raise `obj` where the thread's own handler stack has run out."""
+    outer = getattr(_state, "outer", None)
+    if outer is None:
+        raise _uncaught(obj)
+    # The thread runs for a caller that waits for it (see
+    # `adopt_dynamic_environment`), so the caller's handlers come next.
+    _state.handlers, _state.outer = outer
+    try:
+        return raise_continuable(obj) if continuable else raise_(obj)
+    finally:
+        _state.handlers, _state.outer = (), outer
+
+
 def raise_(obj):
     if not current_handlers():
-        raise _uncaught(obj)
+        return _raise_outside(obj, False)
     _call_innermost_handler(obj)
     _raise_secondary(obj)
 
 
 def raise_continuable(obj):
     if not current_handlers():
-        raise _uncaught(obj)
+        return _raise_outside(obj, True)
     return _call_innermost_handler(obj)
 
 
@@ -435,7 +456,9 @@ def _default_exception_handler(obj):
 
 
 def current_exception_handler():
-    handlers = current_handlers()
+    handlers, outer = current_handlers(), getattr(_state, "outer", None)
+    while not handlers and outer is not None:
+        handlers, outer = outer
     return handlers[-1] if handlers else _default_exception_handler
 
 
@@ -577,6 +600,9 @@ def parameterize_(thunk, *bindings):
             value = parameter.converter(value)
         converted.append((parameter, value))
     pushed = []
+    # The thread's bindings, innermost first, for `dynamic_environment`.
+    outer = getattr(_state, "bindings", None)
+    _state.bindings = (outer, converted)
     try:
         for parameter, value in converted:
             parameter._stack().append(value)
@@ -585,10 +611,85 @@ def parameterize_(thunk, *bindings):
     finally:
         for parameter in reversed(pushed):
             parameter._stack().pop()
+        _state.bindings = outer
 
 
 def binding(parameter, value):
     return (parameter, value)
+
+
+# ---------------------------------------------------------------------------
+# Running for another thread
+# ---------------------------------------------------------------------------
+
+
+class DynamicEnvironment:
+    """What `dynamic_environment` saw of a thread, for another to adopt."""
+
+    __slots__ = ("threads", "handlers", "adopted", "bindings")
+
+    def __init__(self, threads=(), handlers=None, adopted=(), bindings=None):
+        # The thread, then the threads that wait for it, nearest first.
+        self.threads = threads
+        # `(handler stack, the same of the thread it runs for)`, or None.
+        self.handlers = handlers
+        # The `(parameter, value)` bindings it adopted itself, outermost first.
+        self.adopted = adopted
+        # Its own bindings, as `parameterize_` keeps them.
+        self.bindings = bindings
+
+
+_NO_ENVIRONMENT = DynamicEnvironment()
+
+
+def dynamic_environment():
+    """The calling thread's handlers, parameter bindings and identity."""
+    handlers = current_handlers()
+    outer = getattr(_state, "outer", None)
+    return DynamicEnvironment(
+        (threading.get_ident(), *getattr(_state, "callers", ())),
+        (handlers, outer) if handlers or outer is not None else None,
+        getattr(_state, "adopted", ()),
+        getattr(_state, "bindings", None),
+    )
+
+
+def adopt_dynamic_environment(environment=_NO_ENVIRONMENT):
+    """Run the calling thread within `environment` from here on.
+
+    This is for a thread that runs on behalf of another which waits for it,
+    as the body of a coroutine does for its caller. The handlers and bindings
+    the thread installs itself stay innermost. Outside them come those of
+    `environment`, in place of any adopted before: an object nothing in the
+    thread handles is raised to the environment's handlers, a parameter
+    nothing in the thread binds has the environment's value, and a
+    continuation captured in the environment's thread can be invoked.
+
+    The environment's thread must not run until the calling thread has handed
+    control back to it or adopted another environment.
+    """
+    _state.callers = environment.threads
+    _state.outer = environment.handlers
+    source = (environment.adopted, environment.bindings)
+    previous = getattr(_state, "adopted_from", None)
+    if previous is not None and previous[0] is source[0] and previous[1] is source[1]:
+        return
+    frames = []
+    frame = environment.bindings
+    while frame is not None:
+        frame, bindings = frame
+        frames.append(bindings)
+    adopted = (
+        *environment.adopted,
+        *(binding for bindings in reversed(frames) for binding in bindings),
+    )
+    # Each parameter's stack holds the adopted values beneath the thread's own.
+    for parameter, _ in getattr(_state, "adopted", ()):
+        del parameter._stack()[0]
+    for parameter, value in reversed(adopted):
+        parameter._stack().insert(0, value)
+    _state.adopted = adopted
+    _state.adopted_from = source
 
 
 def case_lambda(arities, *procedures):

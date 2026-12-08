@@ -211,8 +211,8 @@
   `"str"`, `1/2`, `#(1 2)`, `(a . b)`).
 - Rest parameters: dotted and variadic `define`/`lambda` forms bind Scheme
   `Pair` lists, not Python tuples.
-- Bundled SRFIs include 1, 18, 27, 28, 64, 69, 128, 132, 151, 160, 170,
-  177, 180, 192 and 215.
+- Bundled SRFIs include 1, 18, 27, 28, 64, 69, 128, 132, 151, 158, 160,
+  170, 177, 180, 192 and 215.
 
 ## Partial or intentionally explicit errors
 
@@ -230,7 +230,8 @@
   running (early exit, breaking out of loops, non-local return). Invoking it
   after that `call/cc` has returned, or from another thread, raises
   `ContinuationError`. Generators and coroutines built on re-entering
-  continuations aren't supported.
+  continuations aren't supported. `make-coroutine-generator` in
+  [`(srfi 158)`](libraries.md#srfis) makes coroutine generators another way.
 - The procedure passed to `call/cc` isn't called in tail position, because the
   frame that catches the escape has to stay live.
 - Non-tail recursion still uses the Python stack. Importing the runtime

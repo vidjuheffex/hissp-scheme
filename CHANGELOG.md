@@ -9,6 +9,17 @@ minor number and anything else raises the patch number.
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-08
+
+### Added
+
+- `(srfi 158)`, generators and accumulators. A procedure given to
+  `make-coroutine-generator` can call `yield` from anywhere. It runs on a
+  thread of its own, in the dynamic environment of the call it is answering.
+  [Libraries](docs/libraries.md#srfis) says where the thread shows. An
+  import of `(srfi 158)` now finds this library ahead of one installed by
+  Akku.
+
 ## [0.2.0] - 2026-12-08
 
 Install it, run it: a program's libraries are compiled as it imports them,
@@ -82,6 +93,7 @@ First release.
 - The feature identifiers `ocotillo` and `ocotillo-0.1.0`, and
   `scheme-repl --version`.
 
-[Unreleased]: https://github.com/vidjuheffex/ocotillo/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/vidjuheffex/ocotillo/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/vidjuheffex/ocotillo/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/vidjuheffex/ocotillo/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/vidjuheffex/ocotillo/releases/tag/v0.1.0

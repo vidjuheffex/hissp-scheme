@@ -27,7 +27,7 @@ Releases follow [Semantic Versioning](https://semver.org), and
 
 `ocotillo --version` prints the version, Python reads it as
 `ocotillo.__version__`, and Scheme sees it as a feature identifier, so
-`(cond-expand (ocotillo-0.2.0 ...))` selects code for one release.
+`(cond-expand (ocotillo-0.2.1 ...))` selects code for one release.
 
 The number is written once, as `__version__` in `ocotillo/__init__.py`. To
 make a release, change it there, move the "Unreleased" notes in the changelog

@@ -212,6 +212,16 @@ print("Chain released")
         (file-info-directory? (file-info "/tmp" #t)) (read-u8 port)))`);
   assert.match(await transcript.textContent(), /\(0 0 \(-5 7\) #t 43\)\n$/);
 
+  // The browser's Python has no threads, which a coroutine generator needs.
+  await enter(`(import (srfi 158))
+(list (generator->list (gmap + (make-range-generator 0 3) (generator 10 20 30)))
+      (guard (e (#t (error-object-message e)))
+        ((make-coroutine-generator (lambda (yield) (yield 1))))))`);
+  assert.match(
+    await transcript.textContent(),
+    /\(\(10 21 32\) "make-coroutine-generator runs its procedure on a thread, and this Python can't start one"\)\n$/,
+  );
+
   // Restart must also work while Scheme owns the worker's event loop.
   await input.fill("(let loop () (loop))");
   await input.press("Enter");

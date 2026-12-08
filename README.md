@@ -13,7 +13,7 @@
 ## What it is
 
 Ocotillo is a Scheme for the Python runtime. It has the R7RS-small libraries,
-hygienic macros, proper tail calls, and fifteen bundled SRFIs. A Scheme
+hygienic macros, proper tail calls, and sixteen bundled SRFIs. A Scheme
 library is a Python module, so Scheme imports Python packages and Python
 imports Scheme libraries directly.
 
@@ -158,7 +158,7 @@ Python, and Ocotillo compiles each program to Python.
 | Standard `syntax-rules` | No, a pattern language of its own | Yes |
 | R7RS libraries | No | Yes |
 | Akku packages | No | Yes |
-| SRFIs | None documented | Fifteen bundled, others from Akku |
+| SRFIs | None documented | Sixteen bundled, others from Akku |
 | Compiled user modules | In memory, by its JIT | Yes, as Python modules |
 | Python interoperability | Yes | Yes, and Python imports Scheme libraries |
 | Proper tail calls | Yes | Yes |
