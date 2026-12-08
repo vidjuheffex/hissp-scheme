@@ -518,7 +518,7 @@ def _load(module, library):
             raise ImportError(f"{name} is no longer in {file.parent}", name=name)
         key = _current(library, file)
         if key is None:
-            with _build_lock(file.parent):
+            with _build_lock(file):
                 # Another process may have compiled it while this one waited.
                 key = _current(library, file)
                 if key is None:
@@ -652,71 +652,52 @@ def _replace(file, data):
         raise
 
 
-# How many seconds to wait for another process to finish compiling.
-_LOCK_WAIT = 10
-_lock_guard = threading.Lock()
-# For each directory locked, the open lock file and how many hold it.
-_locks: dict[Path, list] = {}
+# How many seconds to wait for another process that is compiling a library.
+_LOCK_WAIT = 60
 
 
 @contextmanager
-def _build_lock(directory):
-    """Keep other processes from compiling into `directory` meanwhile.
+def _build_lock(file):
+    """Wait for another process that is compiling the library of `file`.
 
-    The threads of this process hold the lock together. One that waited for
-    another to release it could wait for ever, since the other may be waiting
-    for a module that this one is importing. A process can be waited for in
-    the same way, by one that started it while a library ran, so the wait
-    for another process ends after a while and the library is compiled twice.
+    Whoever gets the lock looks again for what the other compiled. The lock
+    saves work and isn't needed to be right, since files are replaced whole
+    and checked when read. So the wait ends after a while, as it must when
+    the other process is itself waiting for this one, and a platform without
+    locks does without.
     """
-    with _lock_guard:
-        held = _locks.get(directory)
-        if held is None:
-            held = _locks[directory] = [_lock_file(directory), 0]
-        held[1] += 1
     try:
-        yield
-    finally:
-        with _lock_guard:
-            held[1] -= 1
-            if not held[1]:
-                del _locks[directory]
-                if held[0] is not None:
-                    held[0].close()  # Closing the file releases the lock.
-
-
-def _lock_file(directory):
-    try:
-        directory.mkdir(parents=True, exist_ok=True)
-        lock = (directory / ".lock").open("a+b")
+        _manifest(file).parent.mkdir(parents=True, exist_ok=True)
+        lock = _manifest(file).with_suffix(".lock").open("a+b")
     except OSError:
-        return None
-    # The lock saves work and isn't needed to be right: files are replaced
-    # whole and checked when read. So a platform without one does without.
-    try:
-        if os.name == "nt":
-            import msvcrt
-
-            def acquire():
-                lock.seek(0)
-                msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
-        else:
-            import fcntl
-
-            def acquire():
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except ImportError:
-        return lock
-    deadline = time.monotonic() + _LOCK_WAIT
-    while True:
+        yield
+        return
+    with lock:  # Closing the file releases the lock.
         try:
-            acquire()
-            return lock
-        except OSError as error:
-            busy = isinstance(error, (BlockingIOError, PermissionError))
-            if not busy or time.monotonic() > deadline:
-                return lock
-        time.sleep(0.01)
+            if os.name == "nt":
+                import msvcrt
+
+                def acquire():
+                    lock.seek(0)
+                    msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+
+                def acquire():
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except ImportError:
+            acquire = None
+        deadline = time.monotonic() + _LOCK_WAIT
+        while acquire is not None:
+            try:
+                acquire()
+                break
+            except OSError as error:
+                busy = isinstance(error, (BlockingIOError, PermissionError))
+                if not busy or time.monotonic() > deadline:
+                    break
+            time.sleep(0.01)
+        yield
 
 
 # ---------------------------------------------------------------------------

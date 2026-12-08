@@ -135,7 +135,7 @@ class BuildCacheTests(unittest.TestCase):
             def compiled():
                 return {
                     file.stem: file.stat().st_mtime_ns
-                    for file in (root / ".scheme-build" / ".manifest").iterdir()
+                    for file in (root / ".scheme-build" / ".manifest").glob("*.json")
                 }
 
             self.assertEqual(run(), "12")
