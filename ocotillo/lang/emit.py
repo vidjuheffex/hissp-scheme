@@ -48,7 +48,7 @@ import re
 
 from ocotillo import names
 from ocotillo.lang import ir
-from ocotillo.lang.syntax import shared_parts
+from ocotillo.lang.syntax import Alias, FreshEnv, ModuleEnv, shared_parts
 from ocotillo.runtime.pairs import Pair
 from ocotillo.runtime.symbols import Symbol
 from ocotillo.runtime.text import Character, MutableString
@@ -111,13 +111,15 @@ def _last(items):
     return ast.Subscript(ast.Tuple(items, ast.Load()), ast.Constant(-1), ast.Load())
 
 
-def _data(value):
+def _data(value, identifier=None):
     """The syntax tree of a Python literal made of tuples, lists, and constants."""
     kind = value.__class__
     if kind is tuple:
-        return ast.Tuple([_data(item) for item in value], ast.Load())
+        return ast.Tuple([_data(item, identifier) for item in value], ast.Load())
     if kind is list:
-        return ast.List([_data(item) for item in value], ast.Load())
+        return ast.List([_data(item, identifier) for item in value], ast.Load())
+    if kind is Alias:
+        return identifier(value)
     return ast.Constant(value)
 
 
@@ -327,14 +329,17 @@ class _Scope:
 class Emitter:
     """Compiles the nodes of one module's top-level forms."""
 
-    def __init__(self, module):
+    def __init__(self, module, *, immediate=False):
         self.module = module
+        self.immediate = immediate
+        self.syntax_constants = {}
         # The (line, column) of an offset in the source being compiled.
         self.locate = None
         # The constants this emitter has given the module, and the ones of
         # the form being compiled.
         self.defined = set()
         self.new = {}
+        self.syntax_frames = []
         self.scopes = []
         self.scope = None
         # Definitions to write before the statement being compiled.
@@ -386,6 +391,7 @@ class Emitter:
     def _begin(self, node):
         self._capture(node, None, None)
         self.new = {}
+        self.syntax_frames = []
         self.scopes = []
         self.scope = self._scope(None)
         self.pending = []
@@ -409,11 +415,14 @@ class Emitter:
             if declarations:
                 start = 1 if scope.documented else 0
                 scope.function.body[start:start] = declarations
+        # Allocate all lexical frames and marks before filling their bindings.
+        # A local macro can introduce a binding marked with its own frame.
+        frames = [ast.Expr(self._syntax_frame(env)) for env in self.syntax_frames]
         constants = [ast.Assign([_store(name)], value) for name, value in self.new.items()]
         self.defined.update(self.new)
         self.fixups = []
         self.scopes = []
-        return constants + statements
+        return constants + frames + statements
 
     # -- Which variables closures capture -----------------------------------
 
@@ -604,6 +613,13 @@ class Emitter:
             return ast.Constant(value)
         if kind is float and math.isfinite(value):
             return ast.Constant(value)
+        if kind is Alias:
+            introduced = self.module.aliases.get(value)
+            if introduced is not None:
+                return _call(self._runtime("ocotillo.lang.syntax", "_introduced"),
+                             ast.Constant(introduced), self._syntax_env(self.module))
+            return _call(self._runtime("ocotillo.lang.syntax", "Alias"),
+                         self._literal(value.symbol), self._syntax_mark(value.mark))
         if kind is Symbol:
             spelling = str(value)
             return self._constant(
@@ -706,6 +722,87 @@ class Emitter:
         value = self.emit(node)
         self.flush(out)
         return value
+
+    def _syntax_constant(self, value, stem, build):
+        """Keep the live lexical object now and emit its initializer for cache loads."""
+        name = self.syntax_constants.get(value)
+        if name is None:
+            prefix = CONSTANT_PREFIX + "live_" if self.immediate else CONSTANT_PREFIX
+            name = self.syntax_constants[value] = self._fresh(prefix, stem)
+        if self.immediate:
+            self.module.globals[name] = value
+            return _load(name)
+
+        def initializer():
+            # Consume the compiler's value once. Re-executing the generated
+            # module later must recreate its scopes from its own definitions.
+            live = ast.Constant(name + "_live")
+            self.module.globals[live.value] = value
+            pop = ast.Attribute(self._globals(), "pop", ast.Load())
+            return ast.IfExp(ast.Compare(live, [ast.In()], [self._globals()]),
+                             _call(pop, live), build())
+
+        return self._constant(name, initializer)
+
+    def _syntax_mark(self, mark):
+        color = ast.Constant(None)
+        if mark.color is not None:
+            color = self._syntax_constant(
+                mark.color, "color", lambda: _call(_python("builtins", ("object",)))
+            )
+        return self._syntax_constant(
+            mark, "mark", lambda: _call(
+                self._runtime("ocotillo.lang.syntax", "Mark"), self._syntax_env(mark.env), color
+            )
+        )
+
+    def _syntax_env(self, env):
+        """Emit the lexical context needed by a syntax literal in cached Python."""
+        if env is None:
+            return ast.Constant(None)
+        if env is self.module:
+            return _call(self._runtime("ocotillo.lang.syntax", "ModuleEnv", "of"), self._globals())
+        if isinstance(env, FreshEnv):
+            return self._syntax_constant(
+                env, "fresh", lambda: _call(self._runtime("ocotillo.lang.syntax", "FreshEnv"))
+            )
+        if isinstance(env, ModuleEnv):
+            return _call(self._runtime("ocotillo.lang.syntax", "module_env"), ast.Constant(env.name))
+        # An immediately evaluated transformer can see bindings added later
+        # to an empty frame by letrec-syntax or an internal definition.
+        if not self.immediate and not env.bindings:
+            return self._syntax_env(env.parent)
+        name = self.syntax_constants.get(env)
+        initialize = not self.immediate and name not in self.defined and name not in self.new
+        scope = self._syntax_constant(
+            env, "syntax_scope", lambda: _call(
+                self._runtime("ocotillo.lang.syntax", "Env"), self._syntax_env(env.parent)
+            )
+        )
+        if initialize:
+            self.syntax_frames.append(env)
+        return scope
+
+    def _syntax_frame(self, env):
+        # During expansion the live frame contains the compiler's actual local
+        # variables. On cache load, rebuild the lexical names and local macros.
+        scope = _load(self.syntax_constants[env])
+        variables = [self._literal(key) for key, value in env.bindings.items()
+                     if isinstance(value, ir.Variable)]
+        definitions = []
+        from ocotillo.lang.expand import SyntaxParameter
+
+        for key, spec, recursive in env.definitions or ():
+            definitions.append(ast.Tuple([
+                self._literal(key), self._literal(spec), ast.Constant(recursive),
+                ast.Constant(isinstance(env.get(key), SyntaxParameter)),
+            ], ast.Load()))
+        return _call(self._runtime(_EXPAND, "restore_syntax_frame"), scope,
+                     ast.Tuple(variables, ast.Load()), ast.Tuple(definitions, ast.Load()))
+
+    def _syntax_template(self, node):
+        return _call(self._runtime(_EXPAND, "syntax_template"), self._literal(node.datum),
+                     self._syntax_env(node.env))
 
     def _const(self, node):
         return self._literal(node.value)
@@ -988,7 +1085,7 @@ class Emitter:
                 _python(_EXPAND, ("define_syntax",)),
                 self._globals(),
                 ast.Constant(node.name),
-                _data(node.rules),
+                _data(node.rules, self._literal),
             )
         # What kind of macro it is, where it isn't the plain kind.
         call.keywords = [
@@ -1281,6 +1378,7 @@ class Emitter:
 
 _EMIT = {
     ir.Const: Emitter._const,
+    ir.SyntaxTemplate: Emitter._syntax_template,
     ir.Python: Emitter._python_literal,
     ir.LocalRef: Emitter._local_ref,
     ir.GlobalRef: Emitter._global_ref,

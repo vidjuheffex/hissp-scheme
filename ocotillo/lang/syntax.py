@@ -49,12 +49,18 @@ MISSING = object()
 
 
 class Mark:
-    """One macro expansion, and the environment its macro was defined in."""
+    """Lexical context plus the identity of the expansion introducing a name.
 
-    __slots__ = ("env",)
+    Marks with the same color introduce matching binders, even when their
+    syntax templates were written in different lexical environments. A neutral
+    mark (color None) records only the lexical context of written syntax.
+    """
 
-    def __init__(self, env):
+    __slots__ = ("env", "color")
+
+    def __init__(self, env, color=MISSING):
         self.env = env
+        self.color = object() if color is MISSING else color
 
 
 class Alias:
@@ -63,19 +69,17 @@ class Alias:
     Two aliases of one symbol from one expansion are the same identifier.
     """
 
-    __slots__ = ("symbol", "mark", "_hash")
+    __slots__ = ("symbol", "mark", "binding_key", "_hash")
 
     def __init__(self, symbol, mark):
         self.symbol = symbol
         self.mark = mark
-        self._hash = hash((symbol, id(mark)))
+        key = symbol.binding_key if symbol.__class__ is Alias else symbol
+        self.binding_key = key if mark.color is None else (key, mark.color)
+        self._hash = hash(self.binding_key)
 
     def __eq__(self, other):
-        return (
-            other.__class__ is Alias
-            and self.mark is other.mark
-            and self.symbol == other.symbol
-        )
+        return other.__class__ is Alias and self.binding_key == other.binding_key
 
     def __hash__(self):
         return self._hash
@@ -403,13 +407,20 @@ class Env:
     the transformer each syntax parameter it adjusts has there.
     """
 
-    __slots__ = ("parent", "bindings", "local", "parameters")
+    __slots__ = ("parent", "bindings", "local", "parameters", "definitions")
 
     def __init__(self, parent, local=True):
         self.parent = parent
         self.bindings = {}
         self.local = local
         self.parameters = None
+        self.definitions = None
+
+    def define_macro(self, identifier, macro, spec, recursive):
+        self.bind(identifier, macro)
+        if self.definitions is None:
+            self.definitions = []
+        self.definitions.append((identifier, spec, recursive))
 
     def get(self, identifier):
         return self.bindings.get(identifier)
@@ -519,6 +530,8 @@ class ModuleEnv:
         # whether a `define-library` of the module is being compiled.
         self.assigned = set()
         self.declaring = False
+        # Original bindings of imported variables, including renamed imports.
+        self.origins = {}
         # Top-level definitions of identifiers that a macro introduced. Each
         # has a variable of its own, under a fresh name.
         self.aliases = {}
@@ -627,6 +640,7 @@ class ModuleEnv:
         a library, or a value from Python. Returns whether it was one.
         """
         globals = self.globals
+        self.origins.pop(name, None)
         found = self.macros.pop(name, None) is not None
         homes = globals.get(IMPORTED_HOMES)
         if homes and homes.pop(name, None) is not None:
@@ -650,6 +664,17 @@ class ModuleEnv:
         return binding is not None and not binding.assigned
 
 
+class FreshEnv(ModuleEnv):
+    """The private unbound names of a generated identifier."""
+
+    def __init__(self):
+        super().__init__({})
+        self.globals[MACROS] = SimpleNamespace()
+
+    def get(self, identifier):
+        return None if isinstance(identifier, Alias) else Global(self, str(identifier))
+
+
 def lookup(identifier, env):
     """What `identifier` means in `env`: a variable, a macro, or a core form."""
     while True:
@@ -670,9 +695,17 @@ def same_binding(first, first_env, second, second_env):
     a = lookup(first, first_env)
     b = lookup(second, second_env)
     if a.__class__ is Global:
-        # Two variables no library has bound are the same if they're spelled
-        # alike, which is how `else` and `=>` match across modules.
-        return b.__class__ is Global and a.name == b.name
+        if b.__class__ is not Global:
+            return False
+        if a.module is b.module and a.name == b.name:
+            return True
+        if isinstance(a.module, FreshEnv) or isinstance(b.module, FreshEnv):
+            return False
+        if (a.value() is MISSING and b.value() is MISSING
+                and a.name not in a.module.upcoming and b.name not in b.module.upcoming):
+            return a.name == b.name
+        return (a.module.origins.get(a.name, (a.module, a.name))
+                == b.module.origins.get(b.name, (b.module, b.name)))
     return a is b
 
 
@@ -686,25 +719,23 @@ def same_binding(first, first_env, second, second_env):
 # a Python list with a tag, which no Scheme datum encodes to.
 
 
-def encode(datum, module, marks=None):
-    """Python literal data that `decode` turns back into `datum`.
+def encode(datum, module):
+    """Compact rule data, with lexical aliases for the emitter to preserve.
 
     `module` is the environment of the module being compiled, where the
     result will be decoded.
     """
-    if marks is None:
-        marks = {}
     kind = datum.__class__
     if kind is Symbol:
         return str(datum)
     if kind is Pair:
         items = []
         while datum.__class__ is Pair:
-            items.append(encode(datum.car, module, marks))
+            items.append(encode(datum.car, module))
             datum = datum.cdr
         if null_q(datum):
             return tuple(items)
-        return ["dotted", tuple(items), encode(datum, module, marks)]
+        return ["dotted", tuple(items), encode(datum, module)]
     if kind is tuple and not datum:
         return ()
     if kind is Alias:
@@ -712,16 +743,8 @@ def encode(datum, module, marks=None):
         if name is not None:
             # The module defined this very identifier at top level.
             return ["global", name]
-        home = datum.mark.env
-        if home.__class__ is not ModuleEnv:
-            # A local macro's identifier can't outlive the form it's in.
-            return encode(datum.symbol, module, marks)
-        return [
-            "alias",
-            encode(datum.symbol, module, marks),
-            None if home is module else home.name,
-            marks.setdefault(id(datum.mark), len(marks)),
-        ]
+        # The emitter reconstructs its lexical frame and its expansion mark.
+        return datum
     if kind is bool or datum is None or kind is int:
         return datum
     if kind is float:
@@ -733,7 +756,7 @@ def encode(datum, module, marks=None):
     if kind is Character:
         return ["character", datum.value]
     if kind is list:
-        return ["vector", *(encode(item, module, marks) for item in datum)]
+        return ["vector", *(encode(item, module) for item in datum)]
     if kind is bytearray:
         return ["bytevector", bytes(datum)]
     return ["number", _number_text(datum)]

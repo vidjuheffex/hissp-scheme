@@ -22,6 +22,7 @@ next iteration.
 
 from __future__ import annotations
 
+import inspect
 import math
 import sys
 from contextvars import ContextVar
@@ -33,6 +34,7 @@ from ocotillo.lang.syntax import (
     MISSING,
     Alias,
     Env,
+    FreshEnv,
     Global,
     Mark,
     ModuleEnv,
@@ -336,6 +338,8 @@ class SyntaxRules:
         if kind is Symbol or kind is Alias:
             value = bindings.get(template, MISSING)
             if value is MISSING:
+                if self._ellipsis_q(template):
+                    raise SyntaxError("misplaced ellipsis in syntax template")
                 if "." in (template if kind is Symbol else root(template)):
                     attribute = self._attribute(template, bindings)
                     if attribute is not None:
@@ -556,10 +560,12 @@ class _Seal:
       template's user wrote that one.
     """
 
-    __slots__ = ("mark", "keyword", "sealed", "injected", "originals")
+    __slots__ = ("mark", "keyword", "sealed", "injected", "originals", "low_level", "output_mark")
 
-    def __init__(self, keyword, use_env):
+    def __init__(self, keyword, use_env, low_level=False):
+        self.low_level = low_level
         self.mark = Mark(use_env)
+        self.output_mark = Mark(None, self.mark.color) if low_level else None
         self.keyword = keyword
         self.sealed = {}
         self.injected = {}
@@ -582,6 +588,8 @@ class _Seal:
             return sealed
 
     def _seal_leaf(self, datum):
+        if self.low_level and datum.__class__ is Alias:
+            return Alias(datum, self.mark)
         if datum.__class__ is Symbol:
             alias = self.sealed.get(datum)
             if alias is None:
@@ -592,11 +600,8 @@ class _Seal:
     def _seal(self, datum, seen):
         """`seal` for a form that no pair or vector is in twice, which `seen` tells."""
         kind = datum.__class__
-        if kind is Symbol:
-            alias = self.sealed.get(datum)
-            if alias is None:
-                alias = self.sealed[datum] = Alias(datum, self.mark)
-            return alias
+        if kind is Symbol or kind is Alias:
+            return self._seal_leaf(datum)
         if kind is Pair:
             pairs = []
             while datum.__class__ is Pair:
@@ -644,9 +649,16 @@ class _Seal:
     def _open_leaf(self, datum):
         kind = datum.__class__
         if kind is Symbol:
+            if self.low_level:
+                raise SyntaxError(f"a low-level transformer returned a raw symbol: {source(datum)}")
             return self.inject(datum)
         if kind is Alias:
-            return datum.symbol if datum.mark is self.mark else datum
+            if datum.mark is self.mark:
+                return datum.symbol
+            if self.low_level:
+                # A new mark for every introduction, including syntax saved
+                # before this expansion. Input identifiers cancel the input mark.
+                return Alias(datum, self.output_mark)
         return datum
 
     def _original(self, part):
@@ -659,10 +671,8 @@ class _Seal:
     def _open(self, datum, seen):
         """`open` for output that no pair or vector is in twice, which `seen` tells."""
         kind = datum.__class__
-        if kind is Symbol:
-            return self.inject(datum)
-        if kind is Alias:
-            return datum.symbol if datum.mark is self.mark else datum
+        if kind is Symbol or kind is Alias:
+            return self._open_leaf(datum)
         if kind is Pair:
             pairs = []
             while datum.__class__ is Pair:
@@ -706,17 +716,18 @@ class _Seal:
         return datum
 
 
-class ExplicitRenaming:
-    """What `er-macro-transformer` returns: a transformer, which a keyword can be given.
+class ProceduralTransformer:
+    """A transformer procedure with its calling convention and assignment behavior.
 
     `variable` says that `make-variable-transformer` made it, so that a
     `set!` of its keyword is a use of the macro too.
     """
 
-    __slots__ = ("procedure", "variable")
+    __slots__ = ("procedure", "variable", "low_level")
 
-    def __init__(self, procedure, variable=False):
+    def __init__(self, procedure, variable=False, low_level=False):
         self.procedure = procedure
+        self.low_level = low_level
         self.variable = variable
 
     def __repr__(self):
@@ -727,16 +738,35 @@ def er_macro_transformer(procedure):
     """The transformer whose expansions `procedure` computes (SRFI 211)."""
     if not callable(procedure):
         raise TypeError(f"er-macro-transformer expected a procedure, got {source(procedure)}")
-    return ExplicitRenaming(procedure)
+    return ProceduralTransformer(procedure)
+
+
+def _unary_transformer(procedure):
+    if not callable(procedure):
+        return False
+    if control_runtime.is_trampoline(procedure):
+        procedure = procedure._scheme_raw
+    try:
+        signature = inspect.signature(procedure)
+    except (ValueError, TypeError):
+        # Some Python procedures expose no signature. Calling one checks it.
+        return True
+    try:
+        signature.bind(None)
+    except TypeError:
+        return False
+    return True
 
 
 def make_variable_transformer(transformer):
     """`transformer` as one that is also used for a `set!` of its keyword (SRFI 211)."""
-    if transformer.__class__ is not ExplicitRenaming:
+    if _unary_transformer(transformer):
+        return ProceduralTransformer(transformer, variable=True, low_level=True)
+    if transformer.__class__ is not ProceduralTransformer:
         raise TypeError(
             f"make-variable-transformer expected a transformer, got {source(transformer)}"
         )
-    return ExplicitRenaming(transformer.procedure, True)
+    return ProceduralTransformer(transformer.procedure, True, transformer.low_level)
 
 
 def identifier_symbol(identifier):
@@ -763,6 +793,67 @@ def construct_identifier(identifier, symbol):
 
 
 _transformer_use_env = ContextVar("transformer_use_env", default=None)
+_expansion_color = ContextVar("expansion_color", default=None)
+
+
+def syntax_identifier_q(value):
+    """Recognize an identifier carrying lexical context, as exposed to Scheme."""
+    return value.__class__ is Alias
+
+
+def unwrap_syntax(value):
+    """Ocotillo represents compound syntax as ordinary pairs and vectors."""
+    if value.__class__ is Symbol:
+        raise TypeError("unwrap-syntax expected a syntax object")
+    return value
+
+
+def bound_identifier_eq(first, second):
+    """Whether a binder for one identifier would capture the other."""
+    if not (syntax_identifier_q(first) and syntax_identifier_q(second)):
+        raise TypeError("bound-identifier=? expected two syntax identifiers")
+    return first == second
+
+
+def free_identifier_eq(first, second):
+    """Whether the identifiers denote the same lexical binding."""
+    if not (syntax_identifier_q(first) and syntax_identifier_q(second)):
+        raise TypeError("free-identifier=? expected two syntax identifiers")
+    env = _transformer_use_env.get()
+    return same_binding(first, env, second, env)
+
+
+def generate_identifier(symbol=intern("tmp")):
+    """Make an identifier with a private, initially unbound name."""
+    if symbol.__class__ is not Symbol:
+        raise TypeError("generate-identifier expected a symbol")
+    return Alias(symbol, Mark(FreshEnv()))
+
+
+def restore_syntax_frame(frame, variables, definitions):
+    """Recreate a compiled template's lexical bindings when loading its library."""
+    from ocotillo.lang.module import Session
+
+    if frame.bindings:
+        return
+    for identifier in variables:
+        frame.bind(identifier, ir.Variable(root(identifier)))
+    if definitions:
+        module = module_of(frame)
+        session = Session(module.globals)
+        expander = Expander(module, evaluate=lambda node: session._value(node, "<syntax>"))
+        for identifier, spec, recursive, parameter in definitions:
+            name = source(identifier)
+            macro = expander.transformer(spec, frame if recursive else frame.parent, name)
+            if parameter:
+                macro = SyntaxParameter(name, macro)
+            frame.define_macro(identifier, macro, spec, recursive)
+
+
+def syntax_template(template, env):
+    """Introduce template identifiers together, in their written context."""
+    mark = Mark(env, _expansion_color.get())
+    return copy_graph(template, lambda item: Alias(item, mark) if identifier_q(item) else item)
 
 
 def declaration_module():
@@ -774,9 +865,10 @@ def declaration_module():
 
 
 class Transformer:
-    """A macro whose expansion a procedure computes: a keyword's `ExplicitRenaming`.
+    """A procedural transformer installed as a macro in its definition environment.
 
-    The procedure gets the form, a `rename` procedure and a `compare`
+    A low-level procedure receives just the syntax object. An explicit-renaming
+    procedure gets the form, a `rename` procedure and a `compare`
     procedure, and returns the form to expand instead, as SRFI 211 has it:
 
     - The identifiers of the form aren't symbols (see `_Seal`), so the
@@ -789,9 +881,10 @@ class Transformer:
       meaning what it does where the keyword was written.
     """
 
-    __slots__ = ("name", "env", "procedure", "variable")
+    __slots__ = ("name", "env", "procedure", "variable", "low_level")
 
-    def __init__(self, name, env, procedure, variable=False):
+    def __init__(self, name, env, procedure, variable=False, low_level=False):
+        self.low_level = low_level
         self.name = name
         self.env = env
         self.procedure = procedure
@@ -812,7 +905,7 @@ class Transformer:
     def _transcribe(self, form, use_env, keyword):
         mark = Mark(self.env)
         renames = {}
-        seal = _Seal(keyword, use_env)
+        seal = _Seal(keyword, use_env, self.low_level)
 
         def rename(datum):
             kind = datum.__class__
@@ -836,9 +929,15 @@ class Transformer:
             return same_binding(first, use_env, second, use_env)
 
         token = _transformer_use_env.set(use_env)
+        color = _expansion_color.set(None if self.low_level else mark.color)
         try:
-            result = self.procedure(seal.seal(form), rename, compare)
+            sealed = seal.seal(form)
+            if self.low_level:
+                result = self.procedure(sealed)
+            else:
+                result = self.procedure(sealed, rename, compare)
         finally:
+            _expansion_color.reset(color)
             _transformer_use_env.reset(token)
         return seal.open(result)
 
@@ -897,12 +996,14 @@ def define_syntax(globals, name, data, identifier=False, parameter=False):
 
 def _macro_of(name, env, transformer):
     """The macro of a keyword `name` given `transformer` in `env`."""
-    if transformer.__class__ is not ExplicitRenaming:
+    if _unary_transformer(transformer):
+        return Transformer(name, env, transformer, low_level=True)
+    if transformer.__class__ is not ProceduralTransformer:
         raise SyntaxError(
-            f"{name}: a transformer must be syntax-rules, identifier-syntax or "
-            f"the value of er-macro-transformer, got {source(transformer)}"
+            f"{name}: a transformer must be syntax-rules, identifier-syntax, "
+            f"a one-argument procedure, or a transformer object, got {source(transformer)}"
         )
-    return Transformer(name, env, transformer.procedure, transformer.variable)
+    return Transformer(name, env, transformer.procedure, transformer.variable, transformer.low_level)
 
 
 def define_transformer(globals, name, transformer, parameter=False):
@@ -1275,6 +1376,16 @@ class Expander:
             return ir.Const(strip(form))
         return ir.Const(form)
 
+    @staticmethod
+    def _check_local_scope(identifier, variable, env):
+        """Reject a syntax object referring to a local outside its binding form."""
+        if identifier.__class__ is Alias:
+            while env.__class__ is Env:
+                if variable in env.bindings.values():
+                    return
+                env = env.parent
+            raise SyntaxError(f"identifier out of context: {source(identifier)}")
+
     def _reference(self, identifier, env, tail=False, loop=None):
         how = self.access(identifier)
         if how is not None:
@@ -1282,6 +1393,7 @@ class Expander:
         binding = lookup(identifier, env)
         kind = binding.__class__
         if kind is ir.Variable:
+            self._check_local_scope(identifier, binding, env)
             binding.references += 1
             return ir.LocalRef(binding)
         if kind is Global:
@@ -1298,6 +1410,8 @@ class Expander:
     def _global(self, identifier, binding, env):
         name = binding.name
         module = binding.module
+        if isinstance(module, FreshEnv):
+            raise SyntaxError(f"unbound generated identifier: {source(identifier)}")
         if not name.isidentifier():
             raise SyntaxError(f"invalid identifier: {source(identifier)}")
         home = module.home(name)
@@ -1465,10 +1579,11 @@ class Expander:
                     variables.append(variable)
                     items.append((form, variable, value, False, None))
             elif binding is DEFINE_SYNTAX or binding is DEFINE_SYNTAX_PARAMETER:
-                identifier, macro = self._parse_define_syntax(form, frame, binding)
+                identifier, spec = self._syntax_definition(form, binding)
+                macro = self.transformer(spec, frame, source(identifier))
                 if binding is DEFINE_SYNTAX_PARAMETER:
                     macro = SyntaxParameter(macro.name, macro)
-                frame.bind(identifier, macro)
+                frame.define_macro(identifier, macro, spec, True)
             else:
                 expressions = True
                 items.append(
@@ -1574,10 +1689,6 @@ class Expander:
             raise SyntaxError(f"{keyword.name} requires a name and a transformer")
         self._variable_name(identifier, "a macro")
         return identifier, spec
-
-    def _parse_define_syntax(self, form, env, keyword):
-        identifier, spec = self._syntax_definition(form, keyword)
-        return identifier, self.transformer(spec, env, source(identifier))
 
     def transformer(self, spec, env, name):
         """The macro of a keyword `name` whose transformer is `spec` in `env`."""
@@ -1966,6 +2077,15 @@ def _quote(x, form, env, tail, loop):
     return ir.Const(strip(datum))
 
 
+def _syntax(x, form, env, tail, loop):
+    (template,) = _arguments(form, "syntax", 1, 1)
+    if cyclic_q(template):
+        raise SyntaxError("a syntax template cannot contain a cycle")
+    rules = SyntaxRules("syntax", env)
+    template = rules._instantiate(template, {}, lambda identifier: identifier)
+    return ir.SyntaxTemplate(template, env)
+
+
 def _quasiquote(x, form, env, tail, loop):
     (template,) = _arguments(form, "quasiquote", 1, 1)
     return _quasi(x, template, 1, env, set())
@@ -2078,6 +2198,7 @@ def _set(x, form, env, tail, loop):
         return x.expand(binding.assign(form, env), env, tail, loop)
     value = x.expand(value, env)
     if kind is ir.Variable:
+        x._check_local_scope(target, binding, env)
         binding.references += 1
         binding.assigned = True
         return ir.SetLocal(binding, value)
@@ -2087,6 +2208,8 @@ def _set(x, form, env, tail, loop):
     if not name.isidentifier():
         raise SyntaxError(f"set!: invalid identifier {source(target)}")
     module = binding.module
+    if isinstance(module, FreshEnv):
+        raise SyntaxError(f"set!: unbound generated identifier: {source(target)}")
     home = module.home(name)
     if home is not None:
         # An import shares a variable that its library assigns. R7RS has an
@@ -2305,8 +2428,8 @@ def _local_syntax(recursive):
             macros.append(
                 (identifier, x.transformer(spec, frame if recursive else env, source(identifier)))
             )
-        for identifier, macro in macros:
-            frame.bind(identifier, macro)
+        for binding, (identifier, macro) in zip(bindings, macros):
+            frame.define_macro(identifier, macro, binding.cdr.car, recursive)
         return x.body(list_items(parts.cdr, f"{name} body"), frame, tail, loop)
 
     return handler
@@ -2519,6 +2642,7 @@ _NAMED_LAMBDA_KW = Special("lambda/kw", _named_lambda_kw)
 
 # The core forms by the names that `ocotillo.lang.core` exports them under.
 CORE = {
+    "syntax": Special("syntax", _syntax),
     "quote": Special("quote", _quote),
     "quasiquote": QUASIQUOTE,
     "unquote": UNQUOTE_KEYWORD,

@@ -67,6 +67,17 @@ class Const(Node):
         return self.value.__class__ is bool
 
 
+class SyntaxTemplate(Node):
+    """A syntax template and the lexical environment of its identifiers."""
+
+    __slots__ = ("datum", "env")
+
+    def __init__(self, datum, env):
+        self.datum = datum
+        self.env = env
+        self.pos = None
+
+
 class LocalRef(Node):
     __slots__ = ("variable",)
 

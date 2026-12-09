@@ -411,7 +411,7 @@ Scheme reader lookahead. Test for seeking with `port-has-set-port-position!?`.
 
 SRFI 211 names the libraries that the macro facilities beyond `syntax-rules`
 are imported from, and an implementation provides the ones it has. Ocotillo
-has four with everything the SRFI lists for them, and part of a fifth:
+provides these five libraries.
 
 | Library | Exports |
 | --- | --- |
@@ -419,13 +419,32 @@ has four with everything the SRFI lists for them, and part of a fifth:
 | `(srfi 211 identifier-syntax)` | `identifier-syntax` |
 | `(srfi 211 variable-transformer)` | `make-variable-transformer` |
 | `(srfi 211 syntax-parameter)` | `define-syntax-parameter`, `syntax-parameterize` |
-| `(srfi 211 low-level)` | `identifier->symbol`, `construct-identifier`, and nothing else yet |
+| `(srfi 211 low-level)` | `syntax`, `unwrap-syntax`, `identifier?`, `free-identifier=?`, `bound-identifier=?`, `identifier->symbol`, `generate-identifier`, `construct-identifier` |
 
-`(srfi 211 low-level)` isn't the library the SRFI describes: that one also
-has `syntax`, `unwrap-syntax`, `identifier?`, `free-identifier=?`,
-`bound-identifier=?` and `generate-identifier`, and an import of any of
-those fails. `cond-expand` with `(library (srfi 211 low-level))` is true all
-the same, so test for what you need by importing it.
+A low-level transformer takes one syntax object and returns the syntax to
+expand in its place. `unwrap-syntax` exposes a pair, vector, or literal and
+preserves identifiers inside it. `(syntax template)`, abbreviated
+`#'template`, gives template identifiers the bindings visible where the
+template was written.
+
+```scheme
+(import (scheme base) (srfi 211 low-level))
+
+(define-syntax singleton
+  (lambda (form)
+    (list #'list (cadr (unwrap-syntax form)))))
+
+(let ((list #f) (x 42)) (singleton x))  ; => (42)
+```
+
+Use `free-identifier=?` to recognize a binding, including a renamed import.
+Use `bound-identifier=?` when checking whether a binder would capture a
+reference. `(generate-identifier 'tmp)` makes a fresh identifier on each
+call, even with the same spelling. Low-level `identifier?` recognizes syntax
+identifiers. Explicit-renaming also accepts ordinary symbols in its
+`identifier?` predicate. Prefix or rename one predicate when using both. For compatibility,
+Ocotillo also accepts a symbol as the first argument to `identifier->symbol`
+and `construct-identifier`. Portable macros pass a syntax identifier there.
 
 The others (`syntax-case`, `with-ellipsis`, `syntactic-closures`,
 `implicit-renaming`, `define-macro`, `presyntax`) and the library
@@ -458,9 +477,8 @@ procedure `(lambda (form rename compare) ...)`. `rename` gives a symbol, or
 every symbol in a form, the meaning it has where the macro is defined, and
 `compare` tells whether two identifiers mean the same.
 
-The transformer of a syntax definition is `syntax-rules`,
-`identifier-syntax`, or an expression whose value `er-macro-transformer`
-returned. The expression is evaluated while the program is compiled, so a
+A syntax definition accepts `syntax-rules`, `identifier-syntax`, or an
+expression that yields a transformation procedure or transformer object. The expression is evaluated while the program is compiled, so a
 procedure can make transformers and one transformer can serve several
 keywords:
 
@@ -494,7 +512,8 @@ keywords:
 
   ```scheme
   (import (scheme base) (scheme cxr)
-          (srfi 211 explicit-renaming) (srfi 211 low-level))
+          (srfi 211 explicit-renaming)
+          (only (srfi 211 low-level) identifier->symbol construct-identifier))
 
   (define-syntax define-getter
     (er-macro-transformer
@@ -553,8 +572,8 @@ across evaluations under the same name, including fresh sessions named
 `__main__`. If a macro generates a new lexical body around a definition,
 invoke the querying macro inside that body to observe its scope.
 
-`make-variable-transformer` is a procedure that takes a transformer made by
-`er-macro-transformer` and returns one that `set!` reaches too:
+`make-variable-transformer` accepts a low-level transformation procedure or
+an explicit-renaming transformer and enables assignment to its keyword.
 `(set! keyword value)` is then a use of the macro, whose procedure gets the
 whole `set!` form. The transformer it was given is left as it was.
 

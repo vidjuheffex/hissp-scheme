@@ -9,6 +9,22 @@ minor number and anything else raises the patch number.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-09
+
+### Added
+
+- Completed `(srfi 211 low-level)` with syntax templates (`syntax` and
+  `#'template`), syntax unwrapping, identifier predicates and comparison,
+  and fresh identifier generation. A one-argument procedure can now serve
+  as a low-level transformer, including with `make-variable-transformer`.
+
+### Changed
+
+- Both the low-level and explicit-renaming libraries export `identifier?`.
+  The low-level predicate recognizes syntax identifiers, while the
+  explicit-renaming predicate also accepts symbols. When importing both
+  libraries, use `only`, `rename`, or `prefix` to select the intended binding.
+
 ## [0.3.2] - 2026-12-09
 
 ### Added
@@ -195,7 +211,8 @@ First release.
 - The feature identifiers `ocotillo` and `ocotillo-0.1.0`, and
   `scheme-repl --version`.
 
-[Unreleased]: https://github.com/vidjuheffex/ocotillo/compare/v0.3.2...HEAD
+[Unreleased]: https://github.com/vidjuheffex/ocotillo/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/vidjuheffex/ocotillo/compare/v0.3.2...v0.4.0
 [0.3.2]: https://github.com/vidjuheffex/ocotillo/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/vidjuheffex/ocotillo/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/vidjuheffex/ocotillo/compare/v0.2.1...v0.3.0

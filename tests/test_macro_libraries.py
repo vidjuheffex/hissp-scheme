@@ -312,6 +312,39 @@ class MacroLibraryTests(unittest.TestCase):
         self.assertEqual(first, second)
         return first
 
+    def test_low_level_templates_keep_their_lexical_bindings_on_reload(self):
+        (self.lib / "singletons.sld").write_text("""
+            (define-library (singletons)
+              (export singleton matches? private via-local define-getter)
+              (import (scheme base) (srfi 211 low-level))
+              (begin
+                (define (list-id) #'list)
+                (define private 10)
+                (define (helper)
+                  (define-syntax bind-hidden (syntax-rules () ((_) (define hidden 4))))
+                  (bind-hidden)
+                  (let-syntax ((local (lambda (_) #'private))) #'(local)))
+                (define-syntax via-local (lambda (_) (helper)))
+                (define-syntax define-getter
+                  (lambda (form)
+                    (list #'define-syntax (cadr form) #'(syntax-rules () ((_) private)))))
+                (define-syntax singleton
+                  (lambda (form) (cons (list-id) (cdr (unwrap-syntax form)))))
+                (define-syntax matches?
+                  (lambda (form) (free-identifier=? (cadr form) #'private)))))
+        """, "utf8")
+        result = self.run_twice("""
+            (import (scheme base) (scheme write)
+                    (rename (singletons) (private renamed)))
+            (define private 10)
+            (write (let ((list #f) (x 42)) (singleton x)))
+            (write (matches? renamed))
+            (write (matches? private))
+            (define-getter get)
+            (write (list (via-local) (get)))
+        """, "singletons")
+        self.assertEqual(result, "(42)#t#f(10 10)")
+
     def test_a_syntax_parameter_across_libraries(self):
         self.assertEqual(
             self.run_twice(LOOPS_PROGRAM, "loops", "loop_tools"),

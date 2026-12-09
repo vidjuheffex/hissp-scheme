@@ -218,7 +218,7 @@
 - Rest parameters: dotted and variadic `define`/`lambda` forms bind Scheme
   `Pair` lists, not Python tuples.
 - Bundled SRFIs include 1, 18, 27, 28, 64, 69, 128, 132, 139, 151, 158,
-  160, 170, 177, 180, 190, 192 and 215, and four of the libraries of 211 with part of a fifth.
+  160, 170, 177, 180, 190, 192 and 215, and five libraries from SRFI 211.
 
 ## Partial or intentionally explicit errors
 

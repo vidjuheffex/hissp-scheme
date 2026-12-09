@@ -178,13 +178,29 @@ def _import_tables(spec, only=None, module=None):
     return value_exports, macro_exports, module
 
 
-def _import_plan(spec, module=None):
+def _import_bindings(spec, only, module, origins):
+    values, macros, library = _import_tables(spec, only, module)
+    if origins:
+        # Carry the original binding through rename, prefix, and re-export.
+        imported = {}
+        for name, value in values.items():
+            if isinstance(value, Binding):
+                home = ModuleEnv.of(value.globals)
+                origin = home.origins.get(value.name, (home, value.name))
+            else:
+                origin = (library, name)
+            imported[name] = (value, origin)
+        values = imported
+    return values, macros, library
+
+
+def _import_plan(spec, module=None, *, origins=False):
     """The values and macros of one import set, keyed by local variable name, and the module.
 
     The values are as `_import_tables` has them.
     """
     if isinstance(spec, str) or _library_module_name(spec) is not None:
-        return _import_tables(spec, module=module)
+        return _import_bindings(spec, None, module, origins)
 
     if not isinstance(spec, tuple) or not spec:
         raise SyntaxError("import spec must be a module name or import set")
@@ -198,9 +214,9 @@ def _import_plan(spec, module=None):
         raise SyntaxError(f"import set {names.demunge(operator)} requires a nested import set")
 
     if operator == "only" and isinstance(spec[1], str):
-        value_exports, macro_exports, module = _import_tables(spec[1], spec[2:], module)
+        value_exports, macro_exports, module = _import_bindings(spec[1], spec[2:], module, origins)
     else:
-        value_exports, macro_exports, module = _import_plan(spec[1], module)
+        value_exports, macro_exports, module = _import_plan(spec[1], module, origins=origins)
 
     def exported_name(identifier):
         if not isinstance(identifier, str):
@@ -299,7 +315,7 @@ def install_import(env, *specs):
     macros = {}
     libraries_imported = []
     for spec in specs:
-        value_exports, macro_exports, library = _import_plan(spec)
+        value_exports, macro_exports, library = _import_plan(spec, origins=True)
         values.update(value_exports)
         macros.update(macro_exports)
         if EXPORT_TABLE in vars(library):
@@ -309,7 +325,8 @@ def install_import(env, *specs):
     imported = env.setdefault(IMPORTED_VALUES, {})
     homes = env.setdefault(IMPORTED_HOMES, {})
     constants = env.setdefault(IMPORTED_CONSTANTS, set())
-    for name, value in values.items():
+    for name, (value, origin) in values.items():
+        module.origins[name] = origin
         # What an earlier import said of the name no longer holds.
         constant = True
         binding = None
@@ -475,6 +492,7 @@ class Session:
         self.filename = filename
         self.module = ModuleEnv.of(env)
         self._emitter = Emitter(self.module)
+        self._evaluation_emitter = Emitter(self.module, immediate=True)
 
     def bootstrap(self, *, import_base=True):
         """Give the module the syntax a source file starts with."""
@@ -519,25 +537,25 @@ class Session:
         result = None
         for node in expander.toplevel(datum):
             if node.__class__ in _DECLARATIONS:
-                self._run(emitter.statements(node), filename)
+                self._run(emitter.statements(node), filename, emitter)
                 result = None
             else:
                 result = value(node)
         return result
 
-    def _run(self, statements, filename):
+    def _run(self, statements, filename, emitter):
         try:
             code = _code(ast.Module(statements, []), filename, "exec", 1)
         except BaseException:
-            self._emitter.discard()
+            emitter.discard()
             raise
         exec(code, self.env)
 
     def _value(self, node, filename):
         """Evaluate a node while compiling, as a macro's procedure is."""
-        statements, expression = self._emitter.expression(node)
+        statements, expression = self._evaluation_emitter.expression(node)
         # The definitions the expression needs: its constants and procedures.
-        self._run(statements, filename)
+        self._run(statements, filename, self._evaluation_emitter)
         return eval(_code(ast.Expression(expression), filename, "eval", 1), self.env)
 
     def units(self, source, filename=None, mode="exec", name=None):

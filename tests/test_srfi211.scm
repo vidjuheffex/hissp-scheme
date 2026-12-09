@@ -7,7 +7,7 @@
         (srfi 211 identifier-syntax)
         (srfi 211 variable-transformer)
         (srfi 211 syntax-parameter)
-        (srfi 211 low-level)
+        (rename (srfi 211 low-level) (identifier? syntax-id?))
         (rename (only (scheme base) set!) (set! s211-assign!))
         (prefix (only builtins str isinstance SyntaxError TypeError) py-)
         (rename (only operator contains) (contains py-contains)))
@@ -33,7 +33,7 @@
   (let ((env (environment '(scheme base)
                           '(srfi 211 explicit-renaming)
                           '(srfi 211 variable-transformer)
-                          '(srfi 211 low-level))))
+                          '(rename (srfi 211 low-level) (identifier? syntax-id?)))))
     (guard (e ((py-isinstance e py-TypeError) (py-contains (py-str e) text)))
       (for-each (lambda (form) (eval form env)) forms)
       #f)))
@@ -57,17 +57,13 @@
                     (cond-expand ((library (srfi 211 syntactic-closures)) #t) (else #f))
                     (cond-expand ((library (srfi 211 presyntax)) #t) (else #f))
                     (cond-expand ((library (srfi 211 er-macro-transformer)) #t) (else #f))))
-  ;; The low-level library isn't whole yet: it has these two procedures.
   (test-equal "low-level is here" #t
               (cond-expand ((library (srfi 211 low-level)) #t) (else #f)))
   (test-equal "with identifier->symbol" 'a (identifier->symbol 'a))
   (test-equal "and construct-identifier" 'b (construct-identifier 'a 'b))
-  (test-equal "and not yet the rest of what the SRFI lists" '(#t #t #t #t #t #t)
-              (map (lambda (name)
-                     (s211-rejects? "no binding for"
-                                    `(import (only (srfi 211 low-level) ,name))))
-                   '(syntax unwrap-syntax identifier? free-identifier=?
-                     bound-identifier=? generate-identifier)))
+  (test-equal "the two identifier predicates" '(#t #f #t #t)
+              (list (identifier? 'x) (syntax-id? 'x)
+                    (identifier? #'x) (syntax-id? #'x)))
   (test-equal "the syntax parameters are SRFI 139's" 'adjusted
               (let ((env (environment '(scheme base)
                                       '(srfi 211 syntax-parameter)
@@ -729,7 +725,7 @@ s211-touch
                          make-thing)
                       (environment '(scheme base)
                                    '(srfi 211 explicit-renaming)
-                                   '(srfi 211 low-level)))
+                                   '(rename (srfi 211 low-level) (identifier? syntax-id?))))
                 #f))
   (test-equal "identifier->symbol of what isn't an identifier" #t
               (s211-type-error? "identifier->symbol expected an identifier, got 5"
@@ -824,7 +820,7 @@ s211-touch
               (let ((env (environment '(scheme base)
                                       '(scheme cxr)
                                       '(srfi 211 explicit-renaming)
-                                      '(srfi 211 low-level))))
+                                      '(rename (srfi 211 low-level) (identifier? syntax-id?)))))
                 (eval '(begin
                          (define-syntax maker
                            (er-macro-transformer
@@ -1066,5 +1062,85 @@ s211-touch
   (test-equal "a core form's keyword alone" #t
               (s211-rejects? "if: syntax keyword used as a variable"
                              '(list if))))
+
+(define (s211-list-id) #'list)
+
+(define-syntax s211-singleton
+  (lambda (form)
+    (list (s211-list-id) (cadr (unwrap-syntax form)))))
+
+(define-syntax s211-via-singleton
+  (syntax-rules () ((_ arg) (let ((arg-name 99)) (s211-singleton arg)))))
+
+(define-syntax s211-temporaries
+  (lambda (form)
+    (let ((a (generate-identifier 'tmp)) (b (generate-identifier 'tmp)))
+      (list #'let (list (list a 1) (list b 2))
+            (list #'list a b (cadr form))))))
+
+(define-syntax s211-low-variable
+  (make-variable-transformer
+   (lambda (form)
+     (if (syntax-id? form)
+         #'s211-cell
+         (list #'set! #'s211-cell (caddr form))))))
+(define s211-cell 0)
+
+(test-group "low-level syntax"
+  (test-equal "caller operand, definition-site operator" '(42)
+              (let ((list #f) (x 42)) (s211-singleton x)))
+  (test-equal "wrapper introduces its own binder" '(37)
+              (let ((arg-name 37)) (s211-via-singleton arg-name)))
+  (test-equal "helper retains its own lexical environment" '(42)
+              (let ((list #f))
+                (let-syntax ((one (lambda (form) (cons (s211-list-id) (cdr form)))))
+                  (one 42))))
+  (test-equal "template retains enclosing local variable" 17
+              (let ((held 17))
+                (let-syntax ((get (lambda (form) #'held)))
+                  (let ((held 99)) (get)))))
+  (test-equal "separately computed syntax binds references in the same expansion" 1
+              (let-syntax ((one (lambda (form)
+                                  (list #'let #'((x 1)) #'x))))
+                (let ((x 2)) (one))))
+  (test-equal "same spelling for separate temporaries" '(1 2 3)
+              (let ((tmp 3)) (s211-temporaries tmp)))
+  (test-equal "recursive local transformer can refer to a later keyword" 12
+              (letrec-syntax ((first (let ((id #'second)) (lambda (_) (list id))))
+                              (second (lambda (_) 12)))
+                (first)))
+  (test-equal "cycle in a quoted caller operand survives transcription" #t
+              (let ((result (car (s211-singleton '#0=(a . #0#)))))
+                (eq? result (cdr result))))
+  (test-equal "datum-label sharing in a caller operand" #t
+              (let ((result (car (s211-singleton '#(#0=(a b) #0#)))))
+                (eq? (vector-ref result 0) (vector-ref result 1))))
+  (test-equal "escaped template ellipsis" '...
+              (identifier->symbol #'(... ...)))
+  (test-equal "unbound fresh identifier" '(#t #f #f)
+              (let ((a (generate-identifier)) (b (generate-identifier)))
+                (list (free-identifier=? a a) (free-identifier=? a b)
+                      (bound-identifier=? a b))))
+  (test-equal "free and binding occurrences under shadowing" '(#f #t)
+              (let ((x 1))
+                (let ((outer #'x))
+                  (let ((x 2))
+                    (list (free-identifier=? outer #'x) (bound-identifier=? outer #'x))))))
+  (test-equal "renamed binding" #t (free-identifier=? #'s211-assign! #'set!))
+  (test-equal "outer pair, dotted tail and vector" '(a b c)
+              (let ((pair (unwrap-syntax #'(a . #(b c)))))
+                (cons (identifier->symbol (car pair))
+                      (map identifier->symbol (vector->list (unwrap-syntax (cdr pair)))))))
+  (test-equal "variable transformer assignment and reference" 42
+              (begin (set! s211-low-variable 42) s211-low-variable))
+  (test-assert "out-of-scope variable cannot accidentally resolve to a global"
+               (s211-rejects? "identifier out of context"
+                              '(import (only (srfi 211 low-level) syntax))
+                              '(define x 8)
+                              '(define (lost x) #'x)
+                              '(define-syntax m (lambda (_) (lost 4)))
+                              '(m)))
+  (test-assert "ordinary symbol in a transformer result"
+               (s211-rejects? "raw symbol" '(define-syntax m (lambda (f) 'a)) '(m))))
 
 (test-end "srfi-211")
