@@ -9,7 +9,7 @@ on:
     tags: ["v*"]
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -39,9 +39,43 @@ jobs:
           path: dist
           if-no-files-found: error
 
+  github-release:
+    name: Create GitHub Release
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Extract release notes from CHANGELOG.md
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          python - <<'PY'
+          import os
+          import re
+          from pathlib import Path
+
+          tag = os.environ["TAG"]
+          version = tag.removeprefix("v")
+          text = Path("CHANGELOG.md").read_text()
+          match = re.search(
+              rf"^## \[{re.escape(version)}\] - \d{{4}}-\d{{2}}-\d{{2}}$\n(?P<body>.*?)(?=^## \[|^\[Unreleased\]:)",
+              text,
+              re.M | re.S,
+          )
+          if not match:
+              raise SystemExit(f"Could not find changelog section for {version}")
+          Path("release-notes.md").write_text(match.group("body").strip() + "\n")
+          PY
+      - name: Create release
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: gh release create "${{ github.ref_name }}" --verify-tag --notes-file release-notes.md
+
   publish:
     name: Publish to PyPI
-    needs: build
+    needs: [build, github-release]
     runs-on: ubuntu-latest
     permissions:
       id-token: write

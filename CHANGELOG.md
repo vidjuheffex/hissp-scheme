@@ -9,6 +9,12 @@ minor number and anything else raises the patch number.
 
 ## [Unreleased]
 
+### Added
+
+- Github Release action.
+- Release and verisoning tooling.
+- Add "ocotillo.library_paths" to import providers and document its usage for scheme libraries.
+
 ## [0.4.0] - 2026-12-09
 
 ### Added

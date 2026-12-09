@@ -33,6 +33,7 @@ Changelog = "https://github.com/vidjuheffex/ocotillo/blob/main/CHANGELOG.md"
 ocotillo = "ocotillo.cli:main"
 # The distribution's name is a command too, so `uvx ocotillo-scheme` works.
 ocotillo-scheme = "ocotillo.cli:main"
+release = "tools.make_release:main"
 
 [build-system]
 # 77 is the first that takes a license expression.
@@ -43,7 +44,7 @@ build-backend = "setuptools.build_meta"
 version = { attr = "ocotillo.__version__" }
 
 [tool.setuptools.packages.find]
-include = ["ocotillo*"]
+include = ["ocotillo*", "tools*"]
 
 [tool.setuptools.package-data]
 ocotillo = ["scheme/*", "srfi/*", "net/*.sld", "concurrency/*.sld"]
