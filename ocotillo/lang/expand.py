@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import math
 import sys
+from contextvars import ContextVar
 from pathlib import Path
 
 from ocotillo import libraries, names
@@ -761,6 +762,17 @@ def construct_identifier(identifier, symbol):
     return _respell(identifier, symbol)
 
 
+_transformer_use_env = ContextVar("transformer_use_env", default=None)
+
+
+def declaration_module():
+    """Return the current ER macro use's module name, or false in a local body."""
+    env = _transformer_use_env.get()
+    if env is None:
+        raise RuntimeError("declaration-module requires an active ER transformer")
+    return module_of(env).name if module_level(env) else False
+
+
 class Transformer:
     """A macro whose expansion a procedure computes: a keyword's `ExplicitRenaming`.
 
@@ -823,7 +835,12 @@ class Transformer:
                 second = seal.inject(second)
             return same_binding(first, use_env, second, use_env)
 
-        return seal.open(self.procedure(seal.seal(form), rename, compare))
+        token = _transformer_use_env.set(use_env)
+        try:
+            result = self.procedure(seal.seal(form), rename, compare)
+        finally:
+            _transformer_use_env.reset(token)
+        return seal.open(result)
 
 
 class SyntaxParameter:

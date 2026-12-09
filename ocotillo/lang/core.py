@@ -12,11 +12,12 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 from ocotillo import names
-from ocotillo.lang.expand import CORE, er_macro_transformer, make_variable_transformer
+from ocotillo.lang.expand import CORE, declaration_module, er_macro_transformer, make_variable_transformer
 
 # Imported values: Scheme spelling -> value. Imported macros: Scheme spelling
 # -> `_macro_` name.
 __scheme_exports__ = {
+    "declaration-module": declaration_module,
     "er-macro-transformer": er_macro_transformer,
     "make-variable-transformer": make_variable_transformer,
 }

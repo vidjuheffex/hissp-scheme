@@ -6,6 +6,7 @@ import types
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 from ocotillo.lang.module import Session, transpile_scheme_file
 from ocotillo.lang.read import IncompleteInput, SourceReader, read_source
@@ -436,6 +437,38 @@ class ModuleTests(unittest.TestCase):
             (let ((else 0)) (unless-zero 0 (else 3)))
             external-name (note!) calls))
     """
+
+    def test_declaration_module_uses_the_callers_scope(self):
+        macros = types.ModuleType("owner_macros")
+        Session(vars(macros)).run("""
+            (define-library (owner macros)
+              (export define-owner)
+              (import (scheme base) (scheme cxr) (srfi 211 explicit-renaming)
+                      (only ocotillo.lang.core declaration-module))
+              (begin
+                (define-syntax define-owner
+                  (er-macro-transformer
+                    (lambda (form rename compare)
+                      (list (rename 'define) (cadr form) (declaration-module)))))))
+        """)
+        with patch.dict(sys.modules, owner_macros=macros):
+            imports = "(import (scheme base) (owner macros))"
+            for _ in range(2):
+                for suffix in ("one", "two"):
+                    owner = f"owner_{suffix}"
+                    session = Session({"__name__": owner})
+                    session.run(f"""
+                        (define-library (owner {suffix})
+                          (export count) {imports} (begin (define-owner count)))
+                    """)
+                    self.assertEqual(session.env["count"], owner)
+                program = Session({"__name__": "__main__"})
+                program.run(imports + """
+                    (begin (define-owner count))
+                    (define (local) (define-owner count) count)
+                    (define result (list count (local) (let () (define-owner count) count)))
+                """)
+                self.assertEqual(write_string(program.env["result"]), '("__main__" #f #f)')
 
     def test_macros_survive_the_build_cache(self):
         with TemporaryDirectory() as directory:

@@ -9,6 +9,13 @@ minor number and anything else raises the patch number.
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-09
+
+### Added
+
+- Explicit-renaming macros can call `(declaration-module)` to get the calling
+  module's name for a top-level declaration, or `#f` for a lexical declaration.
+
 ## [0.3.1] - 2026-12-08
 
 ### Fixed
@@ -188,7 +195,8 @@ First release.
 - The feature identifiers `ocotillo` and `ocotillo-0.1.0`, and
   `scheme-repl --version`.
 
-[Unreleased]: https://github.com/vidjuheffex/ocotillo/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/vidjuheffex/ocotillo/compare/v0.3.2...HEAD
+[0.3.2]: https://github.com/vidjuheffex/ocotillo/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/vidjuheffex/ocotillo/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/vidjuheffex/ocotillo/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/vidjuheffex/ocotillo/compare/v0.2.0...v0.2.1

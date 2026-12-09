@@ -526,6 +526,33 @@ keywords:
 - A literal in the form can be circular, as `'#0=(a b . #0#)` is. `rename`
   and the form that the procedure returns keep its shape.
 
+Ocotillo provides `(declaration-module)` for defining macros. Call it while
+the ER transformer runs, where its expansion will introduce the definition.
+It returns the module name as a string at module level (including inside a
+top-level `begin`), or `#f` in a procedure or local `let` body. Calling it
+outside an active ER transformer is an error.
+
+```scheme
+(import (scheme base) (scheme cxr) (srfi 211 explicit-renaming)
+        (only ocotillo.lang.core declaration-module))
+
+(define-syntax define-owner
+  (er-macro-transformer
+    (lambda (form rename compare)
+      (list (rename 'define) (cadr form) (declaration-module)))))
+
+(begin (define-owner count))
+count                             ; => "__main__" in the main program
+(let () (define-owner count) count) ; => #f
+```
+
+If `(library-a)` exports `define-owner` and `(library-b)` uses it, the
+string names the module implementing `(library-b)`. The expander supplies
+the invocation context directly. Module names compare equal with `equal?`
+across evaluations under the same name, including fresh sessions named
+`__main__`. If a macro generates a new lexical body around a definition,
+invoke the querying macro inside that body to observe its scope.
+
 `make-variable-transformer` is a procedure that takes a transformer made by
 `er-macro-transformer` and returns one that `set!` reaches too:
 `(set! keyword value)` is then a use of the macro, whose procedure gets the
