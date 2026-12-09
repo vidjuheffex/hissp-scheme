@@ -123,6 +123,21 @@ class ProjectTests(unittest.TestCase):
             [str(other / ".akku/lib"), str(Path("/one").resolve()), str(Path("/two").resolve())],
         )
 
+    def test_installed_provider_and_project_override(self):
+        self.write("site/demo.py", "from pathlib import Path\nROOT = Path(__file__).parent / 'scheme'")
+        self.write("site/demo-1.dist-info/METADATA", "Name: demo\nVersion: 1\n")
+        self.write("site/demo-1.dist-info/entry_points.txt",
+                   "[ocotillo.library_paths]\ndemo = demo:ROOT\n")
+        source = library("(demo state)", "value", "(define value 7)")
+        self.write("site/scheme/demo/state.sld", source)
+        script = self.write("app/main.scm", "(import (scheme base) (demo state)) (define result value)")
+        env = {"PYTHONPATH": str(self.root / "site")}
+        for expected in (7, 9):
+            result = self.python(RUN, script, **env)
+            self.assertEqual(result.stdout, f"{expected}\n", result.stderr)
+            if expected == 7:
+                self.write("app/demo/state.sld", source.replace("value 7", "value 9"))
+
     def test_without_a_project_the_cache_is_the_users(self):
         self.write("pyproject.toml", '[project]\nname = "not-ocotillo"\n')
         script = self.write("main.scm")

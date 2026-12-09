@@ -37,7 +37,23 @@ is evaluated.
 2. Each `--library-path DIR`.
 3. The program's directory, or the working directory for the REPL.
 4. The directories of the project's `library-path`.
-5. The Akku project's libraries, and then each directory in `R7RS_PATH`.
+5. The directories in `OCOTILLO_LIBRARY_PATH`.
+6. The Akku project's libraries, then each directory in `R7RS_PATH`.
+7. Scheme directories advertised by installed Python packages.
+
+A Python package can ship Scheme files in its wheel and advertise the
+directory containing them in its own `pyproject.toml`:
+
+```toml
+[project.entry-points."ocotillo.library_paths"]
+reactive = "ocotillo_reactive:LIBRARY_DIR"
+```
+
+The referenced Python attribute must be an absolute directory path (a string
+or path-like object). Ocotillo imports that module during discovery, so keep
+its initialization lightweight. Installing the package makes its libraries
+available to ordinary Scheme imports. Providers are searched by entry-point
+name, then by value.
 
 A project is the nearest directory, at or above the program's, that has a
 `pyproject.toml` with a `[tool.ocotillo]` table, an `Akku.manifest`, or an

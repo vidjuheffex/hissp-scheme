@@ -27,6 +27,7 @@ that `_compiler_as_written` can check the compiler's files before they run.
 from __future__ import annotations
 
 import importlib
+import importlib.metadata
 import importlib.util
 import json
 import marshal
@@ -135,7 +136,8 @@ def discover(script=None, *, library_path=(), build_dir=None, prebuilt=None):
 
     Its own libraries are looked for in the directories given, beside the
     program, in the project's `library-path`, and in `OCOTILLO_LIBRARY_PATH`.
-    Packages come from the Akku project and `R7RS_PATH`. The cache is the
+    Packages come from Akku, `R7RS_PATH`, and installed Python distributions.
+    The cache is the
     directory given, `OCOTILLO_BUILD_DIR`, the project's `.scheme-build`, or
     the user's cache directory.
     """
@@ -156,6 +158,16 @@ def discover(script=None, *, library_path=(), build_dir=None, prebuilt=None):
                 packages.append(installed)
                 break
     packages += _paths(os.environ.get("R7RS_PATH"))
+
+    providers = importlib.metadata.entry_points(group="ocotillo.library_paths")
+    for provider in sorted(providers, key=lambda entry: (entry.name, entry.value)):
+        try:
+            directory = Path(provider.load())
+            if not directory.is_absolute() or not directory.is_dir():
+                raise ValueError(f"expected an absolute library directory, got {directory}")
+        except Exception as exc:
+            raise Error(f"invalid library path from {provider.value}: {exc}") from exc
+        packages.append(directory)
 
     if build_dir is None:
         build_dir = _inherited("OCOTILLO_BUILD_DIR") or None
