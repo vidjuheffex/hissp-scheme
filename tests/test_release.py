@@ -160,13 +160,12 @@ class ReleaseCommandTests(unittest.TestCase):
                 capture_output=True,
                 text=True,
             )
-            subprocess.run(["git", "tag", "v0.1.0"], cwd=repo, check=True)
-            subprocess.run(["git", "tag", "v0.2.0"], cwd=repo, check=True)
-            subprocess.run(["git", "tag", "v0.2.1"], cwd=repo, check=True)
-            subprocess.run(["git", "tag", "v0.3.0"], cwd=repo, check=True)
-            subprocess.run(["git", "tag", "v0.3.1"], cwd=repo, check=True)
-            subprocess.run(["git", "tag", "v0.3.2"], cwd=repo, check=True)
-            subprocess.run(["git", "tag", "v0.4.0"], cwd=repo, check=True)
+            init_path = repo / "ocotillo" / "__init__.py"
+            current_version = make_release.read_current_version(init_path.read_text())
+            new_version = make_release.bump_version(current_version, "patch")
+            subprocess.run(
+                ["git", "tag", f"v{current_version}"], cwd=repo, check=True
+            )
             changelog = repo / "CHANGELOG.md"
             changelog.write_text(
                 changelog.read_text().replace(
@@ -190,23 +189,26 @@ class ReleaseCommandTests(unittest.TestCase):
                 capture_output=True,
                 check=True,
             )
-            self.assertIn("Releasing 0.4.0 -> 0.4.1", result.stdout)
-            self.assertIn("Released v0.4.1", result.stdout)
+            self.assertIn(
+                f"Releasing {current_version} -> {new_version}", result.stdout
+            )
+            self.assertIn(f"Released v{new_version}", result.stdout)
             self.assertIn("Skipped push", result.stdout)
             self.assertIn(
-                '__version__ = "0.4.1"', (repo / "ocotillo" / "__init__.py").read_text()
+                f'__version__ = "{new_version}"', init_path.read_text()
             )
             updated = changelog.read_text()
             self.assertIn(
-                "## [0.4.1] - " + make_release.date.today().isoformat(), updated
+                f"## [{new_version}] - " + make_release.date.today().isoformat(),
+                updated,
             )
             self.assertIn("### Added\n\n- Test release entry.\n", updated)
             self.assertIn(
-                "[Unreleased]: https://github.com/vidjuheffex/ocotillo/compare/v0.4.1...HEAD",
+                f"[Unreleased]: https://github.com/vidjuheffex/ocotillo/compare/v{new_version}...HEAD",
                 updated,
             )
             self.assertIn(
-                "[0.4.1]: https://github.com/vidjuheffex/ocotillo/compare/v0.4.0...v0.4.1",
+                f"[{new_version}]: https://github.com/vidjuheffex/ocotillo/compare/v{current_version}...v{new_version}",
                 updated,
             )
             log = subprocess.run(
@@ -216,15 +218,15 @@ class ReleaseCommandTests(unittest.TestCase):
                 capture_output=True,
                 check=True,
             )
-            self.assertEqual(log.stdout.strip(), "0.4.1")
+            self.assertEqual(log.stdout.strip(), new_version)
             tag = subprocess.run(
-                ["git", "tag", "--list", "v0.4.1"],
+                ["git", "tag", "--list", f"v{new_version}"],
                 cwd=repo,
                 text=True,
                 capture_output=True,
                 check=True,
             )
-            self.assertEqual(tag.stdout.strip(), "v0.4.1")
+            self.assertEqual(tag.stdout.strip(), f"v{new_version}")
 
 
 if __name__ == "__main__":

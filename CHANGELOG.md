@@ -9,6 +9,10 @@ minor number and anything else raises the patch number.
 
 ## [Unreleased]
 
+### Fixed
+
+- Failing test issue
+
 ## [0.5.0] - 2026-12-09
 
 ### Added
