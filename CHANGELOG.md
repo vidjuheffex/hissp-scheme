@@ -11,8 +11,11 @@ minor number and anything else raises the patch number.
 
 ### Added
 
-- Github Release action.
-- Release and verisoning tooling.
+- Release tooling under `uv run release` for patch, minor, and major version
+  bumps. It promotes changelog notes, updates `ocotillo.__version__`, commits,
+  tags, and can skip pushing with `--no-push`.
+- GitHub Release creation in the tag-triggered release workflow, alongside the
+  existing PyPI publish.
 - Add "ocotillo.library_paths" to import providers and document its usage for scheme libraries.
 
 ## [0.4.0] - 2026-12-09

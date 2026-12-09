@@ -30,16 +30,32 @@ Releases follow [Semantic Versioning](https://semver.org), and
 `(cond-expand (ocotillo-0.3.0 ...))` selects code for one release.
 
 The number is written once, as `__version__` in `ocotillo/__init__.py`. To
-make a release, change it there, move the "Unreleased" notes in the changelog
-under a heading for the new version, commit, and tag the commit `vX.Y.Z`.
+make a release, run one of:
+
+```sh
+uv run release --patch
+uv run release --minor
+uv run release --major
+```
+
+The command requires a clean tree on `main` and a non-empty `## [Unreleased]`
+section in [CHANGELOG.md](../CHANGELOG.md). It updates the version number,
+promotes the unreleased notes into a new dated version section, commits the
+result as `X.Y.Z`, tags it as `vX.Y.Z`, and pushes the branch and tag.
+
+Use `--dry-run` to validate and preview the release without changing files or
+writing git state, or `--no-push` to update, commit, and tag locally without
+pushing.
+
 After a change of the number, `uv sync --reinstall-package ocotillo-scheme`
 gives the environment's copy the new one.
 
 Pushing the tag runs the release workflow, which builds the distributions,
 checks the wheel as [continuous integration](#continuous-integration) does,
-and publishes them to PyPI as `ocotillo-scheme`. PyPI trusts the workflow
-`release.yml` in the GitHub environment `pypi` as a publisher of that
-project, so no token is kept.
+publishes them to PyPI as `ocotillo-scheme`, and creates the matching GitHub
+Release from the changelog entry. PyPI trusts the workflow `release.yml` in
+the GitHub environment `pypi` as a publisher of that project, so no token is
+kept.
 
 ## Building the browser REPL
 
