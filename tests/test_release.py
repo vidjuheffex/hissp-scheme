@@ -59,19 +59,68 @@ class ReleaseLogicTests(unittest.TestCase):
 
 class ReleaseCommandTests(unittest.TestCase):
     def test_dry_run_checks_state_and_leaves_files_unchanged(self):
-        root = Path(__file__).parents[1]
-        changelog_before = (root / "CHANGELOG.md").read_text()
-        init_before = (root / "ocotillo" / "__init__.py").read_text()
-        result = subprocess.run(
-            [sys.executable, "-m", "tools.make_release", "--patch", "--dry-run"],
-            cwd=root,
-            text=True,
-            capture_output=True,
-        )
-        self.assertEqual(result.returncode, 1)
-        self.assertIn("git tree is not clean", result.stderr)
-        self.assertEqual((root / "CHANGELOG.md").read_text(), changelog_before)
-        self.assertEqual((root / "ocotillo" / "__init__.py").read_text(), init_before)
+        with TemporaryDirectory() as directory:
+            temp = Path(directory)
+            repo = temp / "repo"
+            root = Path(__file__).parents[1]
+            repo.mkdir()
+            subprocess.run(["git", "init", "-b", "main"], cwd=repo, check=True)
+            subprocess.run(
+                ["git", "config", "user.name", "Release Test"], cwd=repo, check=True
+            )
+            subprocess.run(
+                ["git", "config", "user.email", "release@example.com"],
+                cwd=repo,
+                check=True,
+            )
+            for path in [
+                ".github",
+                "ocotillo",
+                "tests",
+                "tools",
+                "CHANGELOG.md",
+                "pyproject.toml",
+            ]:
+                source = root / path
+                target = repo / path
+                if source.is_dir():
+                    shutil.copytree(source, target)
+                else:
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_text(source.read_text())
+            subprocess.run(["git", "add", "."], cwd=repo, check=True)
+            subprocess.run(
+                ["git", "commit", "-m", "Initial import"],
+                cwd=repo,
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            changelog = repo / "CHANGELOG.md"
+            changelog_before = changelog.read_text()
+            init_path = repo / "ocotillo" / "__init__.py"
+            init_before = init_path.read_text()
+            changelog.write_text(
+                changelog_before.replace(
+                    "## [Unreleased]\n",
+                    "## [Unreleased]\n\n### Added\n\n- Dry run release entry.\n",
+                    1,
+                )
+            )
+            result = subprocess.run(
+                [sys.executable, str(repo / "tools" / "make_release.py"), "--patch", "--dry-run"],
+                cwd=repo,
+                text=True,
+                capture_output=True,
+            )
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("git tree is not clean", result.stderr)
+            self.assertEqual(changelog.read_text(), changelog_before.replace(
+                "## [Unreleased]\n",
+                "## [Unreleased]\n\n### Added\n\n- Dry run release entry.\n",
+                1,
+            ))
+            self.assertEqual(init_path.read_text(), init_before)
 
     def test_no_push_run_updates_files_commits_and_tags(self):
         with TemporaryDirectory() as directory:
