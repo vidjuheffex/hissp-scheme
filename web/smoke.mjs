@@ -21,7 +21,7 @@ try {
   assert.ok(await docs.evaluate(() =>
     [...document.fonts].some(font => font.family.includes("Lexend Deca") && font.status === "loaded")
   ));
-  await docs.getByRole("link", { name: "Browse the generated API reference" }).click();
+  await docs.getByRole("link", { name: "Browse API Reference" }).click();
   await docs.locator(".manual-content").getByRole("link", { name: "(srfi 158)", exact: true }).click();
   await docs.getByRole("heading", { name: "make-range-generator", exact: true }).waitFor();
   assert.equal(await docs.getByRole("link", { name: "Official specification" }).getAttribute("href"), "https://srfi.schemers.org/srfi-158/");

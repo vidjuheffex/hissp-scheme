@@ -218,7 +218,7 @@ def prepare(directory):
     (directory / "index.md").write_text(
         f"# Ocotillo {ocotillo.__version__}\n\n"
         "R7RS Scheme that compiles to Python.\n\n"
-        "[Browse the generated API reference](reference/index.md)\n\n"
+        "[Browse API Reference](reference/index.md)\n\n"
         "Start with the [REPL guide](repl.md), "
         "[Python interoperability](python.md), or [libraries](libraries.md). "
         "See [R7RS status](r7rs.md) for known limitations.\n\n"
