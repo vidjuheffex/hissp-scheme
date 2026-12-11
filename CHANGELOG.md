@@ -9,6 +9,8 @@ minor number and anything else raises the patch number.
 
 ## [Unreleased]
 
+## [0.5.7] - 2026-12-11
+
 ### Added
 
 - Add optional eager or lazy scheduling to futures. Eager remains the default;
@@ -276,7 +278,8 @@ First release.
 - The feature identifiers `ocotillo` and `ocotillo-0.1.0`, and
   `scheme-repl --version`.
 
-[Unreleased]: https://github.com/vidjuheffex/ocotillo/compare/v0.5.6...HEAD
+[Unreleased]: https://github.com/vidjuheffex/ocotillo/compare/v0.5.7...HEAD
+[0.5.7]: https://github.com/vidjuheffex/ocotillo/compare/v0.5.6...v0.5.7
 [0.5.6]: https://github.com/vidjuheffex/ocotillo/compare/v0.5.5...v0.5.6
 [0.5.5]: https://github.com/vidjuheffex/ocotillo/compare/v0.5.4...v0.5.5
 [0.5.4]: https://github.com/vidjuheffex/ocotillo/compare/v0.5.3...v0.5.4
