@@ -99,7 +99,7 @@ def main():
             check(run(command, "--version") == expected, f"{command} --version")
 
         check(
-            metadata("ocotillo-scheme")["License-Expression"] == "Apache-2.0 AND MIT",
+            metadata("ocotillo-scheme")["License-Expression"] == "MIT",
             "the license the wheel declares",
         )
         check(

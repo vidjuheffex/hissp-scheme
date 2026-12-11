@@ -214,6 +214,14 @@ from a hundred to over a thousand times slower than Python.
 
 ## License
 
-Ocotillo is released under the [Apache License 2.0](LICENSE). The
-implementation of `(srfi 128)` it bundles is John Cowan's, under the MIT
-license that its files state.
+Ocotillo's original code is released under the [MIT License](LICENSE).
+Third-party material retains its existing licenses:
+
+- John Cowan's MIT-licensed SRFI 128 implementation retains its source notices.
+- The bundled Chibi test suite and Scribble sources retain their BSD license
+  notices in [tests/chibi/COPYING](tests/chibi/COPYING) and
+  [web/doc_sources/chibi/COPYING](web/doc_sources/chibi/COPYING).
+- The pinned R7RS report retains its own attribution and adaptation permission,
+  described in [web/doc_sources/README.md](web/doc_sources/README.md).
+
+Previously released versions retain their original license terms.
