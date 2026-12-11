@@ -6,7 +6,8 @@ The API reference lists available bindings, not a certification of full
 standards conformance or browser support. Specific limitations are described
 here and in the relevant library notes.
 
-Twenty-five adopted R7RS-large library names are available: `(scheme list)`,
+Twenty-five library names from the published Red and Tangerine Edition
+ballots are available (see the [portability guide](https://docs.scheme.org/guide/r7rs-portable/)): `(scheme list)`,
 `(scheme comparator)`, `(scheme sort)`, `(scheme bitwise)`, `(scheme box)`,
 `(scheme division)`, `(scheme generator)`, `(scheme list-queue)`,
 `(scheme bytevector)`, `(scheme vector)`, `(scheme charset)`, `(scheme text)`, and thirteen numeric-vector names,

@@ -141,19 +141,25 @@ has the details.
 
 ## R7RS-large progress
 
-Thin facades re-export existing SRFIs. See [R7RS status](docs/r7rs.md)
-for implementation status and limitations.
+The table tracks library names selected by the published [Red Edition](https://small.r7rs.org/wiki/RedEdition/)
+and [Tangerine Edition](https://github.com/johnwcowan/r7rs-work/blob/master/TangerineEdition.md)
+ballots, using the [Scheme portability guide](https://docs.scheme.org/guide/r7rs-portable/)
+as a cross-reference. R7RS-large is still under development; these are
+edition-level compatibility targets, not a claim of conformance to a final
+R7RS-large report. See [R7RS status](docs/r7rs.md) for implementation limitations.
 
 | Edition | Available / partial | Not yet implemented |
 | --- | --- | --- |
-| Red libraries | ✓ `(scheme box)`, `(scheme comparator)`, `(scheme list)`, `(scheme list-queue)`, `(scheme sort)`, `(scheme generator)` (Tangerine/SRFI 158), ordinary `(scheme vector)` | `(scheme char-set)`, `(scheme ephemeron)`, `(scheme hash-table)`, `(scheme ideque)`, `(scheme rlist)`, `(scheme set)`, `(scheme stream)` |
-| Tangerine libraries | ✓ `(scheme bitwise)`, `(scheme bytevector)`, `(scheme division)`, `(scheme generator)` (SRFI 158), and all 13 typed numeric-vector libraries: `(scheme vector base)` plus `(scheme vector TAG)` for `s8/u8/s16/u16/s32/u32/s64/u64/f32/f64/c64/c128` | `(scheme fixnum)`, `(scheme flonum)`, `(scheme mapping)`, `(scheme mapping hash)`, `(scheme regexp)`, `(scheme show)`, `(scheme string)` |
+| Red libraries | ✓ `(scheme box)`, `(scheme charset)`, `(scheme comparator)`, `(scheme list)`, `(scheme list-queue)`, `(scheme sort)`, `(scheme text)`, `(scheme generator)` (Tangerine/SRFI 158), ordinary `(scheme vector)` | `(scheme ephemeron)`, `(scheme hash-table)`, `(scheme ideque)`, `(scheme ilist)`, `(scheme lseq)`, `(scheme rlist)`, `(scheme set)`, `(scheme stream)` |
+| Tangerine libraries | ✓ `(scheme bitwise)`, `(scheme bytevector)`, `(scheme division)`, `(scheme generator)` (SRFI 158), and all 13 typed numeric-vector libraries: `(scheme vector base)` plus `(scheme vector TAG)` for `s8/u8/s16/u16/s32/u32/s64/u64/f32/f64/c64/c128` | `(scheme fixnum)`, `(scheme flonum)`, `(scheme mapping)`, `(scheme mapping hash)`, `(scheme regex)`, `(scheme show)` |
 | Yellow features | ◐ Partial support: `identifier-syntax`, syntax parameters, base `cond`, and multiple-values foundations | `syntax-case`, generalized `cond`, `receive`, `rec`, `cut`/`cute`, higher-order `define`, splicing binding forms, identifier aliases/properties, and the complete multiple-values feature set |
 
-The historical Red selections `(scheme ilist)`, `(scheme text)`, and
-`(scheme lseq)` were later removed from the adopted target. Tangerine replaces
-the Red generator specification with SRFI 158; it does not add another library
-name.
+Tangerine replaces the Red generator specification with SRFI 158; it does
+not add another library name. Its string-library ballot did not reach a
+final result. SRFI 152 is available as `(srfi 152)`, not as an adopted
+`(scheme string)` facade. SRFI 159, the Tangerine formatting selection,
+was withdrawn in favor of SRFI 166; neither formatting interface is
+implemented under `(scheme show)` yet.
 
 For ordinary Scheme vectors, `(scheme vector)` is distinct from the thirteen
 specialized numeric-vector libraries.
@@ -178,7 +184,7 @@ Python, and Ocotillo compiles each program to Python.
 | Standard `syntax-rules` | No, a pattern language of its own | Yes |
 | R7RS libraries | No | All R7RS-small declarations |
 | Akku packages | No | Yes |
-| SRFIs | None documented | Nineteen bundled families, with partial support; others from Akku |
+| SRFIs | None documented | Twenty-four bundled families, with partial support; others from Akku |
 | Compiled user modules | In memory, by its JIT | Yes, as Python modules |
 | Python interoperability | Yes | Yes, and Python imports Scheme libraries |
 | Proper tail calls | Yes | Tail-call optimization with [known gaps](docs/r7rs.md#partial-or-intentionally-explicit-errors) |

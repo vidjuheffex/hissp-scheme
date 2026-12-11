@@ -4,7 +4,8 @@ Ocotillo supports standard Scheme libraries, SRFIs, its own extensions,
 and external libraries:
 
 - **R7RS-small:** all sixteen library declarations are present.
-- **Adopted R7RS-large libraries:** twenty-five names are available: `(scheme
+- **R7RS-large edition libraries:** twenty-five names selected by the published
+  Red and Tangerine ballots are available: `(scheme
   list)`, `(scheme comparator)`, `(scheme sort)`, `(scheme bitwise)`, `(scheme
   box)`, `(scheme division)`, `(scheme generator)`, `(scheme list-queue)`,
   `(scheme bytevector)`, `(scheme vector)`, `(scheme charset)`, `(scheme text)`, and the thirteen individual
