@@ -11,6 +11,8 @@
 ;;> becomes runnable before the future is returned. With \code{'lazy},
 ;;> execution is deferred until the future is demanded by \code{await},
 ;;> \code{touch}, or \code{await-all}. Polling does not start a future.
+;;> Both policies inherit the active parameter bindings at creation time,
+;;> not from the thread that later awaits the result.
 ;;>
 ;;> \codeblock{
 ;;> (import (scheme base) (concurrency futures))

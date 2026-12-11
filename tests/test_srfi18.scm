@@ -133,3 +133,37 @@
 (test-equal "independent SRFI 18 tile workers"
             (sequential-tiles 4096)
             (concurrent-tiles 4096))
+
+(test-group "SRFI 18 parameter inheritance"
+  (let* ((p (make-parameter 'default))
+         (q (make-parameter 'other))
+         (worker (parameterize ((p 'outer) (q 'captured))
+                   (parameterize ((p 'creation))
+                     (make-thread
+                       (lambda ()
+                         (list (p) (q)
+                               (parameterize ((p 'local)) (p))
+                               (p))))))))
+    (test-equal "creator's bindings restored" 'default (p))
+    (parameterize ((p 'starter) (q 'changed))
+      (thread-start! worker)
+      (test-equal "thread inherits creation-time bindings"
+        '(creation captured local creation) (thread-join! worker))
+      (test-equal "worker does not alter starter bindings" 'starter (p))
+      (test-equal "worker does not alter other bindings" 'changed (q))))
+  (let* ((p (make-parameter 'default))
+         (worker (parameterize ((p 'captured))
+                   (make-thread
+                     (lambda ()
+                       (thread-join! (thread-start! (make-thread p))))))))
+    (thread-start! worker)
+    (test-equal "nested threads inherit inherited parameters" 'captured (thread-join! worker)))
+  (let* ((conversions (vector 0))
+         (p (make-parameter 1
+               (lambda (v)
+                 (vector-set! conversions 0 (+ 1 (vector-ref conversions 0)))
+                 (+ v 1))))
+         (worker (parameterize ((p 10)) (make-thread p))))
+    (thread-start! worker)
+    (test-equal "inherited value is already converted" 11 (thread-join! worker))
+    (test-equal "converter is not rerun in worker" 2 (vector-ref conversions 0))))

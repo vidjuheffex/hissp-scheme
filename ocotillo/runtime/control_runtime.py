@@ -609,12 +609,16 @@ def parameterize_(thunk, *bindings):
         if parameter.converter is not None:
             value = parameter.converter(value)
         converted.append((parameter, value))
+    return run_with_parameter_bindings(thunk, converted)
+
+
+def run_with_parameter_bindings(thunk, bindings):
+    """Install already-converted bindings for the dynamic extent of thunk."""
     pushed = []
-    # The thread's bindings, innermost first, for `dynamic_environment`.
     outer = getattr(_state, "bindings", None)
-    _state.bindings = (outer, converted)
+    _state.bindings = (outer, bindings)
     try:
-        for parameter, value in converted:
+        for parameter, value in bindings:
             parameter._stack().append(value)
             pushed.append(parameter)
         return thunk()
@@ -690,6 +694,29 @@ def dynamic_environment():
     )
 
 
+def environment_parameter_bindings(environment):
+    """Flatten inherited and local binding frames, outermost first."""
+    frames = []
+    frame = environment.bindings
+    while frame is not None:
+        frame, bindings = frame
+        frames.append(bindings)
+    return (
+        *environment.adopted,
+        *(binding for bindings in reversed(frames) for binding in bindings),
+    )
+
+
+def capture_parameter_bindings():
+    """Snapshot the active parameter bindings, without invoking converters.
+
+    Only bindings are inherited by independent workers, not continuation
+    identities or the delegation of control used by coroutine generators.
+    Values themselves remain ordinary shared Scheme objects.
+    """
+    return environment_parameter_bindings(dynamic_environment())
+
+
 def adopt_dynamic_environment(environment=_NO_ENVIRONMENT):
     """Run the calling thread within `environment` from here on.
 
@@ -710,15 +737,7 @@ def adopt_dynamic_environment(environment=_NO_ENVIRONMENT):
     previous = getattr(_state, "adopted_from", None)
     if previous is not None and previous[0] is source[0] and previous[1] is source[1]:
         return
-    frames = []
-    frame = environment.bindings
-    while frame is not None:
-        frame, bindings = frame
-        frames.append(bindings)
-    adopted = (
-        *environment.adopted,
-        *(binding for bindings in reversed(frames) for binding in bindings),
-    )
+    adopted = environment_parameter_bindings(environment)
     # Each parameter's stack holds the adopted values beneath the thread's own.
     for parameter, _ in getattr(_state, "adopted", ()):
         del parameter._stack()[0]
