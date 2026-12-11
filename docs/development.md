@@ -100,8 +100,11 @@ and colors.
 
 The compiler discovers the actual library exports; the reader supplies
 source signatures and binding origins. The existing guides and licensed
-snapshots of R7RS and SRFI 158/215 supply reference material. The generated
-coverage and credits pages show what was inherited and what is still missing.
+snapshot of R7RS supply reference material. SRFI pages link to the official
+specifications and the matching sections of the library guide, where available.
+They list Ocotillo's exports rather than duplicating standard prose. The
+generated coverage and credits pages explain which entries have local or
+upstream documentation.
 
 For an implementation-specific detail or Ocotillo extension, place a
 Chibi-style documentation comment immediately above the relevant definition:
@@ -120,8 +123,8 @@ provide a fallback. Standard excerpts and Ocotillo notes are separate.
 Example blocks are displayed, not automatically evaluated. Add executable
 examples to the Scheme tests using SRFI 64. All exports are listed, even
 when their description is missing. Conditional and generated definitions,
-complex report markup, other SRFI conventions, and browser-specific
-availability still need more coverage. The JSON inventory is an internal
+complex report markup and browser-specific availability still need more
+coverage. SRFI links require no network access to build. The JSON inventory is an internal
 build artifact, not a stable public metadata format.
 
 ## Continuous integration

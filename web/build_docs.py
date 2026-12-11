@@ -90,7 +90,7 @@ def heading_id(name, kind):
     return "binding-" + kind + "-" + name.encode().hex()
 
 
-def render_reference(library, specs, parse, coverage):
+def render_reference(library, specs, parse, coverage, notes):
     parts = library["library"]
     label = library_name(parts)
     module = library["module"]
@@ -103,8 +103,23 @@ def render_reference(library, specs, parse, coverage):
         f"[Library source]({BLOB}{library['source']}) · "
         "[Implementation limitations](../r7rs.md) · [Library guide](../libraries.md)", "",
     ]
+    external = url is not None and spec_key != "r7rs"
     if url:
-        lines.extend([f"[Upstream specification]({url})", ""])
+        lines.extend([f"[Official specification]({url})", ""])
+    if external:
+        lines.extend([
+            "The linked specification is the reference for standard semantics. "
+            "Below are Ocotillo's exported bindings and implementation-specific details.",
+            "",
+        ])
+        if spec_key in notes:
+            lines.extend([
+                "**Ocotillo implementation notes**", "",
+                f"[Read the implementation notes for SRFI {spec_key}](../libraries.md#srfi-{spec_key})",
+                "",
+            ])
+        else:
+            lines.extend(["[Implementation notes and library status](../libraries.md)", ""])
     for row in library["exports"]:
         name = row["name"]
         identifier = heading_id(name, row["kind"])
@@ -126,22 +141,18 @@ def render_reference(library, specs, parse, coverage):
         docstring = row.get("docstring")
         if inherited:
             lines.extend(["**Upstream specification excerpt**", "", prose(inherited), ""])
-        for example in record.get("examples", []):
-            lines.append(block(example))
-        if record.get("examples"):
-            lines.extend(["Examples are from the upstream specification; "
-                          "not automatically verified against Ocotillo.", ""])
         if local:
             lines.extend(["**Ocotillo documentation**", "", render_scribble(local, parse), ""])
         elif docstring:
             lines.extend(["**Implementation docstring**", "", prose(docstring), ""])
-        if not (inherited or local or docstring):
+        if not (inherited or local or docstring) and not external:
             lines.extend(["No description extracted yet. "
                           "Consult the linked specification or implementation guide.", ""])
         coverage["exports"] += 1
         coverage["standard_description"] += bool(inherited)
         coverage["local_description"] += bool(local or docstring)
-        coverage["missing_description"] += not bool(inherited or local or docstring)
+        coverage["external_reference"] += external
+        coverage["missing_description"] += not bool(inherited or local or docstring or external)
         if row.get("origin_module") and row["origin_module"] != module:
             lines.extend(["Binding origin: " + code(row["origin_module"]) + " / "
                           + code(row["origin_name"]), ""])
@@ -169,6 +180,10 @@ def group(library):
 def prepare(directory):
     verify_sources()
     specs = load_specs()
+    # Reuse the existing guide instead of maintaining another SRFI notes list.
+    notes = {int(number) for number in re.findall(
+        r"^### SRFI (\d+)$", (ROOT / "docs" / "libraries.md").read_text(encoding="utf-8"), re.M
+    )}
     directory.mkdir(parents=True, exist_ok=True)
     copytree(ROOT / "docs", directory, dirs_exist_ok=True)
     for guide in directory.glob("*.md"):
@@ -188,7 +203,7 @@ def prepare(directory):
             label = library_name(library["library"])
             filename = library["module"] + ".md"
             (reference / filename).write_text(
-                render_reference(library, specs, parse, coverage), encoding="utf-8"
+                render_reference(library, specs, parse, coverage, notes), encoding="utf-8"
             )
             pages[group(library["library"])].append({label: "reference/" + filename})
     (reference / "index.md").write_text(
@@ -209,7 +224,7 @@ def prepare(directory):
         "Start with the [REPL guide](repl.md), "
         "[Python interoperability](python.md), or [libraries](libraries.md). "
         "See [R7RS status](r7rs.md) for known limitations.\n\n"
-        "Standard excerpts come from pinned report and SRFI sources. See "
+        "R7RS-small excerpts come from the pinned report. SRFI pages link to their official specifications and local implementation notes. See "
         "[credits](credits.md) and [documentation coverage](coverage.md).\n",
         encoding="utf-8",
     )
@@ -219,10 +234,12 @@ def prepare(directory):
         + f"- Public export entries: {coverage['exports']}\n"
         + f"- With an upstream description excerpt: {coverage['standard_description']}\n"
         + f"- With a local annotation or docstring: {coverage['local_description']}\n"
-        + f"- Without either description: {coverage['missing_description']}\n\n"
+        + f"- With an external specification reference: {coverage['external_reference']}\n"
+        + f"- Without a description or external specification reference: {coverage['missing_description']}\n\n"
         "Aliases count once per exporting library. The description categories can "
-        "overlap. This initial extractor covers report entry macros and SRFIs 158/215; "
-        "other SRFIs have specification links and available local source information.\n",
+        "overlap. SRFI semantics are intentionally documented upstream, so external "
+        "specification references count as references, not missing descriptions. "
+        "R7RS-small excerpts are best-effort extracts from the report.\n",
         encoding="utf-8",
     )
     (directory / "credits.md").write_text(

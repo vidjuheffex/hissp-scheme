@@ -69,20 +69,6 @@
       "path": "spec/stdmod-raw.tex",
       "revision": "9acab0fc28514883dd931a21449bad3e301b3c64",
       "git_blob": "a910c0935b70f31a1f6258e3d80cb21ea552f42d"
-    },
-    {
-      "file": "srfi-158.html",
-      "repository": "scheme-requests-for-implementation/srfi-158",
-      "path": "srfi-158.html",
-      "revision": "ffd5bac4caf70167d0b57f701a6c43aa07701158",
-      "git_blob": "70abde2b26688039df6e386d2ee7321448e9cc17"
-    },
-    {
-      "file": "srfi-215.html",
-      "repository": "scheme-requests-for-implementation/srfi-215",
-      "path": "srfi-215.html",
-      "revision": "67b16c0854f87abbec77c59c9f8ca29115ff1070",
-      "git_blob": "550ccf5398c9aeff452399f762303264ef830436"
     }
   ]
 }

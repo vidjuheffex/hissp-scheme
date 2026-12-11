@@ -214,6 +214,8 @@ provided.
 
 Bundled implementations, including partial support:
 
+### SRFI 1
+
 `(srfi 1)` provides the SRFI-1 list library (`any`, `every`, `find`,
 `fold-right`, `reduce`, `partition`, `delete-duplicates`, the `lset-*` set
 operations, and the rest) on top of the base `Pair` runtime, backed by
@@ -227,6 +229,8 @@ checked against the final SRFI-1 procedure index. Focused tests cover shared
 binding/mutation identity and import modifiers. Broader semantic/reference-suite
 conformance remains unverified.
 
+### SRFI 18
+
 `(srfi 18)` provides multithreading support: threads, mutexes, condition
 variables, time objects, exception handlers, and SRFI-18 exception predicates.
 The public API is Scheme source, backed by
@@ -235,14 +239,20 @@ primitives must use CPython runtime facilities. Forced termination of another
 already-running thread raises an explicit `NotImplementedError`; CPython cannot
 safely kill arbitrary running threads.
 
+### SRFI 27
+
 `(srfi 27)` supplies random integers, reals and independent random sources.
 For a repeatable game or simulation, make a source with `make-random-source`,
 seed it with `random-source-pseudo-randomize!`, and draw from the procedure
 returned by `random-source-make-integers`. Save and restore the sequence with
 `random-source-state-ref` and `random-source-state-set!`.
 
+### SRFI 28
+
 `(srfi 28)` provides `format`. `~a` displays and `~s` writes, in Scheme
 notation.
+
+### SRFI 64
 
 `(srfi 64)` provides test macros such as `test-group`, `test-equal`, and
 `test-error`, with a partial, shared-state runner rather than the complete
@@ -257,8 +267,12 @@ procedure's, as SRFI 64 gives it: its definitions are the group's own and come
 before its expressions, and the group ends however its body is left. Between
 `test-begin` and `test-end` at the top level, definitions and tests can alternate.
 
+### SRFI 69
+
 `(srfi 69)` provides basic hash tables backed by Python dictionaries. Use it
 for Scheme-level mutable maps instead of direct Python `.get`/`.update` calls.
+
+### SRFI 128
 
 `(srfi 128)` supplies comparators, including the comparators exported by the
 numeric vector libraries. It bundles John Cowan's MIT-licensed Scheme
@@ -266,6 +280,8 @@ implementation. The adopted `(scheme comparator)` is an exact thin re-export
 of this interface (the SRFI-128 baseline); its availability does not certify
 semantic conformance. Do not assume unverified SRFI 162/228 enhancements.
 [Upstream source](https://github.com/scheme-requests-for-implementation/srfi-128/tree/3ec333638e787d75a16de83fcf9645c998e4d976/comparators)
+
+### SRFI 132
 
 `(srfi 132)` provides `list-sort`, `vector-sort`, `vector-sort!`, merging,
 neighbor-duplicate deletion, median finding, and selection. Sorting is backed
@@ -279,6 +295,8 @@ deterministic median-of-medians selection with worst-case O(n) comparator work;
 `(scheme sort)` is an exact thin re-export of the 22 declared SRFI-132 names;
 its availability does not certify semantic conformance. Pin and run the
 upstream suite and review comparator/order edge cases before claiming readiness.
+
+### SRFI 133
 
 `(srfi 133)` provides the complete 43-procedure ordinary-vector interface;
 `(scheme vector)` is an exact thin re-export with the same procedure objects.
@@ -299,6 +317,8 @@ permissive argument checking (except `vector-copy!` now checks bounds to avoid
 resizing a vector); new operations diagnose common range/type errors, not
 all erroneous callback behavior. No full-conformance or actual browser-run
 claim is made by this implementation.
+
+### SRFI 139
 
 `(srfi 139)` provides syntax parameters. `define-syntax-parameter` defines a
 keyword as `define-syntax` does, and `syntax-parameterize` gives the keyword
@@ -349,6 +369,8 @@ libraries that import it.
 
 [SRFI 139](https://srfi.schemers.org/srfi-139/srfi-139.html)
 
+### SRFI 151
+
 `(srfi 151)` operates on arbitrary-width exact integers. The adopted Tangerine
 `(scheme bitwise)` import is available as a thin facade over the same canonical
 SRFI-151 bindings; it adds no implementation or state. For example,
@@ -361,6 +383,8 @@ The 39-name SRFI-151 declaration and facade inventories are checked against the
 selected API, along with canonical binding identity and import modifiers. This
 availability and focused testing do not certify semantic conformance; broader
 reference-suite verification remains pending.
+
+### SRFI 158
 
 `(srfi 158)` provides generators and accumulators. A generator is a procedure
 of no arguments that returns its next value on each call, and an end-of-file
@@ -452,6 +476,8 @@ these differences:
   raises an error, where a thread waits its turn. That takes a `dynamic-wind`
   exit of a generator that was let go, or a Python `asyncio` task.
 
+### SRFI 160
+
 SRFI 160 provides packed numeric vectors. Import `(srfi 160 base)` for basic
 operations across the twelve vector types, or import a type-specific library
 such as `(srfi 160 s16)` for mapping, folding and slicing. The tags are `s8`,
@@ -473,11 +499,15 @@ pending.
 ;; => (-6 0 14)
 ```
 
+### SRFI 170
+
 `(srfi 170)` exposes POSIX operations including `directory-files`, `file-info`,
 temporary files, clocks, and user and group lookup. In the browser,
 `(directory-files "/tmp")` lists files in the REPL's virtual filesystem.
 Host facilities depend on the platform. Use `guard` with `posix-error?` and
 `posix-error-name` to handle errors such as `ENOENT` and `ENOSYS`.
+
+### SRFI 177
 
 `(srfi 177)` provides keyword-call syntax: `call/kw`, `lambda/kw`, and
 `define/kw`. They are core forms, since they compile to Python
@@ -491,6 +521,8 @@ defines a global, and in a body a variable of that body. The body of a
 `lambda/kw` or `define/kw` procedure is a Scheme body, so its definitions
 are its own. A keyword can have any name, including `else`, `if` and
 `class`, and reaches a Python procedure as written.
+
+### SRFI 180
 
 `(srfi 180)` reads and writes JSON. Objects become association lists with
 symbol keys, arrays become vectors, and JSON null is the symbol `null`.
@@ -514,6 +546,8 @@ Integers are exact. Fractional and exponent literals use finite Python floats.
 `json-lines-read` reads one JSON value per line. `json-sequence-read` reads
 RS-delimited RFC 7464 records and resumes at the next RS after malformed input.
 [SRFI 180](https://srfi.schemers.org/srfi-180/srfi-180.html)
+
+### SRFI 190
 
 `(srfi 190)` writes a coroutine generator of `(srfi 158)` as a body.
 `(coroutine-generator body ...)` is a generator of the values the body
@@ -541,10 +575,14 @@ own or in the browser on a stack of its own, so what's said of that above
 holds here.
 [SRFI 190](https://srfi.schemers.org/srfi-190/srfi-190.html)
 
+### SRFI 192
+
 `(srfi 192)` saves and restores the position of a seekable port with
 `port-position` and `set-port-position!`. Binary positions are byte offsets.
 Text positions can be saved and restored across multibyte characters and
 Scheme reader lookahead. Test for seeking with `port-has-set-port-position!?`.
+
+### SRFI 211
 
 SRFI 211 names the libraries that the macro facilities beyond `syntax-rules`
 are imported from, and an implementation provides the ones it has. Ocotillo
@@ -735,8 +773,12 @@ A keyword whose transformer isn't a variable transformer can't be assigned:
 `(set! when 1)` is a syntax error.
 [SRFI 211](https://srfi.schemers.org/srfi-211/srfi-211.html)
 
+### SRFI 215
+
 `(srfi 215)` provides the Central Log Exchange. Its default callback retains
 the most recent 64 messages and replays them in order when a callback is installed.
+
+## SRFI implementation structure
 
 The SRFI modules are written as Scheme libraries using a single
 `(define-library ...)` form. Base dependencies are declared in the library's

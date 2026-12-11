@@ -3,7 +3,6 @@
 import hashlib
 import json
 import re
-from html.parser import HTMLParser
 from pathlib import Path
 
 SOURCES = Path(__file__).with_name("doc_sources")
@@ -99,103 +98,8 @@ def r7rs_entries():
     return result
 
 
-class Text(HTMLParser):
-    BLOCKS = {"p", "br", "li", "tr", "div", "pre"}
-
-    def __init__(self):
-        super().__init__(convert_charrefs=True)
-        self.parts = []
-
-    def handle_data(self, data):
-        self.parts.append(data)
-
-    def handle_starttag(self, tag, attrs):
-        if tag in self.BLOCKS:
-            self.parts.append("\n\n")
-        elif tag in {"td", "th"}:
-            self.parts.append(" ")
-
-    def handle_endtag(self, tag):
-        if tag in self.BLOCKS:
-            self.parts.append("\n\n")
-
-
-def html_text(value):
-    parser = Text()
-    parser.feed(value)
-    parser.close()
-    return "\n\n".join(
-        " ".join(part.split()) for part in re.split(r"\n\s*\n", "".join(parser.parts))
-        if part.strip()
-    )
-
-
-def inline_html(value):
-    return " ".join(html_text(value).split())
-
-
-def examples(value):
-    result = []
-    for match in re.finditer(r"<pre(?:\s[^>]*)?>(.*?)</pre>", value, re.S | re.I):
-        parser = Text()
-        parser.feed(match[1])
-        parser.close()
-        result.append("".join(parser.parts).strip("\n"))
-    return result
-
-
-def srfi_entry(signature, body):
-    prose = re.sub(r"<pre(?:\s[^>]*)?>.*?</pre>", "", body, flags=re.S | re.I)
-    return {
-        "signatures": [signature], "description": html_text(prose),
-        "examples": examples(body),
-    }
-
-
-def generator_entries(html):
-    result = {}
-    pending = []
-    for match in re.finditer(r"<(dt|dd)(?:\s[^>]*)?>(.*?)</\1>", html, re.S | re.I):
-        tag, body = match.groups()
-        if tag.lower() == "dt":
-            if code := re.search(r"<code>(.*?)</code>", body, re.S | re.I):
-                pending.append((inline_html(code[1]), "(" + inline_html(body) + ")"))
-        else:
-            for name, signature in pending:
-                result[name] = srfi_entry(signature, body)
-            pending = []
-    return result
-
-
-def logging_entries(html):
-    api = html.split('<h3 id="api">', 1)[1].split('<h3 id="keys">', 1)[0]
-    result = {}
-    heads = list(re.finditer(r"<b>(Procedure|Parameter):</b>\s*<code>(.*?)</code>", api, re.S))
-    for i, match in enumerate(heads):
-        signature = inline_html(match[2])
-        name = signature.lstrip("(").split()[0].rstrip(")")
-        end = heads[i + 1].start() if i + 1 < len(heads) else len(api)
-        body = api[match.end():end]
-        body = re.sub(r"<table\b.*?</table>", "", body, flags=re.S | re.I)
-        result[name] = srfi_entry(signature, body)
-    for row in re.finditer(r"<tr>\s*<td>([A-Z]+)</td>\s*<td>(\d+)</td>\s*<td>(.*?)</td>", api, re.S):
-        result[row[1]] = {
-            "signatures": [row[1]],
-            "description": f"{row[1]} = {row[2]}. " + inline_html(row[3]),
-        }
-    return result
-
-
-def srfi_text(number):
-    return (SOURCES / f"srfi-{number}.html").read_text(encoding="utf-8")
-
-
 def load_specs():
-    return {
-        "r7rs": r7rs_entries(),
-        158: generator_entries(srfi_text(158)),
-        215: logging_entries(srfi_text(215)),
-    }
+    return {"r7rs": r7rs_entries()}
 
 
 def standard(library):
@@ -225,11 +129,5 @@ def credits():
         ("R7RS", "Alex Shinn, John Cowan and Arthur A. Gleckler (editors).\n\n"
          + permission[0]),
     ]
-    for number in (158, 215):
-        html = srfi_text(number)
-        start = re.search(r"<h[12][^>]*>\s*Copyright\s*</h[12]>", html, re.I)
-        if not start:
-            raise ValueError(f"Missing SRFI {number} copyright notice")
-        result.append((f"SRFI {number}", html_text(html[start.end():].split("<hr", 1)[0])))
     result.append(("Chibi Scribble", (SOURCES / "chibi" / "COPYING").read_text(encoding="utf-8")))
     return result

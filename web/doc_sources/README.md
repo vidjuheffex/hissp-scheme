@@ -12,8 +12,8 @@ or browser runtime. See sources.json for exact upstream file identities.
 
 The R7RS report source is pinned to the errata branch revision in the manifest.
 Its adaptation permission is in r7rs/intro.tex and attribution in r7rs/first.tex.
-The SRFI 158 and 215 snapshots retain their original documentation licenses.
-The generated site includes the notices and links to the full specifications.
+SRFI specifications are linked, not copied, scraped or downloaded.
+The generated site includes the report and Scribble notices.
 No Scheme Index content is redistributed.
 
 Update the recorded revision and blob hashes together with the source files.
