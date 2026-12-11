@@ -67,7 +67,6 @@ class SchemeThread:
         self.state = "new"
         self.identifier = next(_thread_ids)
         self._done = threading.Condition()
-        self._handlers = control_runtime.current_handlers()
         self._parameters = control_runtime.capture_parameter_bindings()
         self._thread = threading.Thread(
             target=self._run,
@@ -77,7 +76,10 @@ class SchemeThread:
 
     def _run(self):
         _thread_local.current = self
-        control_runtime.install_handlers(self._handlers)
+        # SRFI 18 gives each new thread its own initial exception handler.
+        # An empty stack uses the runtime's default uncaught-exception path,
+        # which _run records below for thread-join!.
+        control_runtime.install_handlers(())
         with self._done:
             self.state = "running"
             self._done.notify_all()

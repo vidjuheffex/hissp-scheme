@@ -57,6 +57,8 @@
     (define (thread? obj)
       (rt-thread-q obj))
 
+    ;;> Create an unstarted thread that inherits the creator's parameter
+    ;;> bindings but begins with its own initial exception handler.
     (define (make-thread thunk . maybe-name)
       (if (null? maybe-name)
         (rt-make-thread thunk)

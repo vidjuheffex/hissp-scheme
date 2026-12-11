@@ -9,6 +9,12 @@ minor number and anything else raises the patch number.
 
 ## [Unreleased]
 
+### Fixed
+
+- Initialize each SRFI 18 thread with its own exception handler instead of
+  inheriting the creator's handlers. Preserve creation-time parameter
+  bindings and deliver uncaught exceptions to joining threads.
+
 ## [0.5.11] - 2026-12-11
 
 ### Changed
