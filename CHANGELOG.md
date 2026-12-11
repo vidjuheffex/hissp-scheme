@@ -9,6 +9,10 @@ minor number and anything else raises the patch number.
 
 ## [Unreleased]
 
+### Fixed
+
+- Remove a stale Scheme library source that prevented the browser build.
+
 ## [0.5.4] - 2026-12-11
 
 ### Added
