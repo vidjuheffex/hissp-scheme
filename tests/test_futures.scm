@@ -56,7 +56,8 @@
     (test-eq "sibling outcome survives failure" 'ok (await other)))
   (test-error "await-all requires a proper list" #t (await-all (cons (async 1) #f)))
   (test-error "await-all requires future elements" #t (await-all (list #f)))
-  (test-error "await-all takes one value per task" #t (await-all (list (async (values 1 2))))))
+  (test-error "await-all rejects multiple values" #t (await-all (list (async (values 1 2)))))
+  (test-error "await-all rejects zero values" #t (await-all (list (async (values))))))
 
 (test-group "future scheduling"
   (let ((started (make-mutex)))
