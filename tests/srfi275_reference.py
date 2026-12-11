@@ -37,7 +37,9 @@ def fields(api, text, relative, absolute=False):
 for name, rows in data["parsed"].items():
     for row in rows:
         label, text, *expected = row
-        relative = name.startswith("relative-")
+        # The upstream match-lambda chooses the accessor set by row arity;
+        # some non-relative and absolute fixtures omit the scheme expectation.
+        relative = len(expected) == 6
         absolute = name.startswith("absolute-")
         for api in (URI_API, IRI_API):
             check((name, label, "iri" if api is IRI_API else "uri"),
