@@ -15,6 +15,8 @@ minor number and anything else raises the patch number.
   timeouts and fallback values to `await`, `touch`, and `future-get`.
   Timing out does not cancel the future.
 
+## [0.5.9] - 2026-12-11
+
 ### Fixed
 
 - Inherit active parameter bindings when creating SRFI 18 threads, including
@@ -296,7 +298,8 @@ First release.
 - The feature identifiers `ocotillo` and `ocotillo-0.1.0`, and
   `scheme-repl --version`.
 
-[Unreleased]: https://github.com/vidjuheffex/ocotillo/compare/v0.5.8...HEAD
+[Unreleased]: https://github.com/vidjuheffex/ocotillo/compare/v0.5.9...HEAD
+[0.5.9]: https://github.com/vidjuheffex/ocotillo/compare/v0.5.8...v0.5.9
 [0.5.8]: https://github.com/vidjuheffex/ocotillo/compare/v0.5.7...v0.5.8
 [0.5.7]: https://github.com/vidjuheffex/ocotillo/compare/v0.5.6...v0.5.7
 [0.5.6]: https://github.com/vidjuheffex/ocotillo/compare/v0.5.5...v0.5.6
