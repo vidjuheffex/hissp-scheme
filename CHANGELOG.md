@@ -9,6 +9,8 @@ minor number and anything else raises the patch number.
 
 ## [Unreleased]
 
+## [0.5.10] - 2026-12-11
+
 ### Added
 
 - Add optional timeouts and fallback values to `await` and `touch`.
@@ -297,7 +299,8 @@ First release.
 - The feature identifiers `ocotillo` and `ocotillo-0.1.0`, and
   `scheme-repl --version`.
 
-[Unreleased]: https://github.com/vidjuheffex/ocotillo/compare/v0.5.9...HEAD
+[Unreleased]: https://github.com/vidjuheffex/ocotillo/compare/v0.5.10...HEAD
+[0.5.10]: https://github.com/vidjuheffex/ocotillo/compare/v0.5.9...v0.5.10
 [0.5.9]: https://github.com/vidjuheffex/ocotillo/compare/v0.5.8...v0.5.9
 [0.5.8]: https://github.com/vidjuheffex/ocotillo/compare/v0.5.7...v0.5.8
 [0.5.7]: https://github.com/vidjuheffex/ocotillo/compare/v0.5.6...v0.5.7
