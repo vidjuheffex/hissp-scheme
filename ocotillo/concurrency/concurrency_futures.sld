@@ -6,21 +6,50 @@
 ;;> \code{future?}, and \code{touch}. Ocotillo adds \code{async},
 ;;> \code{spawn}, \code{await}, \code{await-all}, and \code{future-ready?}.
 ;;>
-;;> Unlike Guile's worker pool, each Ocotillo future starts its own
-;;> SRFI 18 thread, similar to Gauche's execution model.
+;;> Unlike Guile's worker pool, Ocotillo uses an SRFI 18 thread per
+;;> future. The default scheduling policy is \code{'eager}; the worker
+;;> becomes runnable before the future is returned. With \code{'lazy},
+;;> execution is deferred until the future is demanded by \code{await},
+;;> \code{touch}, or \code{await-all}. Polling does not start a future.
+;;>
+;;> \codeblock{
+;;> (import (scheme base) (concurrency futures))
+;;> (define eager-job (future (* 6 7)))
+;;> (await eager-job) ; => 42
+;;> (define lazy-job (future (* 6 7) 'lazy))
+;;> (future-ready? lazy-job) ; => #f
+;;> (touch lazy-job) ; => 42
+;;> (future-ready? lazy-job) ; => #t
+;;> }
 (define-library (concurrency futures)
   (export future make-future future? touch async spawn await await-all future-ready?)
   (import (scheme base)
-          (only (srfi 18) make-thread thread-start! thread-join!))
+          (only (srfi 18) make-thread thread-start! thread-join!
+                          make-mutex mutex-lock! mutex-unlock!))
   (begin
     (define-record-type <future>
-      (wrap-future worker)
+      (wrap-future worker lock started?)
       future?
-      (worker future-worker))
+      (worker future-worker)
+      (lock future-lock)
+      (started? future-started? future-started-set!))
 
-    ;;> Start a future by running the thunk on a new SRFI 18 thread.
-    ;;> This requires desktop thread support.
-    (define (spawn thunk)
+    ;; Serialize activation, not execution or joining. Concurrent demand
+    ;; for a lazy future must never start its worker twice.
+    (define (ensure-started! f)
+      (let ((lock (future-lock f)))
+        (dynamic-wind
+          (lambda () (mutex-lock! lock))
+          (lambda ()
+            (unless (future-started? f)
+              (thread-start! (future-worker f))
+              (future-started-set! f #t)))
+          (lambda () (mutex-unlock! lock)))))
+
+    ;;> Create a future from a thunk. The optional scheduling symbol is
+    ;;> \code{'eager} (default) or \code{'lazy}. The latter defers execution
+    ;;> until demand. This implementation requires desktop thread support.
+    (define (spawn thunk . policy)
       ;; The worker returns a procedure for either outcome. Polling can then
       ;; distinguish a pending future from any Scheme value or raised object.
       (define (run)
@@ -28,32 +57,56 @@
           (call-with-values thunk
             (lambda results (lambda () (apply values results))))))
       (unless (procedure? thunk) (error "spawn expects a thunk" thunk))
-      (wrap-future (thread-start! (make-thread run))))
+      (when (and (pair? policy) (pair? (cdr policy)))
+        (error "spawn expects at most one scheduling policy" policy))
+      (let ((scheduling (if (null? policy) 'eager (car policy))))
+        (unless (memq scheduling '(eager lazy))
+          (error "invalid future scheduling policy" scheduling))
+        (let ((f (wrap-future (make-thread run) (make-mutex) #f)))
+          (when (eq? scheduling 'eager)
+            (ensure-started! f))
+          f)))
 
-    ;;> Evaluate a body asynchronously and return a future.
+    ;;> Evaluate a body asynchronously and return an eager future.
     (define-syntax async
       (syntax-rules ()
         ((_ first rest ...) (spawn (lambda () first rest ...)))))
 
-    ;;> Test whether a future has completed without blocking.
+    ;;> Test whether a future has completed (successfully or exceptionally)
+    ;;> without waiting. An unstarted lazy future returns #f and is not started.
     (define (future-ready? f)
       (procedure? (thread-join! (future-worker f) 0 #f)))
 
     ;;> Wait for a future and return its values, or raise its exception.
+    ;;> Starts a lazy future if necessary. Repeated calls observe the same
+    ;;> outcome; polling with \code{future-ready?} is not required.
     (define (await f)
+      (ensure-started! f)
       ((thread-join! (future-worker f))))
 
     ;;> Evaluate one expression asynchronously and return a future.
+    ;;> Accepts an optional scheduling expression, evaluated by the caller.
     (define-syntax future
       (syntax-rules ()
-        ((_ expression) (spawn (lambda () expression)))))
-    ;;> Alias of \code{spawn}; accepts a thunk.
+        ((_ expression) (spawn (lambda () expression)))
+        ((_ expression scheduling) (spawn (lambda () expression) scheduling))))
+    ;;> Alias of \code{spawn}; accepts a thunk and optional scheduling policy.
     (define make-future spawn)
     ;;> Alias of \code{await}.
     (define touch await)
 
-    ;;> Wait for a list of futures in order; each future must yield one value.
+    ;;> Start all lazy futures in a proper list, then collect the results in
+    ;;> list order. Each future must yield one value. A failed future raises
+    ;;> its exception when reached; the other futures are not cancelled.
     (define (await-all tasks)
       (unless (list? tasks) (error "await-all expects a proper list"))
-      (map (lambda (task) (let-values (((value) (await task))) value))
-           tasks))))
+      (for-each (lambda (task)
+                  (unless (future? task)
+                    (error "await-all expects futures" task)))
+                tasks)
+      (for-each ensure-started! tasks)
+      (let loop ((remaining tasks) (results '()))
+        (if (null? remaining)
+            (reverse results)
+            (let-values (((value) (await (car remaining))))
+              (loop (cdr remaining) (cons value results))))))))

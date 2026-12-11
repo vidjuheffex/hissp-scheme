@@ -182,9 +182,23 @@ behaviors, including credential removal when the origin changes.
 
 The call and subsequent port reads are synchronous. With `(concurrency futures)`,
 `(async (response-json (fetch url)))` runs both on a new SRFI 18 thread.
-Use `future-ready?` to poll from a frame callback and `await` to retrieve the
-result. Put per-request `parameterize` bindings inside the future because
-parameter bindings are local to the thread.
+Use `await` to retrieve the result; polling with `future-ready?` is optional
+and useful in frame callbacks or GUI event loops.
+
+```scheme
+(import (scheme base) (net fetch) (concurrency futures))
+
+(define job (future (response-json (fetch url))))
+(define data (await job))
+
+;; Defer the request until its result is needed:
+(define deferred (future (response-json (fetch url)) 'lazy))
+(define deferred-data (await deferred))
+```
+
+Futures are eager by default. A lazy future does not initiate the request until
+`await`, `touch`, or `await-all` demands it. Put per-request `parameterize`
+bindings inside the future because parameter bindings are local to the thread.
 
 ```scheme
 (import (scheme base) (net fetch) (concurrency futures))
@@ -198,4 +212,6 @@ parameter bindings are local to the thread.
 The result is a list of responses in URL order. At this point each request
 has its response headers. To read the bodies concurrently too, put the body
 reader inside each `async`. If a task fails, `await-all` raises its error
-when it reaches that task. The other tasks continue running.
+when it reaches that task. The other tasks continue running. If the list
+contains lazy futures, `await-all` starts all of them before waiting for the
+results in order.
