@@ -1,0 +1,63 @@
+name: Temporary SRFI 14 Akku probe
+on:
+  push:
+    branches: [experiment/srfi-14-akku]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: latest-known
+          require-checksums: true
+          python-version: "3.12"
+      - name: Verify the published package, inspect its source, and run Unicode smoke tests
+        run: |
+          uv run --locked python - <<'PY'
+          import sys
+          from pathlib import Path
+          from tempfile import TemporaryDirectory
+          from urllib.request import urlopen
+          from ocotillo import libraries
+          from ocotillo.lang.module import Session
+          sys.path.insert(0, "web")
+          from refresh_akku import INDEX, releases, describe
+          from scheme_packages import archive_files, mount_package
+          with urlopen(INDEX, timeout=30) as response:
+              catalog = dict(releases(response.read().decode("utf-8")))
+          record = catalog["(srfi 14)"]
+          print("INDEX RECORD", record, flush=True)
+          with urlopen(record["url"], timeout=30) as response:
+              blob = response.read(4 * 1024**2 + 1)
+          files = archive_files(blob, record["sha256"])
+          for path, data in files.items():
+              if path.suffix in {".sld", ".scm"}:
+                  print(f"--- {path} ---", flush=True)
+                  print(data.decode("utf-8", errors="replace")[:14000], flush=True)
+          record = describe(record, blob)
+          with TemporaryDirectory() as temp:
+              root = Path(temp)
+              libraries.configure(package_path=[mount_package(root / "package", record, blob)], build_dir=root / "build")
+              s = Session()
+              s.run("(import (scheme base) (scheme write) (srfi 14))")
+              s.run("""
+          (write (list (char-set-size char-set:full)
+                       (char-set-contains? char-set:letter #\\x3bb)
+                       (char-set-contains? char-set:digit #\\x660)
+                       (char-set-contains? (char-set #\\x1f600) #\\x1f600)
+                       (char-set-contains? char-set:full #\\x10ffff)))
+          (newline)
+          (unless (and (char-set-contains? char-set:letter #\\x3bb)
+                       (char-set-contains? char-set:digit #\\x660)
+                       (char-set-contains? (char-set #\\x1f600) #\\x1f600)
+                       (char-set-contains? char-set:full #\\x10ffff)
+                       (= (char-set-size char-set:full) (- #x110000 #x800)))
+            (error "Not full Unicode scalar support"))
+          """)
+          PY
