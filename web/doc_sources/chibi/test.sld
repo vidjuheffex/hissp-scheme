@@ -1,6 +1,6 @@
 ;; Test-only adapter for the unchanged upstream Scribble test cases.
 (define-library (chibi test)
-  (export test-begin test test-end test)
+  (export test-begin test test-end)
   (import (scheme base) (scheme write) (scheme process-context))
   (begin
     (define total 0)
