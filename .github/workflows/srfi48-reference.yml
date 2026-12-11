@@ -36,6 +36,12 @@ jobs:
           session = Session()
           session.run("(import (scheme base) (scheme write) (scheme inexact) (srfi 48))")
           session.run(fetch("test-tool.scm", "498e8ff1f2320788f341e2c5898ab44d14fc6aae"))
-          session.run(fetch("test-0001.scm", "16fe3f62ed0e559483476146b3c019e466de8c34"))
+          tests = fetch("test-0001.scm", "16fe3f62ed0e559483476146b3c019e466de8c34")
+          # The SRFI leaves the return value of port-output format unspecified.
+          # Assert the actual output rather than equating two unspecified values.
+          old = '(expect (if #f #f)   (format #t "#d~d #x~x #o~o #b~b~%" 32 32 32 32))'
+          new = '(let ((out (open-output-string))) (parameterize ((current-output-port out)) (format #t "#d~d #x~x #o~o #b~b~%" 32 32 32 32)) (expect "#d32 #x20 #o40 #b100000\\n" (get-output-string out)))'
+          assert tests.count(old) == 1
+          session.run(tests.replace(old, new))
           session.run('(unless (= *test-failed-count* 0) (error "Upstream SRFI 48 assertions failed" *test-failed-count*))')
           PY
