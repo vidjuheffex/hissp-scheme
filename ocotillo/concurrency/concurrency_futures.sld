@@ -1,3 +1,13 @@
+;;> Futures for concurrent Scheme computation, inspired by
+;;> \hyperlink["https://www.gnu.org/software/guile/manual/html_node/Futures.html"]{Guile's (ice-9 futures)}
+;;> and related to
+;;> \hyperlink["https://www.practical-scheme.net/gauche/man/gauche-refe/Futures.html"]{Gauche's control.future}.
+;;> The Guile-style interface provides \code{future}, \code{make-future},
+;;> \code{future?}, and \code{touch}. Ocotillo adds \code{async},
+;;> \code{spawn}, \code{await}, \code{await-all}, and \code{future-ready?}.
+;;>
+;;> Unlike Guile's worker pool, each Ocotillo future starts its own
+;;> SRFI 18 thread, similar to Gauche's execution model.
 (define-library (concurrency futures)
   (export future make-future future? touch async spawn await await-all future-ready?)
   (import (scheme base)
