@@ -9,6 +9,11 @@ minor number and anything else raises the patch number.
 
 ## [Unreleased]
 
+### Fixed
+
+- Inherit active parameter bindings when creating SRFI 18 threads, including
+  eager and lazy futures. Do not rerun parameter conversion procedures.
+
 ## [0.5.8] - 2026-12-11
 
 ### Fixed

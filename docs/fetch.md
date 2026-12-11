@@ -197,8 +197,9 @@ and useful in frame callbacks or GUI event loops.
 ```
 
 Futures are eager by default. A lazy future does not initiate the request until
-`await`, `touch`, or `await-all` demands it. Put per-request `parameterize`
-bindings inside the future because parameter bindings are local to the thread.
+`await`, `touch`, or `await-all` demands it. Both scheduling policies inherit
+parameter bindings at creation time, so per-request settings can surround the
+creation of the future.
 
 ```scheme
 (import (scheme base) (net fetch) (concurrency futures))

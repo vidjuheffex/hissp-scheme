@@ -68,6 +68,7 @@ class SchemeThread:
         self.identifier = next(_thread_ids)
         self._done = threading.Condition()
         self._handlers = control_runtime.current_handlers()
+        self._parameters = control_runtime.capture_parameter_bindings()
         self._thread = threading.Thread(
             target=self._run,
             name=None if name is _UNSPECIFIED else str(name),
@@ -81,7 +82,8 @@ class SchemeThread:
             self.state = "running"
             self._done.notify_all()
         try:
-            self.result = self.thunk()
+            parameters, self._parameters = self._parameters, ()
+            self.result = control_runtime.run_with_parameter_bindings(self.thunk, parameters)
         except TerminatedThreadException as error:
             self.exception = error
         except SchemeRaised as error:
