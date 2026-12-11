@@ -136,6 +136,13 @@ def main():
 (display (format "~a ~x ~0,2F" "format" 255 1/3))
 """)
         check(run("ocotillo", formatting) == "format ff 0.33", "installed SRFI 48")
+        identifiers = write("plain/identifiers.scm", """
+(import (scheme base) (scheme write) (srfi 275 uri) (srfi 275 iri)
+        (srfi 275 normalize) (srfi 275 path) (srfi 275 utils))
+(display (uri->string (resolve-uri (string->uri "https://example.org/a/b")
+                                   (string->uri "../c"))))
+""")
+        check(run("ocotillo", identifiers) == "https://example.org/c", "installed SRFI 275")
         first = compiled(home)
         check(
             {Path(name).name for name in first} >= {"greeting.py", "words.py", "scheme_base.py"},
