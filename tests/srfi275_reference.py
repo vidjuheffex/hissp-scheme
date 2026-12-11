@@ -60,7 +60,8 @@ for group, rows in data["normalization"].items():
         elif group == "iri-to-uri-normalization":
             check(label, lambda: serialize_identifier(iri_to_uri(IRI_API.parse(source))), expected)
         else:
-            attr = operation[0].split("-")[-1]
+            composed = isinstance(operation[0], list)
+            attr = (operation[0][1] if composed else operation[0]).split("-")[-1]
             if group.endswith("/ge"):
                 check(label, lambda: serialize_identifier(URI_API.normalize_escape(
                     replace(IRI_API.parse(source), iri=False))), expected)
@@ -70,7 +71,8 @@ for group, rows in data["normalization"].items():
                 )
                 for api in apis:
                     check((group, label), lambda: serialize_identifier(
-                        getattr(api, "normalize_" + attr)(api.parse(source))), expected)
+                        getattr(api, "normalize_" + attr)(
+                            getattr(api, "normalize_" + attr)(api.parse(source)) if composed else api.parse(source))), expected)
 
 def rejects(thunk):
     try:
