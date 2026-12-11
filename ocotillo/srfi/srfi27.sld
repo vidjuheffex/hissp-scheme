@@ -1,3 +1,4 @@
+;;> For repeatable simulations, create an independent source with \code{make-random-source}, seed it with \code{random-source-pseudo-randomize!}, and draw from the procedure returned by \code{random-source-make-integers}. Save and restore the sequence using \code{random-source-state-ref} and \code{random-source-state-set!}.
 (define-library (srfi 27)
   (export random-integer random-real default-random-source
           make-random-source random-source? random-source-state-ref

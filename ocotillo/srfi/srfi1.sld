@@ -1,12 +1,4 @@
-;; SRFI-1: List library.
-;;
-;; Core pair/list primitives live in `scheme`; the R7RS procedures that SRFI-1
-;; shares with `(scheme base)` and `(scheme cxr)` (`cons`, `map`, `member`,
-;; `assoc`, `caddr`, ...) are re-exported from there, since they already have
-;; the SRFI-1 behavior. Everything else is implemented in
-;; `ocotillo.runtime.srfi1_runtime`. The linear-update `!` procedures are
-;; the same as their pure counterparts, which SRFI-1 permits.
-
+;;> List operations use the canonical Scheme pair runtime. The procedures shared with \code{(scheme base)} and \code{(scheme cxr)} are re-exported, including \code{set-car!} and \code{set-cdr!}. The linear-update procedures ending in \code{!} use the same implementations as their pure counterparts, as permitted by SRFI 1. \code{(scheme list)} re-exports this interface.
 (define-library (srfi 1)
   (export
     ;; Constructors

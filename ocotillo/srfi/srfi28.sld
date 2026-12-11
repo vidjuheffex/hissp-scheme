@@ -1,8 +1,4 @@
-;; SRFI-28: Basic Format Strings.
-;;
-;; Implemented as Scheme source and exported with an R7RS-shaped library
-;; declaration.
-
+;;> Basic format strings implemented in Scheme.
 (define-library (srfi 28)
   (export format)
   (import (scheme base)
@@ -50,5 +46,6 @@
                  (string-append "unsupported SRFI-28 format directive: ~"
                                 (string directive)))))))))
 
+    ;;> \code{~a} displays and \code{~s} writes in Scheme notation.
     (define (format template . args)
       (format-loop template args 0 0 ""))))

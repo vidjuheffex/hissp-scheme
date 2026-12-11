@@ -1,11 +1,4 @@
-;; SRFI-18: Multithreading support.
-;;
-;; The public API is an R7RS-shaped Scheme library. Actual threads, mutexes,
-;; condition variables, time objects, and low-level exception records are backed
-;; by `ocotillo.runtime.srfi18_runtime.py`, because those operations must use CPython runtime
-;; facilities. This file keeps the Scheme spelling and optional-argument
-;; behavior in Scheme source.
-
+;;> Threads, mutexes, condition variables, time objects and exception records use CPython runtime facilities in \code{ocotillo.runtime.srfi18_runtime}. The Scheme library supplies the public names and optional-argument behavior.
 (define-library (srfi 18)
   (export current-thread
           thread?
@@ -87,6 +80,7 @@
     (define (thread-sleep! timeout)
       (rt-thread-sleep-bang timeout))
 
+    ;;> Forced termination of another already-running thread raises \code{NotImplementedError}; CPython cannot safely kill an arbitrary running thread.
     (define (thread-terminate! thread)
       (rt-thread-terminate-bang thread))
 

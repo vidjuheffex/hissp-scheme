@@ -1,9 +1,4 @@
-;; SRFI-69: Basic hash tables.
-;;
-;; This library gives Scheme code a portable hash-table API while the runtime
-;; storage uses Python dictionaries. The public optional-argument behavior and
-;; names live here; `ocotillo.runtime.srfi69_runtime.py` owns the dict-backed implementation.
-
+;;> Hash tables use Python dictionaries for storage, through \code{ocotillo.runtime.srfi69_runtime}. The Scheme library owns the public names and optional arguments. Use this interface for Scheme-level mutable maps instead of direct Python dictionary calls.
 (define-library (srfi 69)
   (export make-hash-table
           hash-table?
