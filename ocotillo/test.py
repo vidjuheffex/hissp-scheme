@@ -45,6 +45,7 @@ TEST_FILES = (
     TEST_DIR / "test_futures.scm",
     TEST_DIR / "test_srfi27.scm",
     TEST_DIR / "test_srfi28.scm",
+    TEST_DIR / "test_srfi48.scm",
     TEST_DIR / "test_srfi64.scm",
     TEST_DIR / "test_srfi69.scm",
     TEST_DIR / "test_srfi128.scm",

@@ -6,7 +6,8 @@ The API reference lists available bindings, not a certification of full
 standards conformance or browser support. Specific limitations are described
 here and in the relevant library notes.
 
-Twenty-five adopted R7RS-large library names are available: `(scheme list)`,
+Twenty-five library names from the published Red and Tangerine Edition
+ballots are available (see the [portability guide](https://docs.scheme.org/guide/r7rs-portable/)): `(scheme list)`,
 `(scheme comparator)`, `(scheme sort)`, `(scheme bitwise)`, `(scheme box)`,
 `(scheme division)`, `(scheme generator)`, `(scheme list-queue)`,
 `(scheme bytevector)`, `(scheme vector)`, `(scheme charset)`, `(scheme text)`, and thirteen numeric-vector names,
@@ -244,7 +245,7 @@ syntax and syntax parameters, but the adopted feature set is incomplete; full
   `"str"`, `1/2`, `#(1 2)`, `(a . b)`).
 - Rest parameters: dotted and variadic `define`/`lambda` forms bind Scheme
   `Pair` lists, not Python tuples.
-- Bundled SRFIs include 1, 14, 18, 27, 28, 64, 69, 128, 132, 135, 139, 151, 152, 158,
+- Bundled SRFIs include 1, 14, 18, 27, 28, 48, 64, 69, 128, 132, 135, 139, 151, 152, 158,
   160, 170, 177, 180, 190, 192 and 215, and five libraries from SRFI 211.
 
 ## Partial or intentionally explicit errors

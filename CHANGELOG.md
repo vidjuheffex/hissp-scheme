@@ -9,7 +9,16 @@ minor number and anything else raises the patch number.
 
 ## [Unreleased]
 
+### Documentation
+
+- Correct the R7RS-large progress table to track the published edition
+  ballots, including the implemented `(scheme charset)` and `(scheme text)`
+  libraries, and distinguish edition selections from final standard conformance.
+
 ### Added
+
+- Add SRFI 48 intermediate format strings, sharing a formatter with SRFI 28
+  while preserving the basic library's directive set.
 
 - Implement SRFI 152's reduced string library and SRFI 135 immutable texts,
   including `(srfi 135 texts)` and the adopted `(scheme text)` facade.
