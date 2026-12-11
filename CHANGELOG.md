@@ -11,6 +11,9 @@ minor number and anything else raises the patch number.
 
 ### Added
 
+- Implement SRFI 14 character sets and the adopted `(scheme charset)` library,
+  using compact immutable Unicode ranges and functional linear updates.
+
 - Add `(ocotillo keywords)` with first-class `apply/kw` for Scheme keyword
   association lists and native Python mappings. Re-export the keyword forms
   and `apply/kw` from `(scheme python)`.

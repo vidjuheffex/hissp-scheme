@@ -121,6 +121,11 @@ def main():
 (display (apply/kw answer '((n . 42))))
 """)
         check(run("ocotillo", keywords) == "42", "the installed keyword extension")
+        charset = write("plain/charset.scm", """
+(import (scheme base) (scheme write) (scheme charset))
+(display (char-set-size (string->char-set "aλa")))
+""")
+        check(run("ocotillo", charset) == "2", "the installed character set library")
         first = compiled(home)
         check(
             {Path(name).name for name in first} >= {"greeting.py", "words.py", "scheme_base.py"},
