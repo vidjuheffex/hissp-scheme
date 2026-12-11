@@ -131,6 +131,11 @@ def main():
 (display (textual-append (string-join '("a" "λ") "") (text #\\x1f600)))
 """)
         check(run("ocotillo", texts) == "aλ😀", "installed string and text libraries")
+        formatting = write("plain/formatting.scm", """
+(import (scheme base) (scheme write) (srfi 48))
+(display (format "~a ~x ~0,2F" "format" 255 1/3))
+""")
+        check(run("ocotillo", formatting) == "format ff 0.33", "installed SRFI 48")
         first = compiled(home)
         check(
             {Path(name).name for name in first} >= {"greeting.py", "words.py", "scheme_base.py"},

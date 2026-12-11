@@ -31,7 +31,7 @@ and external libraries:
 `apply/kw` procedure for dynamic keyword application. The three SRFI 177
 forms and `apply/kw` are also re-exported by `(scheme python)`.
 
-The twenty-three bundled SRFI families expose 40 import names: SRFI 135 has
+The twenty-four bundled SRFI families expose 41 import names: SRFI 135 has
 its alternative `(srfi 135 texts)` name, SRFI 160 has
 thirteen and SRFI 211 has five, with no
 aggregate `(srfi 160)` or `(srfi 211)` library. `(scheme vector)` re-exports
@@ -62,6 +62,7 @@ language, SRFIs, and optional libraries must be imported explicitly:
 (import (srfi 18))
 (import (srfi 27))
 (import (srfi 28))
+(import (srfi 48))
 (import (srfi 64))
 (import (srfi 69))
 (import (srfi 128))

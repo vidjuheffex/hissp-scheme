@@ -11,6 +11,9 @@ minor number and anything else raises the patch number.
 
 ### Added
 
+- Add SRFI 48 intermediate format strings, sharing a formatter with SRFI 28
+  while preserving the basic library's directive set.
+
 - Implement SRFI 152's reduced string library and SRFI 135 immutable texts,
   including `(srfi 135 texts)` and the adopted `(scheme text)` facade.
   Both use shared Unicode string algorithms; R7RS-small bindings are unchanged.

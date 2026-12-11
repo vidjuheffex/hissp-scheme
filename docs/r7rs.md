@@ -244,7 +244,7 @@ syntax and syntax parameters, but the adopted feature set is incomplete; full
   `"str"`, `1/2`, `#(1 2)`, `(a . b)`).
 - Rest parameters: dotted and variadic `define`/`lambda` forms bind Scheme
   `Pair` lists, not Python tuples.
-- Bundled SRFIs include 1, 14, 18, 27, 28, 64, 69, 128, 132, 135, 139, 151, 152, 158,
+- Bundled SRFIs include 1, 14, 18, 27, 28, 48, 64, 69, 128, 132, 135, 139, 151, 152, 158,
   160, 170, 177, 180, 190, 192 and 215, and five libraries from SRFI 211.
 
 ## Partial or intentionally explicit errors
