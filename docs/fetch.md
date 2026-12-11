@@ -69,6 +69,39 @@ as the comparison baseline.
   request blocks until the whole body has arrived. A request with an abort
   signal has not been tried there.
 
+## URL syntax and origins
+
+Fetch uses the same RFC 3986/3987 parser and relative-reference resolution as
+[SRFI 275](https://srfi.schemers.org/srfi-275/). The public API still takes URL
+strings; a request snapshots an immutable parsed target. The original request,
+redirects, response URL metadata, connection host and port, and credential
+forwarding use that target rather than independently parsing a URL in urllib3.
+
+The HTTP profile requires an absolute HTTP or HTTPS identifier with a
+nonempty DNS or IP host, no userinfo (including empty userinfo), and, if
+specified, a port from 1 through 65535. It rejects malformed UTF-8 percent
+escapes, raw spaces, controls, backslashes, IPvFuture and IPv6 zone identifiers,
+and ambiguous legacy IPv4 spellings. DNS host labels use ASCII letters,
+digits and hyphens; international DNS names may be provided as ASCII IDNA
+A-labels, or as Unicode labels that round-trip through Python's standard
+IDNA codec without a lossy mapping (e.g. use an explicit A-label for a name
+containing sharp s). Host percent escapes are decoded only within the host
+component and validated as hostname characters, never reparsed as authority
+delimiters. No new runtime dependency is required.
+
+Scheme and DNS host case are canonicalized; IPv6 literals use their compressed
+spelling. Unicode path and query characters are UTF-8 escaped. Literal dot
+segments are removed, but percent-encoded unreserved characters, escaped
+delimiters, repeated slashes, and an explicitly empty query are retained.
+Fragments are discarded. An empty path sends /, even if the URL string has
+no trailing slash. Explicit default ports remain in the URL string but
+compare equal to omitted default ports for origin checks. Origin changes
+strip Authorization, Cookie and Proxy-Authorization.
+
+This is a strict RFC-based server-side profile, not the WHATWG URL parser's
+error-recovery or form-encoding rules. In the browser, the page still controls
+the actual network request, URL handling, and redirects as described above.
+
 ## Consuming a body
 
 `request-body` and `response-body` expose a binary port or `#f`. Sending
@@ -158,7 +191,8 @@ as UTF-8. File fields preserve their bytes.
 
 The adapter uses urllib3 with TLS certificate verification, streaming
 gzip/deflate decoding, and explicit handling of redirects and connection
-cleanup. Three Scheme parameters apply to each new fetch:
+cleanup. Pooled and abortable connections are selected from SRFI 275-backed
+HTTP targets, with the validated origin-form request target supplied directly. Three Scheme parameters apply to each new fetch:
 
 | Parameter | Default | Values |
 | --- | --- | --- |

@@ -78,6 +78,14 @@ try {
 (getattr (__import__ "srfi1") "__file__")`);
   assert.match(await transcript.textContent(), /\n"\/scheme\/srfi1\.py"\n$/);
 
+  // Fetch must use the same URL profile in the browser build, too.
+  await enter('(import (scheme base) (net fetch))\n(request-url (make-request "HTTPS://EXAMPLE.test/a/../caf%C3%A9?"))');
+  assert.match(await transcript.textContent(), /\n"https:\/\/example\.test\/caf%C3%A9\?"\n$/);
+  const fetchURL = new URL("index.html", page.url()).href;
+  await enter('(let ((r (fetch ' + JSON.stringify(fetchURL) + '))) (and (response-ok? r) (> (string-length (response-text r)) 0)))');
+  assert.match(await transcript.textContent(), /\n#t\n$/);
+  console.log("Browser Fetch URL profile and same-origin request passed.");
+
   const releaseChain = `class Node:
     __slots__ = ("next",)
 

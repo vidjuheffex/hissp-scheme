@@ -19,7 +19,7 @@ minor number and anything else raises the patch number.
 
 - Implement SRFI 275 URI, IRI, path, normalization and utility libraries,
   with persistent updates, strict UTF-8 percent encoding and RFC 3986/3987
-  parsing and resolution. Fetch integration is separate.
+  parsing and resolution.
 
 - Add SRFI 48 intermediate format strings, sharing a formatter with SRFI 28
   while preserving the basic library's directive set.
@@ -36,6 +36,11 @@ minor number and anything else raises the patch number.
   and `apply/kw` from `(scheme python)`.
 
 ### Changed
+
+- Use SRFI 275 for Fetch URL parsing, redirect resolution and origin checks,
+  and pass the same validated HTTP target to pooled and abortable transports.
+  **Breaking:** reject malformed URLs previously repaired by urllib3, legacy
+  numeric host spellings, invalid HTTP ports and non-DNS reg-names.
 
 - Restore the ordinary `**` keyword in SRFI 177. **Breaking:** replace
   `(call/kw proc arg ... (** options))` with

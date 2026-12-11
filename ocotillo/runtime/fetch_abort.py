@@ -10,7 +10,6 @@ from http.client import HTTPException
 
 import urllib3
 from urllib3.connection import HTTPConnection, HTTPSConnection
-from urllib3.util import parse_url
 
 from ocotillo.runtime.fetch_body import FetchError
 
@@ -56,9 +55,9 @@ class _Connection:
 
     def __init__(self, signal, url):
         self.signal = signal
-        self.url = parse_url(url)
-        cls = HTTPSConnection if self.url.scheme == "https" else HTTPConnection
-        self.connection = cls(self.url.host.strip("[]"), self.url.port, timeout=30)
+        self.url = url
+        cls = HTTPSConnection if url.scheme == "https" else HTTPConnection
+        self.connection = cls(url.connection_host, url.port, timeout=30)
         self.socket = None
         self.error = None
 
@@ -98,7 +97,7 @@ class _Connection:
                 raise self.error
         self.connection.timeout = None
         self.connection.request(
-            method, self.url.request_uri, body, fields, preload_content=False
+            method, self.url.request_target, body, fields, preload_content=False
         )
         return self.connection.getresponse()
 

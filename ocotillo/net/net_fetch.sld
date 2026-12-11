@@ -70,9 +70,10 @@
       (rt-header-delete (editable-fields headers) name))
 
     (define-record-type <request>
-      (new-request url method headers body signal) request?
-      (url request-url) (method request-method) (headers request-headers)
+      (new-request target method headers body signal) request?
+      (target request-target) (method request-method) (headers request-headers)
       (body request-body) (signal request-signal))
+    (define (request-url r) (rt-http-url-string (request-target r)))
     (define (make-request url . init)
       (let ((n (length init)))
         (when (> n 4) (error "make-request takes URL, optional method, headers, body and signal"))
@@ -81,10 +82,10 @@
                (headers (make-headers (if (headers? fields) (headers->alist fields) fields)))
                (body (if (< n 3) #f (list-ref init 2)))
                (signal (if (< n 4) #f (list-ref init 3))))
-          (new-request (rt-http-url url) method headers
+          (new-request (rt-parse-http-url url) method headers
                        (rt-payload method body (header-fields headers)) (checked-signal signal)))))
     (define (request-clone r)
-      (new-request (request-url r) (request-method r)
+      (new-request (request-target r) (request-method r)
                    (make-headers (headers->alist (request-headers r)))
                    (rt-clone-body (request-body r)) (request-signal r)))
     (define (request-body-used? r) (rt-body-used (request-body r)))
@@ -103,7 +104,7 @@
     (define (fetch input . options)
       (when (> (length options) 1) (error "fetch takes a URL or request and an optional signal"))
       (let ((r (if (request? input) input (make-request input))))
-        (rt-send (request-url r) (request-method r) (header-fields (request-headers r))
+        (rt-send (request-target r) (request-method r) (header-fields (request-headers r))
                  (request-body r) (if (null? options) (request-signal r) (checked-signal (car options)))
                  received)))
     (define (response-clone r)

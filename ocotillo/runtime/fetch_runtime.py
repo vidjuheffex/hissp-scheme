@@ -6,21 +6,24 @@ import io
 import re
 import sys
 from contextlib import ExitStack
-from urllib.parse import urljoin
 
 import urllib3
 from ocotillo.runtime.pairs import Pair, list_to_py, py_to_list
-from urllib3.util import parse_url
 
 from ocotillo.runtime import fetch_abort, fetch_form, ports
 from ocotillo.runtime.fetch_body import BodyPort, FetchError
+from ocotillo.runtime.fetch_url import (
+    http_url_string as http_url_string,
+    parse_http_url as parse_http_url,
+    resolve_http_url,
+)
 from ocotillo.runtime.control_runtime import Parameter
 from ocotillo.runtime.srfi180_runtime import (
     JsonError as JsonError,
     json_read as json_read,
     read_json_body,
 )
-from ocotillo.runtime.text import string_q, string_text
+from ocotillo.runtime.text import string_q
 from ocotillo.runtime.symbols import Symbol, string_to_symbol
 
 _pool = urllib3.PoolManager()
@@ -104,21 +107,6 @@ def header_alist(fields):
     return py_to_list(Pair(k.lower(), v) for k, v in fields.items())
 
 
-def http_url(url):
-    """Normalize an absolute HTTP(S) URL for the transport."""
-    url = string_text(url, "fetch URL")
-    parsed = parse_url(url)
-    if (
-        parsed.scheme not in ("http", "https")
-        or not parsed.host
-        or parsed.auth is not None
-    ):
-        raise ValueError(
-            "expected an absolute HTTP(S) URL without embedded credentials"
-        )
-    return parsed._replace(fragment=None).url
-
-
 def method_name(method):
     if not string_q(method) or not _TOKEN.fullmatch(str(method)):
         raise ValueError("invalid HTTP request method")
@@ -190,14 +178,6 @@ def _response_port(raw, resources, limit, signal):
     return port
 
 
-def _origin(url):
-    parsed = parse_url(url)
-    port = parsed.port
-    if port is None:
-        port = 443 if parsed.scheme == "https" else 80
-    return parsed.scheme, parsed.host, port
-
-
 def send(url, method, fields, body, signal, received):
     """Fetch headers and transfer ownership of the final connection to its body."""
     fields = fields.copy()
@@ -229,9 +209,12 @@ def send(url, method, fields, body, signal, received):
             with ExitStack() as transport:
                 if signal is None:
                     try:
-                        raw = _pool.urlopen(
+                        pool = _pool.connection_from_host(
+                            url.host, port=url.port, scheme=url.scheme
+                        )
+                        raw = pool.urlopen(
                             method,
-                            url,
+                            url.request_target,
                             body=upload,
                             headers=fields,
                             redirect=False,
@@ -257,7 +240,7 @@ def send(url, method, fields, body, signal, received):
                         )
                         transport.callback(port.close)
                     response = received(
-                        url, raw.status, raw.reason, redirects > 0, raw.headers, port
+                        url.url, raw.status, raw.reason, redirects > 0, raw.headers, port
                     )
                     if port is not False:
                         transport.pop_all()  # The Scheme response now owns the port.
@@ -272,10 +255,10 @@ def send(url, method, fields, body, signal, received):
                         "cannot follow this redirect with a streamed request body"
                     )
                 try:
-                    target = http_url(urljoin(url, locations[0]))
-                except (ValueError, urllib3.exceptions.LocationParseError) as error:
+                    target = resolve_http_url(url, locations[0])
+                except (TypeError, ValueError) as error:
                     raise FetchError("invalid redirect URL") from error
-                if _origin(url) != _origin(target):
+                if url.origin != target.origin:
                     for name in ("authorization", "cookie", "proxy-authorization"):
                         fields.pop(name, None)
                 if (raw.status in (301, 302) and method == "POST") or (

@@ -122,6 +122,31 @@
       (test-equal "cross-origin redirect removes credentials" '("" "")
         (list (content r "x-auth") (content r "x-cookie")))
       (close-port (response-body r)))
+    (for-each
+      (lambda (signal)
+        (let ((r (fetch (url "/url/redirect") signal)))
+          (test-equal "relative redirects preserve empty query and escaped separators"
+            "/target//a%2Fb?" (response-text r))
+          (test-equal "response URL uses the wire target"
+            (url "/target//a%2Fb?") (response-url r)))
+        (test-equal "query-only redirect replaces rather than inherits the query"
+          "/query-redirect?" (response-text (fetch (url "/query-redirect?old") signal)))
+        (test-equal "Unicode and encoded dot segments are preserved on the wire"
+          "/target/caf%C3%A9/%2E%2E/%61?"
+          (response-text (fetch (url "/target/café/%2e%2e/%61?") signal)))
+        (test-assert "scheme without an authority is rejected before following"
+          (raises-fetch-error? (lambda () (fetch (url "/bad-redirect") signal))))
+        (let ((same (fetch (request "/same-reference" "GET"
+                            '(("authorization" . "private") ("cookie" . "a=b")) #f) signal))
+              (cross (fetch (request "/cross-reference" "GET"
+                             '(("authorization" . "private") ("cookie" . "a=b")) #f) signal)))
+          (test-equal "same-origin network-path reference retains credentials"
+            '("private" "a=b") (list (content same "x-auth") (content same "x-cookie")))
+          (test-equal "cross-origin network-path reference strips credentials"
+            '("" "") (list (content cross "x-auth") (content cross "x-cookie")))
+          (close-port (response-body same))
+          (close-port (response-body cross))))
+      (list #f (abort-controller-signal (make-abort-controller))))
     (parameterize ((fetch-redirect-mode 'manual))
       (let ((r (get "/loop")))
         (test-equal "manual redirect" '(302 "/loop" #f)
@@ -140,6 +165,18 @@
       (test-error "invalid header name" #t (make-headers '(("bad name" . "v"))))
       (test-error "invalid header entry" #t (make-headers '(1)))
       (test-error "invalid URL type" #t (make-request 22))
+      (test-equal "URL normalization is visible on requests"
+        "https://example.test:443/b?" (request-url (make-request "HTTPS://EXAMPLE.test:443/a/../b?#x")))
+      (test-equal "request clone shares an immutable URL snapshot"
+        "https://example.test/a" (request-url (request-clone (make-request "https://example.test/a"))))
+      (let ((source (string-copy "https://example.test/a")))
+        (let ((r (make-request source)))
+          (string-set! source 8 #\x)
+          (test-equal "request URL is independent of the input string"
+            "https://example.test/a" (request-url r))))
+      (test-error "embedded empty userinfo" #t (make-request "https://@example.test/"))
+      (test-error "port zero is not sent to a default port" #t (make-request "https://example.test:0/"))
+      (test-error "raw backslash is not a URL separator" #t (make-request "https://example.test\\evil.test/"))
       (test-error "invalid method token" #t (make-request (url "/") "bad method"))
       (test-error "forbidden method" #t (make-request (url "/") "tRaCe"))
       (test-error "text input port upload" #t (request "/echo" "PUT" '() (open-input-string "x")))

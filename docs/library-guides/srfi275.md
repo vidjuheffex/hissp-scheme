@@ -37,6 +37,7 @@ Scheme error objects provide messages and irritants rather than R6RS
 compound conditions. Port parsers preserve their stop delimiter using
 peek-char, with positions counted in characters from the start of the call.
 
-This is not an HTTP transport or a network-origin policy. Fetch integration
-must separately validate transport-specific hostnames, ports, userinfo and
-scheme restrictions, and use a consistent parsed origin for redirects.
+This is not an HTTP transport or a network-origin policy. The bundled
+[Fetch library](../fetch.md) builds a restricted HTTP URL profile on these
+same parsing, component and resolution operations, with transport-specific
+hostname, port, userinfo and scheme checks.
