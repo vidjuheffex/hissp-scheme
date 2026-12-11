@@ -98,3 +98,14 @@ def char_text(value, who):
     if not char_q(value):
         raise TypeError(f"{who} expected a character, got {value!r}")
     return value.value
+
+
+@dataclass(frozen=True, slots=True)
+class Text:
+    """SRFI 135 immutable text, distinct from ordinary Scheme strings."""
+
+    value: str
+
+    def __post_init__(self):
+        if type(self.value) is not str:
+            raise TypeError("Text requires a native Unicode string")
