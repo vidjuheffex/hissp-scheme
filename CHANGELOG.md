@@ -9,6 +9,8 @@ minor number and anything else raises the patch number.
 
 ## [Unreleased]
 
+## [0.5.12] - 2026-12-11
+
 ### Fixed
 
 - Initialize each SRFI 18 thread with its own exception handler instead of
@@ -312,7 +314,8 @@ First release.
 - The feature identifiers `ocotillo` and `ocotillo-0.1.0`, and
   `scheme-repl --version`.
 
-[Unreleased]: https://github.com/vidjuheffex/ocotillo/compare/v0.5.11...HEAD
+[Unreleased]: https://github.com/vidjuheffex/ocotillo/compare/v0.5.12...HEAD
+[0.5.12]: https://github.com/vidjuheffex/ocotillo/compare/v0.5.11...v0.5.12
 [0.5.11]: https://github.com/vidjuheffex/ocotillo/compare/v0.5.10...v0.5.11
 [0.5.10]: https://github.com/vidjuheffex/ocotillo/compare/v0.5.9...v0.5.10
 [0.5.9]: https://github.com/vidjuheffex/ocotillo/compare/v0.5.8...v0.5.9
