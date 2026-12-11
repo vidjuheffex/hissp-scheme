@@ -4,6 +4,7 @@ import sys
 import traceback
 import types
 import unittest
+import warnings
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -268,6 +269,48 @@ class HygieneTests(unittest.TestCase):
             evaluate(
                 "(define-syntax two (syntax-rules () ((_ a b) 2)))\n(define result (two 1))"
             )
+
+    def test_empty_case_clause_fails_before_python_compilation(self):
+        session = Session({"__name__": "test_lang_module"})
+        session.run("(import (scheme base))")
+        with warnings.catch_warnings(record=True) as emitted:
+            warnings.simplefilter("always", SyntaxWarning)
+            with patch("ocotillo.lang.module._code") as compile_python:
+                with self.assertRaisesRegex(SyntaxError, "a case clause needs an expression"):
+                    list(session.units("(define result (case 1 ((1))))"))
+            compile_python.assert_not_called()
+        self.assertFalse(
+            [warning for warning in emitted if issubclass(warning.category, SyntaxWarning)]
+        )
+
+    def test_malformed_identifier_syntax_fails_before_python_compilation(self):
+        session = Session({"__name__": "test_lang_module"})
+        session.run("(import (scheme base) (srfi 211 identifier-syntax))")
+        with warnings.catch_warnings(record=True) as emitted:
+            warnings.simplefilter("always", SyntaxWarning)
+            with patch("ocotillo.lang.module._code") as compile_python:
+                with self.assertRaisesRegex(SyntaxError, "identifier-syntax requires"):
+                    list(
+                        session.units(
+                            "(define-syntax k "
+                            "(identifier-syntax (5 1) ((set! id v) v)))"
+                        )
+                    )
+            compile_python.assert_not_called()
+        self.assertFalse(
+            [warning for warning in emitted if issubclass(warning.category, SyntaxWarning)]
+        )
+
+    def test_calling_a_literal_does_not_emit_a_syntax_warning(self):
+        session = Session({"__name__": "test_lang_module"})
+        with warnings.catch_warnings(record=True) as emitted:
+            warnings.simplefilter("always", SyntaxWarning)
+            session.run("(import (scheme base))")
+            with self.assertRaises(TypeError):
+                session.run("(define result (1 2))")
+        self.assertFalse(
+            [warning for warning in emitted if issubclass(warning.category, SyntaxWarning)]
+        )
 
     def test_errors_carry_the_source_position(self):
         session = Session({"__name__": "test_lang_module"}, filename="example.scm")

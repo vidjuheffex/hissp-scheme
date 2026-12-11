@@ -621,11 +621,16 @@
     ;; -----------------------------------------------------------------------
 
     (define (make-accumulator kons knil finalizer)
-      (let ((state knil))
+      (let ((state knil)
+            (finished? #f))
         (lambda (item)
           (if (eof-object? item)
-            (finalizer state)
-            (set! state (kons item state))))))
+            (begin
+              (set! finished? #t)
+              (finalizer state))
+            (if finished?
+              (error "make-accumulator received a value after end-of-file" item)
+              (set! state (kons item state)))))))
 
     (define (count-accumulator)
       (make-accumulator (lambda (item count) (+ count 1)) 0 identity))
@@ -664,9 +669,14 @@
     ;; which it returns.
     (define (filling-accumulator who sequence length set-item! at)
       (check-range who at length length)
-      (let ((index at))
+      (let ((index at)
+            (finished? #f))
         (lambda (item)
-          (cond ((eof-object? item) sequence)
+          (cond ((eof-object? item)
+                 (set! finished? #t)
+                 sequence)
+                (finished?
+                 (error (string-append who " received a value after end-of-file") item))
                 ((< index length)
                  (set-item! sequence index item)
                  (set! index (+ index 1)))

@@ -226,7 +226,15 @@ def vector_copy(value, start=0, end=None):
 
 def vector_copy_bang(to, at, from_, start=0, end=None):
     target = _require_vector(to, 'vector-copy!')
-    source = _require_vector(from_, 'vector-copy!')[start:end]
+    source = _require_vector(from_, 'vector-copy!')
+    stop = len(source) if end is None else end
+    if (type(start) is not int or type(stop) is not int
+            or not 0 <= start <= stop <= len(source)):
+        raise IndexError('vector-copy!: invalid source range')
+    if type(at) is not int or not 0 <= at <= len(target) - (stop - start):
+        raise IndexError('vector-copy!: source range does not fit destination')
+    # Snapshot overlapping input, and never resize the fixed-length vector.
+    source = source[start:stop]
     target[at:at + len(source)] = source
     return None
 

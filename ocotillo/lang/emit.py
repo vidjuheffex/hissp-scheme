@@ -914,6 +914,10 @@ class Emitter:
 
     def _call_node(self, node):
         function = self.emit(node.function)
+        if function.__class__ is ast.Constant:
+            # Python warns when a literal is called, even though Scheme needs
+            # to evaluate the call and report its ordinary runtime error.
+            function = ast.IfExp(ast.Constant(True), function, function)
         arguments = [self.emit(argument) for argument in node.arguments]
         if node.keywords is not None or node.mapping is not None:
             keywords = []

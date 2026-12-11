@@ -1,5 +1,35 @@
 # Libraries
 
+The bundled libraries belong to different layers, not interchangeable
+conformance claims:
+
+- **R7RS-small:** declarations for all sixteen libraries are present;
+  [semantic limitations remain](r7rs.md).
+- **Adopted R7RS-large libraries:** eighteen names are available: `(scheme list)`,
+  `(scheme comparator)`, `(scheme sort)`, `(scheme bitwise)`, `(scheme vector)`,
+  and the thirteen individual
+  `(scheme vector base/s8/u8/s16/u16/s32/u32/s64/u64/f32/f64/c64/c128)` names
+  are bundled as thin facades over SRFI 1, 128, 132, 133, 151, and 160.
+  Ordinary vectors hold arbitrary Scheme values; typed numeric vectors have
+  separate libraries and storage. Facade availability is not conformance
+  certification; semantic and reference-suite checks remain open. Other
+  adopted targets are not yet implemented at their standard library names.
+- **Other bundled SRFIs:** available under their declared `(srfi ...)` names,
+  with some partial implementations; bundling does not imply WG2 adoption.
+- **Ocotillo extensions:** `(scheme python)`, `(net fetch)`, and
+  `(concurrency futures)` are not standard libraries. Python module imports
+  and bidirectional interoperability are described in [Scheme and Python](python.md).
+- **External libraries:** [Akku packages](repl.md#akku-packages) and libraries
+  on the search path are separate from the bundled inventory; compatibility
+  depends on their source and dependencies.
+
+The twenty bundled SRFI families expose 36 import names: SRFI 160 has
+thirteen and SRFI 211 has five, with no
+aggregate `(srfi 160)` or `(srfi 211)` library. `(scheme vector)` re-exports
+ordinary-vector SRFI 133, not an aggregate of the thirteen SRFI-160 numeric
+facades. These facades do not claim full SRFI or R7RS-large conformance.
+Export availability and focused behavior checks are described below.
+
 ## Imports
 
 Consumer projects depend on this Python package, but Scheme imports stay clean:
@@ -24,6 +54,7 @@ language, SRFIs, and optional libraries must be imported explicitly:
 (import (srfi 69))
 (import (srfi 128))
 (import (srfi 132))
+(import (srfi 133))
 (import (srfi 139))
 (import (srfi 151))
 (import (srfi 158))
@@ -137,15 +168,20 @@ provided.
 
 ## SRFIs
 
-Currently implemented:
+Bundled implementations, including partial support:
 
-`(srfi 1)` provides the full SRFI-1 list library (`any`, `every`, `find`,
+`(srfi 1)` provides the SRFI-1 list library (`any`, `every`, `find`,
 `fold-right`, `reduce`, `partition`, `delete-duplicates`, the `lset-*` set
 operations, and the rest) on top of the base `Pair` runtime, backed by
 `ocotillo/runtime/srfi1_runtime.py`. The procedures it shares with
-`(scheme base)` and `(scheme cxr)` are re-exported from there. The
-linear-update `!` procedures are the same as their pure versions, which SRFI-1
-permits.
+`(scheme base)` and `(scheme cxr)` are re-exported from there. Its declaration
+includes SRFI-1's primitive `set-car!` and `set-cdr!` exports, which preserve
+the canonical base pair mutation bindings. The linear-update `!` procedures
+are the same as their pure versions, which SRFI-1 permits. The adopted R7RS `(scheme list)` facade re-exports this exact SRFI-1
+interface without adding other `(scheme base)` names; its 149-name inventory is
+checked against the final SRFI-1 procedure index. Focused tests cover shared
+binding/mutation identity and import modifiers. Broader semantic/reference-suite
+conformance remains unverified.
 
 `(srfi 18)` provides multithreading support: threads, mutexes, condition
 variables, time objects, exception handlers, and SRFI-18 exception predicates.
@@ -164,27 +200,61 @@ returned by `random-source-make-integers`. Save and restore the sequence with
 `(srfi 28)` provides `format`. `~a` displays and `~s` writes, in Scheme
 notation.
 
-`(srfi 64)` provides the test runner API and test macros such as `test-group`,
-`test-equal`, and `test-error`. Its macros are written with `syntax-rules`.
-The body of a `test-group` is a procedure's, as SRFI 64 gives it: its
-definitions are the group's own and come before its expressions, and the
-group ends however its body is left. Between `test-begin` and `test-end` at
-the top level, definitions and tests can alternate.
+`(srfi 64)` provides test macros such as `test-group`, `test-equal`, and
+`test-error`, with a partial, shared-state runner rather than the complete
+SRFI-64 runner API. `test-runner-simple` and `test-runner-current` return
+`"default"`; `test-runner-current!` returns its argument without installing it.
+`test-runner-group-path` always returns `'()`, and `test-result-ref` returns
+only its supplied default (or `#f`). `test-skip` and `test-expect-fail` are
+inert: tests still run and failures count normally.
+
+The macros are written with `syntax-rules`. The body of a `test-group` is a
+procedure's, as SRFI 64 gives it: its definitions are the group's own and come
+before its expressions, and the group ends however its body is left. Between
+`test-begin` and `test-end` at the top level, definitions and tests can alternate.
 
 `(srfi 69)` provides basic hash tables backed by Python dictionaries. Use it
 for Scheme-level mutable maps instead of direct Python `.get`/`.update` calls.
 
 `(srfi 128)` supplies comparators, including the comparators exported by the
 numeric vector libraries. It bundles John Cowan's MIT-licensed Scheme
-implementation. [Upstream source](https://github.com/scheme-requests-for-implementation/srfi-128/tree/3ec333638e787d75a16de83fcf9645c998e4d976/comparators)
+implementation. The adopted `(scheme comparator)` is an exact thin re-export
+of this interface (the SRFI-128 baseline); its availability does not certify
+semantic conformance. Do not assume unverified SRFI 162/228 enhancements.
+[Upstream source](https://github.com/scheme-requests-for-implementation/srfi-128/tree/3ec333638e787d75a16de83fcf9645c998e4d976/comparators)
 
-`(srfi 132)` provides the full sort library: `list-sort`, `vector-sort`,
-`vector-sort!`, merging, neighbor-duplicate deletion, median finding, and
-selection. Sorting is backed by Python's Timsort through
+`(srfi 132)` provides `list-sort`, `vector-sort`, `vector-sort!`, merging,
+neighbor-duplicate deletion, median finding, and selection. Sorting is backed
+by Python's Timsort through
 `ocotillo/runtime/srfi132_runtime.py`; Timsort is stable, so every sort is
-stable and the `stable` variants are aliases. Note SRFI-132's argument order:
-the comparator comes first, except for `vector-sort!` and `vector-stable-sort!`,
-which take the vector first.
+stable and the `stable` variants are aliases. Destructive vector sorts follow
+SRFI-132's comparator-first argument order, with optional start/end bounds after
+the vector. `vector-find-median`, `vector-select!`, and `vector-separate!` use
+deterministic median-of-medians selection with worst-case O(n) comparator work;
+`vector-find-median!` sorts the input and remains O(n log n). The adopted
+`(scheme sort)` is an exact thin re-export of the 22 declared SRFI-132 names;
+its availability does not certify semantic conformance. Pin and run the
+upstream suite and review comparator/order edge cases before claiming readiness.
+
+`(srfi 133)` provides the complete 43-procedure ordinary-vector interface;
+`(scheme vector)` is an exact thin re-export with the same procedure objects.
+Shared R7RS-small operations retain their canonical `(scheme base)` bindings,
+including string conversions using Scheme characters. Ordinary vectors use
+Python lists, while Scheme lists use pairs and typed numeric vectors use
+separate storage. The added operations include multi-seed unfolds, folds,
+searches, cumulative mapping, stable partition (returning a vector and count),
+and range/reverse conversions and mutation. Traversal helpers use iterative
+Python loops; copies are shallow and overlapping copies preserve the source.
+The contracts follow the [final specification and incorporated errata through
+2024-01-26](https://srfi.schemers.org/srfi-133/srfi-133.html).
+
+Original local Scheme and Python tests cover exports, binding identity,
+imports, emitted/cached loading and focused edge cases; the upstream SRFI-133
+suite has not been run. Existing base procedures retain their generally
+permissive argument checking (except `vector-copy!` now checks bounds to avoid
+resizing a vector); new operations diagnose common range/type errors, not
+all erroneous callback behavior. No full-conformance or actual browser-run
+claim is made by this implementation.
 
 `(srfi 139)` provides syntax parameters. `define-syntax-parameter` defines a
 keyword as `define-syntax` does, and `syntax-parameterize` gives the keyword
@@ -235,8 +305,18 @@ libraries that import it.
 
 [SRFI 139](https://srfi.schemers.org/srfi-139/srfi-139.html)
 
-`(srfi 151)` operates on arbitrary-width exact integers. For example,
+`(srfi 151)` operates on arbitrary-width exact integers. The adopted Tangerine
+`(scheme bitwise)` import is available as a thin facade over the same canonical
+SRFI-151 bindings; it adds no implementation or state. For example,
 `(bit-field #x1234 4 12)` extracts `#x23` and `(bit-count -1)` returns zero.
+`bit-field-reverse` reverses all bits in the selected fixed-width field,
+including leading zeros, while preserving bits outside it; e.g.
+`(bit-field-reverse 6 0 3)` returns `3`. The padding defect is corrected and
+focused coverage includes dense/sparse, signed, offset, empty, and wide fields.
+The 39-name SRFI-151 declaration and facade inventories are checked against the
+selected API, along with canonical binding identity and import modifiers. This
+availability and focused testing do not certify semantic conformance; broader
+reference-suite verification remains pending.
 
 `(srfi 158)` provides generators and accumulators. A generator is a procedure
 of no arguments that returns its next value on each call, and an end-of-file
@@ -253,6 +333,11 @@ A generator made from others stays exhausted once it has returned an
 end-of-file object, without calling them again. A count or a range that
 can't be right is an error when the generator is made.
 `gdelete-neighbor-dups` compares an item with the last one it returned.
+
+An accumulator accepts values until its first end-of-file object. Any later
+ordinary value is an error; repeated end-of-file objects are allowed and each
+one invokes the accumulator's finalizer again. This also applies to the
+in-place vector and bytevector accumulators.
 [SRFI 158](https://srfi.schemers.org/srfi-158/srfi-158.html)
 
 `make-coroutine-generator` makes a generator of the values a procedure passes
@@ -324,11 +409,19 @@ these differences:
   exit of a generator that was let go, or a Python `asyncio` task.
 
 SRFI 160 provides packed numeric vectors. Import `(srfi 160 base)` for basic
-operations across all twelve types, or import a type-specific library such as
-`(srfi 160 s16)` for mapping, folding and slicing. The tags are `s8`, `u8`,
-`s16`, `u16`, `s32`, `u32`, `s64`, `u64`, `f32`, `f64`, `c64` and `c128`.
-A `u8vector` is a Scheme bytevector. Numeric vector literals work in source,
-the REPL and `read`.
+operations across the twelve vector types, or import a type-specific library
+such as `(srfi 160 s16)` for mapping, folding and slicing. The tags are `s8`,
+`u8`, `s16`, `u16`, `s32`, `u32`, `s64`, `u64`, `f32`, `f64`, `c64` and
+`c128`. The adopted R7RS-large facades are `(scheme vector base)` and the
+corresponding `(scheme vector TAG)` library for each tag; each is a thin
+re-export of its matching SRFI-160 library. The separate `(scheme vector)`
+facade provides ordinary vectors through SRFI 133, not a numeric aggregate. A `u8vector` is
+a Scheme bytevector, including through `(scheme vector u8)`. Numeric vector
+literals work in source, the REPL and `read`. The facades and focused tests
+establish export availability, canonical binding identity, selected behavior,
+and u8/bytevector interoperation; these do not constitute full SRFI 160 or
+R7RS-large conformance. Broader upstream-suite and browser verification remain
+pending.
 
 ```scheme
 (import (scheme base) (srfi 160 s16))

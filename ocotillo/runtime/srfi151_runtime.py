@@ -103,11 +103,13 @@ def bit_field_rotate(value, count, start, end):
 
 def bit_field_reverse(value, start, end):
     field = bit_field(value, start, end)
-    if field == 0:
+    width = end - start
+    if width == 0:
         return value
-    reversed_bits = int(format(field, "b")[::-1], 2)
-    padded = reversed_bits << (end - start - field.bit_length())
-    return bit_field_replace(value, padded, start, end)
+    # Pad to the field's declared width before reversing; reversing the
+    # minimal representation alone loses the field's leading zero bits.
+    reversed_field = int(format(field, f"0{width}b")[::-1], 2)
+    return bit_field_replace(value, reversed_field, start, end)
 
 
 def _low_bits(value, length):

@@ -2,9 +2,9 @@
 
 Sorting is delegated to Python's `sorted`/`list.sort` (Timsort), which is
 stable, so the plain and `stable` SRFI-132 variants share one implementation.
-Timsort only ever compares with `<`, which matches SRFI-132's contract of a
-single strict "less than" procedure. Scheme truth is "anything but #f", so
-comparator results are tested with `is not False`.
+Order-statistic operations use deterministic median-of-medians selection.
+Scheme truth is "anything but #f", so comparator results are tested with
+`is not False`.
 """
 
 from __future__ import annotations
@@ -153,7 +153,7 @@ def vector_sort(less, vector, start=0, end=None):
     return _sorted(less, vector[start:end])
 
 
-def vector_sort_bang(vector, less, start=0, end=None):
+def vector_sort_bang(less, vector, start=0, end=None):
     _require_procedure(less, "vector-sort!")
     _require_vector(vector, "vector-sort!")
     start, end = _range(vector, start, end, "vector-sort!")
@@ -268,10 +268,88 @@ def _median(items, knil, mean):
     return mean(items[middle - 1], items[middle])
 
 
+def _insertion_sort(less, items, start, end):
+    """Sort the small interval ``[start, end)`` in place."""
+    for index in range(start + 1, end):
+        item = items[index]
+        position = index
+        while position > start and _less_q(less, item, items[position - 1]):
+            items[position] = items[position - 1]
+            position -= 1
+        items[position] = item
+
+
+def _median_of_medians(less, items, start, end):
+    """Return a deterministic pivot with a constant-fraction guarantee."""
+    size = end - start
+    if size <= 5:
+        _insertion_sort(less, items, start, end)
+        return items[start + size // 2]
+
+    medians_end = start
+    for group_start in range(start, end, 5):
+        group_end = min(group_start + 5, end)
+        _insertion_sort(less, items, group_start, group_end)
+        median_index = group_start + (group_end - group_start) // 2
+        items[medians_end], items[median_index] = items[median_index], items[medians_end]
+        medians_end += 1
+
+    medians_rank = (medians_end - start) // 2
+    return _select(less, items, start, medians_end, medians_rank)
+
+
+def _partition(less, items, start, end, pivot):
+    """Three-way partition; return the half-open equal-to-pivot interval."""
+    lower = current = start
+    upper = end
+    while current < upper:
+        item = items[current]
+        if _less_q(less, item, pivot):
+            items[lower], items[current] = items[current], items[lower]
+            lower += 1
+            current += 1
+        elif _less_q(less, pivot, item):
+            upper -= 1
+            items[current], items[upper] = items[upper], items[current]
+        else:
+            current += 1
+    return lower, upper
+
+
+def _select(less, items, start, end, rank):
+    """Place the element at zero-based ``rank`` into order-statistic position.
+
+    Median-of-medians (groups of five) gives deterministic worst-case O(n)
+    comparisons. The partition is three-way so large equivalence classes do
+    not cause repeated, unbalanced partitions.
+    """
+    target = start + rank
+    while True:
+        if end - start <= 5:
+            _insertion_sort(less, items, start, end)
+            return items[target]
+        pivot = _median_of_medians(less, items, start, end)
+        equal_start, equal_end = _partition(less, items, start, end, pivot)
+        if target < equal_start:
+            end = equal_start
+        elif target >= equal_end:
+            start = equal_end
+        else:
+            return items[target]
+
+
 def vector_find_median(less, vector, knil, mean):
     _require_procedure(less, "vector-find-median")
     _require_vector(vector, "vector-find-median")
-    return _median(_sorted(less, vector), knil, mean)
+    if not vector:
+        return knil
+    items = list(vector)
+    middle = len(items) // 2
+    upper = _select(less, items, 0, len(items), middle)
+    if len(items) % 2:
+        return upper
+    lower = _select(less, items, 0, len(items), middle - 1)
+    return mean(lower, upper)
 
 
 def vector_find_median_bang(less, vector, knil, mean):
@@ -293,8 +371,10 @@ def vector_select_bang(less, vector, k, start=0, end=None):
     _require_vector(vector, "vector-select!")
     start, end = _range(vector, start, end, "vector-select!")
     _require_rank(k, start, end, "vector-select!")
-    vector[start:end] = _sorted(less, vector[start:end])
-    return vector[start + k]
+    items = list(vector[start:end])
+    selected = _select(less, items, 0, len(items), k)
+    vector[start:end] = items
+    return selected
 
 
 def vector_separate_bang(less, vector, k, start=0, end=None):
@@ -305,7 +385,10 @@ def vector_separate_bang(less, vector, k, start=0, end=None):
         raise IndexError(
             f"vector-separate!: k={k!r} is outside the {end - start} selected elements"
         )
-    vector[start:end] = _sorted(less, vector[start:end])
+    if 0 < k < end - start:
+        items = list(vector[start:end])
+        _select(less, items, 0, len(items), k - 1)
+        vector[start:end] = items
     return None
 
 

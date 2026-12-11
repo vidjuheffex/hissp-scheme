@@ -1,5 +1,25 @@
 # R7RS status
 
+All sixteen R7RS-small library declarations are present. This is an import
+inventory, not a claim of full semantic conformance: escape-only continuations,
+tail-call gaps, and other limitations remain below.
+
+Eighteen adopted R7RS-large library names are available: `(scheme list)`,
+`(scheme comparator)`, `(scheme sort)`, `(scheme bitwise)`, `(scheme vector)`,
+and thirteen numeric-vector names, `(scheme vector base)` plus
+`(scheme vector TAG)` for `s8`, `u8`, `s16`, `u16`, `s32`, `u32`, `s64`, `u64`,
+`f32`, `f64`, `c64`, and `c128`. These are thin re-exports of SRFI 1, 128, 132,
+133, 151, and 160; availability is not conformance certification. Ordinary
+vectors hold arbitrary Scheme values; typed numeric vectors have separate
+libraries and storage. Other adopted targets remain unimplemented at their
+standard library names. See [Libraries](libraries.md) for the bundled
+interfaces and their limitations.
+
+Yellow macro/syntax features have partial existing support through identifier
+syntax and syntax parameters, but the adopted feature set is incomplete; full
+`syntax-case` is absent. Bundled SRFI names and extensions are not themselves
+claims of R7RS-large adoption or conformance.
+
 ## Implemented or usable
 
 - Library/import surface: `define-library`, `export`, `import`, `only`,
@@ -98,7 +118,8 @@
   String literals and native Python `str` values are immutable. Use
   `(string-copy text)` for a mutable copy and `(str text)` for a snapshot
   when calling a Python API that requires a native `str`.
-- `(scheme python)` provides Python interop helpers such as `dict->hash-table`,
+- `(scheme python)` is an Ocotillo extension, not an R7RS library. It provides
+  Python interop helpers such as `dict->hash-table`,
   `hash-table->dict`, `tuple->list`, `list->tuple`, `dict-ref`, `dict-set!`,
   `attribute-ref`, and `attribute-set!`, and the
   [dot syntax](python.md#the-dot-syntax).
@@ -123,10 +144,11 @@
   are in base.
 - Identifiers: Python keywords such as `return`, `class`, and `in` work as
   ordinary Scheme variable names, and so do `None`, `True` and `False`.
-- Proper tail calls: a call in tail position of a procedure body (including
-  the last form of `if`, `begin`, `let`-family bodies, `cond`, `case`, `and`,
-  `or`, `when`, `unless`, and `do`) doesn't grow the Python stack. Self, mutual,
-  and higher-order tail calls all run in constant stack space.
+- Tail-call optimization covers self, mutual, and higher-order calls in tail
+  position (including the last form of `if`, `begin`, `let`-family bodies,
+  `cond`, `case`, `and`, `or`, `when`, `unless`, and `do`). It is not a full
+  proper-tail-recursion guarantee: see the
+  [control-flow limitations below](#partial-or-intentionally-explicit-errors).
 - Control: `call/cc` and `call-with-current-continuation` (escape-only, see
   below), `dynamic-wind`, `values`, `call-with-values`, `apply`, and
   `procedure?`.
@@ -247,6 +269,12 @@
   half that.
 - Tail calls that pass Python keyword arguments (for example through SRFI-177
   `call/kw`) run as ordinary Python calls.
+- A tail call compiled as a direct call to a known non-tail-calling procedure
+  can grow the Python stack if that callee is later rebound with `set!` to
+  tail-call its caller. See [Internals](internals.md#what-the-compiler-emits).
+- SRFI-64 support is partial: runner creation/current selection are stubs,
+  group-path and result lookup are placeholders, and skip/expected-failure
+  controls are inert. See the [library details](libraries.md#srfis).
 - Definitions shadow macros, as in R7RS. A top-level `define` of a name bound
   to a macro removes the macro from that module (and the module exports the
   procedure), and a parameter or local variable named like a macro is an

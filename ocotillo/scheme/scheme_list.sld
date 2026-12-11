@@ -1,0 +1,42 @@
+;; Adopted R7RS-large `(scheme list)` facade.
+;; Keep the export surface exactly aligned with canonical `(srfi 1)` bindings.
+
+(define-library (scheme list)
+  (export
+    ;; Constructors
+    cons list xcons cons* make-list list-tabulate list-copy circular-list iota
+    ;; Predicates
+    pair? null? proper-list? circular-list? dotted-list? not-pair? null-list?
+    list=
+    ;; Selectors
+    car cdr
+    caar cadr cdar cddr
+    caaar caadr cadar caddr cdaar cdadr cddar cdddr
+    caaaar caaadr caadar caaddr cadaar cadadr caddar cadddr
+    cdaaar cdaadr cdadar cdaddr cddaar cddadr cdddar cddddr
+    list-ref first second third fourth fifth sixth seventh eighth ninth tenth
+    car+cdr take drop take-right drop-right take! drop-right! split-at
+    split-at! last last-pair
+    ;; Miscellaneous
+    length length+ append concatenate reverse append! concatenate! reverse!
+    append-reverse append-reverse! zip unzip1 unzip2 unzip3 unzip4 unzip5 count
+    ;; Fold, unfold, and map
+    fold unfold pair-fold reduce fold-right unfold-right pair-fold-right
+    reduce-right append-map append-map! pair-for-each filter-map map-in-order
+    map for-each map!
+    ;; Filtering and partitioning
+    filter partition remove filter! partition! remove!
+    ;; Searching
+    member memq memv find find-tail any every list-index take-while
+    drop-while take-while! span break span! break!
+    ;; Deletion
+    delete delete-duplicates delete! delete-duplicates!
+    ;; Association lists
+    assoc assq assv alist-cons alist-copy alist-delete alist-delete!
+    ;; Lists as sets
+    lset<= lset= lset-adjoin lset-union lset-union! lset-intersection
+    lset-intersection! lset-difference lset-difference! lset-xor lset-xor!
+    lset-diff+intersection lset-diff+intersection!
+    ;; Primitive side-effects
+    set-car! set-cdr!)
+  (import (srfi 1)))

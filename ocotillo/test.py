@@ -33,6 +33,10 @@ TEST_FILES = (
     TEST_DIR / "test_strings.scm",
     TEST_DIR / "test_scheme_python.scm",
     TEST_DIR / "test_library_imports.scm",
+    TEST_DIR / "test_scheme_list.scm",
+    TEST_DIR / "test_scheme_comparator_sort.scm",
+    TEST_DIR / "test_scheme_bitwise.scm",
+    TEST_DIR / "test_scheme_vector.scm",
     TEST_DIR / "test_srfi1.scm",
     TEST_DIR / "test_srfi18.scm",
     TEST_DIR / "test_futures.scm",
@@ -42,6 +46,7 @@ TEST_FILES = (
     TEST_DIR / "test_srfi69.scm",
     TEST_DIR / "test_srfi128.scm",
     TEST_DIR / "test_srfi132.scm",
+    TEST_DIR / "test_srfi133.scm",
     TEST_DIR / "test_srfi139.scm",
     TEST_DIR / "test_srfi151.scm",
     TEST_DIR / "test_srfi158.scm",
@@ -477,7 +482,19 @@ def run_suites(files, *, check_compiler=False) -> int:
 def main() -> int:
     local_result = run_suites(TEST_FILES, check_compiler=True)
     chibi_result = subprocess.run([sys.executable, str(TEST_DIR / "chibi" / "run.py")])
-    return local_result or chibi_result.returncode
+    export_result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "unittest",
+            "discover",
+            "-s",
+            str(TEST_DIR),
+            "-p",
+            "test_*_exports.py",
+        ]
+    )
+    return local_result or chibi_result.returncode or export_result.returncode
 
 
 if __name__ == "__main__":

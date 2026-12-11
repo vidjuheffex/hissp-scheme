@@ -30,7 +30,16 @@
             (list (bit-field-replace 0 7 2 4) (bit-field-replace-same 0 7 2 4)))
 (test-equal "negative rotation" 11 (bit-field-rotate 7 -1 1 4))
 (test-equal "empty rotation" -7 (bit-field-rotate -7 42 5 5))
-(test-equal "reverse leading zeros" (expt 2 130) (bit-field-reverse 1 0 131))
+(test-equal "reverse dense field" 3 (bit-field-reverse 6 0 3))
+(test-equal "reverse sparse field" 8 (bit-field-reverse 1 0 4))
+(test-equal "reverse negative integer field" -7 (bit-field-reverse -4 0 3))
+(test-equal "reverse nonzero-offset field and preserve outside bits" 35
+            (bit-field-reverse 41 1 4))
+(test-equal "reverse zero-width field" 41 (bit-field-reverse 41 3 3))
+(test-equal "reverse wide sparse field" (expt 2 130)
+            (bit-field-reverse 1 0 131))
+(test-equal "reverse wide dense field" (- (expt 2 131) 1)
+            (bit-field-reverse (- (expt 2 131) 1) 0 131))
 
 (test-equal "conversions are least-significant-bit first" '(#t #f #t #f #f)
             (bits->list 5 5))

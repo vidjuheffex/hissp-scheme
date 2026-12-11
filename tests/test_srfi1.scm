@@ -1,9 +1,27 @@
 (import (scheme base)
         (srfi 64))
-(import (srfi 1))
+(import (srfi 1) (scheme eval))
+
+;; These two names are intentionally imported from SRFI-1 alone: SRFI-1's
+;; primitive-side-effect exports must preserve the canonical base bindings.
+(define srfi1-set-car!
+  (eval 'set-car! (environment '(only (srfi 1) set-car!))))
+(define srfi1-set-cdr!
+  (eval 'set-cdr! (environment '(only (srfi 1) set-cdr!))))
 
 (define (values->list producer)
   (call-with-values producer list))
+
+(test-group "srfi-1 primitive side-effects"
+  (define pair (cons 'before 'tail))
+  (test-assert "set-car! preserves base binding identity"
+               (eq? set-car! srfi1-set-car!))
+  (test-assert "set-cdr! preserves base binding identity"
+               (eq? set-cdr! srfi1-set-cdr!))
+  (srfi1-set-car! pair 'after)
+  (test-equal "set-car! from only SRFI-1 import" '(after . tail) pair)
+  (srfi1-set-cdr! pair 'new-tail)
+  (test-equal "set-cdr! from only SRFI-1 import" '(after . new-tail) pair))
 
 (test-group "srfi-1"
   (define my-list (list 1 2 3))

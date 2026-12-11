@@ -9,9 +9,16 @@ minor number and anything else raises the patch number.
 
 ## [Unreleased]
 
+### Added
+
+- Add R7RS-large facades for lists, comparators, sorting, bitwise operations,
+  ordinary vectors, and SRFI 160 numeric vectors.
+- Implement SRFI 133 ordinary vectors and the `(scheme vector)` library.
+
 ### Fixed
 
-- Failing test issue
+- Correct SRFI 1 exports and improve SRFI 132 sorting/selection, SRFI 151
+  bit-field reversal, and SRFI 158 accumulator EOF handling.
 
 ## [0.5.0] - 2026-12-09
 

@@ -2370,7 +2370,9 @@ def _case(x, form, env, tail, loop):
             raise SyntaxError("case clauses must be non-empty lists")
         labels = clause.car
         body = list_items(clause.cdr, "a case clause")
-        if body and _means_q(body[0], ARROW, env):
+        if not body:
+            raise SyntaxError("a case clause needs an expression")
+        if _means_q(body[0], ARROW, env):
             if len(body) != 2:
                 raise SyntaxError("case => requires one recipient")
             key.references += 1

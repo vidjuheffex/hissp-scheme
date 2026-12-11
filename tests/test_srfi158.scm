@@ -873,6 +873,18 @@
       (let* ((first (a (eof-object)))
              (second (a (eof-object))))
         (list first second calls))))
+  (test-error "make-accumulator rejects values after end-of-file" #t
+    (let ((a (make-accumulator + 0 identity)))
+      (a (eof-object))
+      (a 1)))
+  (test-error "a built-in accumulator rejects values after end-of-file" #t
+    (let ((a (list-accumulator)))
+      (a (eof-object))
+      (a 'late)))
+  (test-equal "built-in accumulators allow repeated end-of-file"
+    '(0 0)
+    (let ((a (count-accumulator)))
+      (list (a (eof-object)) (a (eof-object)))))
   (test-equal 3 (g158-accumulate (count-accumulator) 1 2 4))
   (test-equal 0 (g158-accumulate (count-accumulator)))
   (test-equal '(1 2 4) (g158-accumulate (list-accumulator) 1 2 4))
@@ -885,6 +897,15 @@
   (test-assert "vector-accumulator! returns its vector"
     (let ((v (vector 0 0)))
       (eq? v (g158-accumulate (vector-accumulator! v 0) 1))))
+  (test-error "vector-accumulator! rejects values after end-of-file" #t
+    (let ((a (vector-accumulator! (vector 0 0) 0)))
+      (a (eof-object))
+      (a 1)))
+  (test-equal "vector-accumulator! allows repeated end-of-file"
+    '#(0 0)
+    (let ((a (vector-accumulator! (vector 0 0) 0)))
+      (a (eof-object))
+      (a (eof-object))))
   (test-error "vector-accumulator! can't hold more than its vector" #t
     (g158-accumulate (vector-accumulator! (vector 0 0) 1) 1 2))
   (test-error "vector-accumulator! starts within its vector" #t (vector-accumulator! (vector 0 0) 3))
@@ -898,6 +919,15 @@
     (g158-accumulate (bytevector-accumulator! (bytevector 0 0 0 0 0) 2) 1 2 4))
   (test-error "bytevector-accumulator! can't hold more than its bytevector" #t
     (g158-accumulate (bytevector-accumulator! (bytevector 0 0) 1) 1 2))
+  (test-error "bytevector-accumulator! rejects values after end-of-file" #t
+    (let ((a (bytevector-accumulator! (bytevector 0 0) 0)))
+      (a (eof-object))
+      (a 1)))
+  (test-equal "bytevector-accumulator! allows repeated end-of-file"
+    (bytevector 0 0)
+    (let ((a (bytevector-accumulator! (bytevector 0 0) 0)))
+      (a (eof-object))
+      (a (eof-object))))
   (test-equal 7 (g158-accumulate (sum-accumulator) 1 2 4))
   (test-equal 0 (g158-accumulate (sum-accumulator)))
   (test-equal 8 (g158-accumulate (product-accumulator) 1 2 4))

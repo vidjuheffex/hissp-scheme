@@ -12,10 +12,10 @@
 
 ## What it is
 
-Ocotillo is a Scheme for the Python runtime. It has the R7RS-small libraries,
-hygienic macros, proper tail calls, and eighteen bundled SRFIs. A Scheme
-library is a Python module, so Scheme imports Python packages and Python
-imports Scheme libraries directly.
+Ocotillo is a Scheme for the Python runtime. It has declarations for all
+sixteen R7RS-small libraries, hygienic macros, tail-call optimization, and
+a growing set of R7RS-large libraries: [R7RS status](docs/r7rs.md). A Scheme library is a Python module, so
+Scheme imports Python packages and Python imports Scheme libraries directly.
 
 ## How it works
 
@@ -130,9 +130,9 @@ ocotillo
 
 Ocotillo finds the project through `AKKU_ENV` or the nearest `.akku/lib`
 in or above the program's directory, or the working directory for the REPL.
-`--library-path DIR` and `R7RS_PATH` add other directories. A library works
-when its source is R7RS and it imports only libraries Ocotillo has. R6RS
-libraries and FFI extensions need a port.
+`--library-path DIR` and `R7RS_PATH` add other directories. Libraries need
+R7RS source and imports Ocotillo supports; [semantic gaps](docs/r7rs.md) can
+still require changes. R6RS libraries and FFI extensions need a port.
 
 The browser REPL installs Akku packages with
 `(install-scheme-package '(srfi 8))`. [The REPL](docs/repl.md#akku-packages)
@@ -156,12 +156,12 @@ Python, and Ocotillo compiles each program to Python.
 | R7RS as a design goal | Not stated | Yes |
 | Hygienic macros | No | Yes |
 | Standard `syntax-rules` | No, a pattern language of its own | Yes |
-| R7RS libraries | No | Yes |
+| R7RS libraries | No | All R7RS-small declarations |
 | Akku packages | No | Yes |
-| SRFIs | None documented | Eighteen bundled and part of SRFI 211, others from Akku |
+| SRFIs | None documented | Nineteen bundled families, with partial support; others from Akku |
 | Compiled user modules | In memory, by its JIT | Yes, as Python modules |
 | Python interoperability | Yes | Yes, and Python imports Scheme libraries |
-| Proper tail calls | Yes | Yes |
+| Proper tail calls | Yes | Tail-call optimization with [known gaps](docs/r7rs.md#partial-or-intentionally-explicit-errors) |
 | First-class continuations | Yes, re-entrant | Escape-only |
 | Backtracking with `choose` and `fail` | Yes | No |
 | Jupyter kernel | Yes | No |

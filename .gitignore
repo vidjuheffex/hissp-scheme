@@ -16,3 +16,6 @@ web/node_modules/
 # OS Files
 .DS_Store
 Thumbs.db
+
+# Local agent working notes
+/.local/agents/
