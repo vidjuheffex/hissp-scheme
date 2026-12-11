@@ -3,7 +3,10 @@
         (srfi 64)
         (srfi 69)
         (only builtins bool int)
-        (only types SimpleNamespace))
+        (only types SimpleNamespace MappingProxyType)
+        (only json dumps)
+        (only builtins dict)
+        (prefix (only (ocotillo keywords) apply/kw) extension-))
 
 (test-begin "scheme python")
 (define dictionary (make-dict "name" "terrain" "height" 120))
@@ -145,4 +148,34 @@
 (test-equal "a dotted symbol" "a.b" (symbol->string 'a.b))
 (test-assert "a dotted symbol is the one its string names"
              (eq? 'a.b (string->symbol "a.b")))
+(test-group "Python keyword application"
+  (define payload (call/kw dict (name "terrain" height 120 active #t)))
+  (test-equal "explicit Python keyword call"
+              "{\"active\": true, \"height\": 120, \"name\": \"terrain\"}"
+              (call/kw dumps payload (sort-keys #t)))
+  (test-equal "Python keyword spellings"
+              "{\"class\": 3, \"else\": 2, \"if\": 1}"
+              (call/kw dumps (call/kw dict (if 1 else 2 class 3)) (sort-keys #t)))
+  (test-equal "apply/kw Python mapping"
+              "{\"active\": true, \"height\": 120, \"name\": \"terrain\"}"
+              (apply/kw dumps payload (make-dict "sort_keys" #t)))
+  (test-equal "apply/kw accepts the mapping protocol"
+              "{\"active\": true, \"height\": 120, \"name\": \"terrain\"}"
+              (apply/kw dumps payload (MappingProxyType (make-dict "sort_keys" #t))))
+  (test-equal "Scheme alist translates keyword names for Python"
+              (call/kw dumps payload (indent 2 sort-keys #t))
+              (apply/kw dumps payload '((indent . 2) (sort-keys . #t))))
+  (test-equal "Python mapping keys are not translated"
+              (make-dict "sort-keys" 1 "sort_keys" 2)
+              (apply/kw dict (make-dict "sort-keys" 1 "sort_keys" 2)))
+  (test-equal "Python mapping keys name Scheme keywords literally" '(1 2 3)
+              (apply/kw (lambda/kw ((wave-height wave_height **))
+                          (list wave-height wave_height **))
+                        (make-dict "wave-height" 1 "wave_height" 2 "**" 3)))
+  (test-error "alist keys colliding after Python translation" #t
+              (apply/kw dict '((sort-keys . 1) (sort_keys . 2))))
+  (test-error "Python mapping keys must be strings" #t
+              (apply/kw dict (make-dict 1 2)))
+  (test-assert "re-export preserves apply/kw binding"
+               (eq? extension-apply/kw apply/kw)))
 (test-end "scheme python")

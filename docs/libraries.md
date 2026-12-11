@@ -20,12 +20,16 @@ and external libraries:
   are not yet implemented at their standard library names.
 - **Other bundled SRFIs:** available under their declared `(srfi ...)` names,
   with some partial implementations; bundling does not imply WG2 adoption.
-- **Ocotillo extensions:** `(scheme python)`, `(net fetch)`, and
-  `(concurrency futures)` are not standard libraries. Python module imports
+- **Ocotillo extensions:** `(scheme python)`, `(ocotillo keywords)`,
+  `(net fetch)`, and `(concurrency futures)` are not standard libraries. Python module imports
   and bidirectional interoperability are described in [Scheme and Python](python.md).
 - **External libraries:** [Akku packages](repl.md#akku-packages) and libraries
   on the search path are separate from the bundled inventory; compatibility
   depends on their source and dependencies.
+
+`(ocotillo keywords)` extends the withdrawn SRFI 177 with the first-class
+`apply/kw` procedure for dynamic keyword application. The three SRFI 177
+forms and `apply/kw` are also re-exported by `(scheme python)`.
 
 The twenty bundled SRFI families expose 36 import names: SRFI 160 has
 thirteen and SRFI 211 has five, with no
@@ -67,6 +71,7 @@ language, SRFIs, and optional libraries must be imported explicitly:
 (import (srfi 160 f32))
 (import (srfi 170))
 (import (srfi 177))
+(import (ocotillo keywords))
 (import (srfi 180))
 (import (srfi 190))
 (import (srfi 192))

@@ -10,7 +10,8 @@
 ;; `module..name`. Without it such a name is an identifier like any other.
 
 (define-library (scheme python)
-  (export dict->hash-table
+  (export call/kw lambda/kw define/kw apply/kw
+          dict->hash-table
           hash-table->dict
           tuple->list
           list->tuple
@@ -55,6 +56,7 @@
           call-method
           dot-syntax)
   (import (scheme base)
+          (ocotillo keywords)
           (srfi 69)
           ocotillo.lang.dot_syntax
           (prefix ocotillo.runtime.scheme_python_runtime rt-))

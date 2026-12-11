@@ -26,9 +26,42 @@ a binding. For example, `filter` raises an unbound-identifier error until it
 is imported or defined. Use `builtins..filter` to access Python's iterator,
 in a module that has the dot syntax.
 
-To pass Python keyword arguments, use `call/kw` from
-[`(srfi 177)`](https://vidjuheffex.github.io/ocotillo/docs/reference/srfi177/):
-`(call/kw json-dumps data (indent 2))`.
+## Keyword arguments
+
+`(scheme python)` re-exports the three keyword forms from the withdrawn
+[SRFI 177](https://srfi.schemers.org/srfi-177/) and the first-class
+`apply/kw` procedure from
+[`(ocotillo keywords)`](https://vidjuheffex.github.io/ocotillo/docs/reference/ocotillo_keywords/).
+
+```scheme
+(import (scheme base) (scheme python) (only json dumps))
+
+(define data (make-dict "level" 4))
+(call/kw dumps data (indent 2 sort-keys #t))
+
+;; The final mapping is evaluated at runtime, like Python's **options.
+(define options (make-dict "indent" 2 "sort_keys" #t))
+(apply/kw dumps data options)
+
+;; A Scheme association list works as well.
+(apply/kw dumps data '((indent . 2) (sort-keys . #t)))
+```
+
+`apply/kw` accepts zero or more positional arguments followed by a required
+keyword association list or Python mapping. An empty list means no keywords.
+Association lists use Scheme symbols as keys; for Python procedures, hyphens
+translate to underscores just as in `call/kw`. Python mapping keys are passed
+unchanged to Python procedures. Duplicate alist keys (including collisions
+after translation) raise an error.
+
+For Scheme keyword procedures, association list symbols and mapping strings
+name keywords by their Scheme source spelling, including distinct names such
+as `wave-height` and `wave_height`. The extension can be used without importing
+`(scheme python)`.
+
+The old `(call/kw proc arg ... (** options))` unpacking syntax has been
+replaced by `(apply/kw proc arg ... options)`. In SRFI 177, `**` is now
+an ordinary keyword name, not an unpacking marker.
 
 ## The dot syntax
 
@@ -75,6 +108,7 @@ Scheme lists are pairs and Scheme hash tables are SRFI 69 tables, so a
 Python API that wants a `list`, `tuple` or `dict` needs a conversion.
 `(scheme python)` exports:
 
+- Keyword arguments: `call/kw`, `lambda/kw`, `define/kw`, and `apply/kw`.
 - Conversions: `list->python-list`, `python-list->list`, `vector->python-list`,
   `python-list->vector`, `list->tuple`, `tuple->list`, `vector->tuple`,
   `tuple->vector`, `dict->hash-table` and `hash-table->dict`.

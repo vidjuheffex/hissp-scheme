@@ -9,6 +9,18 @@ minor number and anything else raises the patch number.
 
 ## [Unreleased]
 
+### Added
+
+- Add `(ocotillo keywords)` with first-class `apply/kw` for Scheme keyword
+  association lists and native Python mappings. Re-export the keyword forms
+  and `apply/kw` from `(scheme python)`.
+
+### Changed
+
+- Restore the ordinary `**` keyword in SRFI 177. **Breaking:** replace
+  `(call/kw proc arg ... (** options))` with
+  `(apply/kw proc arg ... options)` from `(ocotillo keywords)` or `(scheme python)`.
+
 ## [0.5.12] - 2026-12-11
 
 ### Fixed
