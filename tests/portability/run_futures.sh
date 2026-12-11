@@ -15,9 +15,8 @@ expected="$(grep -Ec '\(test-(assert|equal|eq|eqv|error|approximate) ' "$suite")
 {
   printf '%s\n' '(import (scheme process-context) (scheme write))'
   sed '/^$/q' "$suite"
-  printf '%s\n' '(define portability-runner (test-runner-simple))' \
-    '(test-runner-current! portability-runner)' \
-    '(test-begin "portable futures")'
+  printf '%s\n' '(test-begin "portable futures")' \
+    '(define portability-runner (test-runner-current))'
   sed '1,/^$/d' "$suite"
   printf '%s\n' '(test-end "portable futures")' \
     '(display "PORTABILITY PASS: ")' \
