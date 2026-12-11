@@ -14,9 +14,8 @@
 
 Ocotillo is a Scheme for the Python runtime. It has declarations for all
 sixteen R7RS-small libraries, hygienic macros, tail-call optimization, and
-a growing set of R7RS-large libraries: [R7RS status](docs/r7rs.md). A Scheme
-library is a Python module, so Scheme imports Python packages and Python
-imports Scheme libraries directly.
+partial R7RS-large support. A Scheme library is a Python module, so Scheme
+imports Python packages and Python imports Scheme libraries directly.
 
 ## How it works
 
@@ -138,6 +137,28 @@ still require changes. R6RS libraries and FFI extensions need a port.
 The browser REPL installs Akku packages with
 `(install-scheme-package '(srfi 8))`. [The REPL](docs/repl.md#akku-packages)
 has the details.
+
+## R7RS-large progress
+
+Checks below track library/feature availability, not full conformance. Thin
+facades re-export existing SRFIs; an available import is not a conformance
+claim. See [R7RS status](docs/r7rs.md) for semantic limitations.
+
+| Edition | Available / partial | Not yet implemented |
+| --- | --- | --- |
+| Red libraries | ✓ `(scheme box)`, `(scheme comparator)`, `(scheme list)`, `(scheme sort)`, ordinary `(scheme vector)` | `(scheme char-set)`, `(scheme ephemeron)`, `(scheme generator)`, `(scheme hash-table)`, `(scheme ideque)`, `(scheme list-queue)`, `(scheme rlist)`, `(scheme set)`, `(scheme stream)` |
+| Tangerine libraries | ✓ `(scheme bitwise)`, `(scheme division)`, and all 13 typed numeric-vector libraries: `(scheme vector base)` plus `(scheme vector TAG)` for `s8/u8/s16/u16/s32/u32/s64/u64/f32/f64/c64/c128` | `(scheme bytevector)`, `(scheme fixnum)`, `(scheme flonum)`, `(scheme generator)`, `(scheme mapping)`, `(scheme mapping hash)`, `(scheme regexp)`, `(scheme show)` |
+| Yellow features | ◐ Partial support: `identifier-syntax`, syntax parameters, base `cond`, and multiple-values foundations | `syntax-case`, generalized `cond`, `receive`, `rec`, `cut`/`cute`, higher-order `define`, splicing binding forms, identifier aliases/properties, and the complete multiple-values feature set |
+
+The historical Red selections `(scheme ilist)`, `(scheme text)`, and
+`(scheme lseq)` were later removed from the adopted target. Tangerine replaces
+the Red generator specification with SRFI 158; it does not add another library
+name.
+
+For ordinary Scheme vectors, `(scheme vector)` is distinct from the thirteen
+specialized numeric-vector libraries. Box and division are implemented within
+the documented numeric/semantic scope; no R7RS-large library is certified fully
+conformant.
 
 ## Compared with Calysto Scheme
 

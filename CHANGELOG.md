@@ -9,6 +9,10 @@ minor number and anything else raises the patch number.
 
 ## [Unreleased]
 
+### Changed
+
+- Add a Red, Tangerine, and Yellow implementation-progress table to the README.
+
 ## [0.5.2] - 2026-12-10
 
 ### Added
