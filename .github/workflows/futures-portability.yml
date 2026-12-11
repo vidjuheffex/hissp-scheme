@@ -1,0 +1,51 @@
+name: Futures submission package verification
+
+on:
+  pull_request:
+    paths:
+      - 'tests/portability/submission/**'
+      - '.github/workflows/futures-portability.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  gauche:
+    name: Gauche (exact packaged runner)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    container: debian:trixie
+    steps:
+      - run: apt-get update && apt-get install -y --no-install-recommends git ca-certificates gauche
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify and run the extracted submission
+        working-directory: tests/portability/submission
+        shell: bash
+        run: |
+          printf '%s\n' '75eaf79f3b9481d88e8426c80d47728147cb849d8bd046d6dda0d185441a56a1  concurrency/futures.sld' '6ebaada9884e0ed6be167bdb9333b9c60d5ae76ec3bddac11ebba10815a9b85f  run-tests.scm' '96825ef6c7b0409d903d8e059fff7ec5a57d41b3effd45e5d61155c9aba85794  test-futures.scm' | sha256sum -c -
+          gosh -V
+          timeout 120 gosh -r7 -I . run-tests.scm
+  chibi:
+    name: Chibi 0.12 (exact packaged runner)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build pinned Chibi release
+        run: |
+          git clone --depth 1 --branch 0.12 https://github.com/ashinn/chibi-scheme.git "$RUNNER_TEMP/chibi"
+          test "$(git -C "$RUNNER_TEMP/chibi" rev-parse HEAD)" = 08e23be118e7de8cf29d606bc4793371c0ace680
+          make -C "$RUNNER_TEMP/chibi" PREFIX="$RUNNER_TEMP/chibi-install" -j2
+          make -C "$RUNNER_TEMP/chibi" PREFIX="$RUNNER_TEMP/chibi-install" install
+          echo "$RUNNER_TEMP/chibi-install/bin" >> "$GITHUB_PATH"
+          echo "LD_LIBRARY_PATH=$RUNNER_TEMP/chibi-install/lib" >> "$GITHUB_ENV"
+      - name: Verify and run the extracted submission
+        working-directory: tests/portability/submission
+        shell: bash
+        run: |
+          printf '%s\n' '75eaf79f3b9481d88e8426c80d47728147cb849d8bd046d6dda0d185441a56a1  concurrency/futures.sld' '6ebaada9884e0ed6be167bdb9333b9c60d5ae76ec3bddac11ebba10815a9b85f  run-tests.scm' '96825ef6c7b0409d903d8e059fff7ec5a57d41b3effd45e5d61155c9aba85794  test-futures.scm' | sha256sum -c -
+          timeout 120 chibi-scheme -I . run-tests.scm
