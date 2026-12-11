@@ -9,6 +9,12 @@ minor number and anything else raises the patch number.
 
 ## [Unreleased]
 
+### Added
+
+- Add optional eager or lazy scheduling to futures. Eager remains the default;
+  lazy futures start on demand, and polling never starts them. `await-all`
+  starts all lazy inputs before collecting results in order.
+
 ## [0.5.6] - 2026-12-11
 
 ### Added
