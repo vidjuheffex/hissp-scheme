@@ -9,6 +9,21 @@ minor number and anything else raises the patch number.
 
 ## [Unreleased]
 
+## [0.5.12] - 2026-12-11
+
+### Fixed
+
+- Initialize each SRFI 18 thread with its own exception handler instead of
+  inheriting the creator's handlers. Preserve creation-time parameter
+  bindings and deliver uncaught exceptions to joining threads.
+
+## [0.5.11] - 2026-12-11
+
+### Changed
+
+- License Ocotillo's original code under MIT instead of Apache-2.0.
+  Preserve third-party notices and the licenses of previous releases.
+
 ## [0.5.10] - 2026-12-11
 
 ### Added
@@ -299,7 +314,9 @@ First release.
 - The feature identifiers `ocotillo` and `ocotillo-0.1.0`, and
   `scheme-repl --version`.
 
-[Unreleased]: https://github.com/vidjuheffex/ocotillo/compare/v0.5.10...HEAD
+[Unreleased]: https://github.com/vidjuheffex/ocotillo/compare/v0.5.12...HEAD
+[0.5.12]: https://github.com/vidjuheffex/ocotillo/compare/v0.5.11...v0.5.12
+[0.5.11]: https://github.com/vidjuheffex/ocotillo/compare/v0.5.10...v0.5.11
 [0.5.10]: https://github.com/vidjuheffex/ocotillo/compare/v0.5.9...v0.5.10
 [0.5.9]: https://github.com/vidjuheffex/ocotillo/compare/v0.5.8...v0.5.9
 [0.5.8]: https://github.com/vidjuheffex/ocotillo/compare/v0.5.7...v0.5.8

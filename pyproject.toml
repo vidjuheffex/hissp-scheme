@@ -3,9 +3,7 @@ name = "ocotillo-scheme"
 dynamic = ["version"]
 description = "R7RS Scheme that compiles to Python, with bundled SRFI libraries."
 readme = "README.md"
-# Ocotillo is Apache-2.0. The implementation of SRFI 128 it bundles is MIT,
-# and its files carry that notice.
-license = "Apache-2.0 AND MIT"
+license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.12,<3.15"
 dependencies = [
