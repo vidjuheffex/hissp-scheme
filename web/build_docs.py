@@ -7,7 +7,7 @@ import json
 import os
 from pathlib import Path
 import re
-from shutil import copyfile, copytree
+from shutil import copyfile, copytree, ignore_patterns
 import subprocess
 import tempfile
 
@@ -90,38 +90,31 @@ def heading_id(name, kind):
     return "binding-" + kind + "-" + name.encode().hex()
 
 
-def render_reference(library, specs, parse, coverage, notes):
+def reference_module(library):
     parts = library["library"]
-    label = library_name(parts)
+    return f"srfi{parts[1]}" if parts[0] == "srfi" else library["module"]
+
+
+def read_notes():
+    notes = {}
+    for path in (ROOT / "docs" / "library-notes").glob("*.md"):
+        text = path.read_text(encoding="utf-8")
+        # Source notes have a title for GitHub readers; the reference supplies
+        # the page title and section heading.
+        notes[path.stem] = text.partition("\n")[2].strip()
+    return notes
+
+
+def render_exports(library, specs, parse, coverage, *, heading, namespace=""):
+    parts = library["library"]
     module = library["module"]
     spec_key, url = standard(parts)
-    lines = [
-        f"# {code(label)}", "",
-        block(f"(import {label})"),
-        f"[Library source]({BLOB}{library['source']}) · "
-        "[Implementation limitations](../r7rs.md) · [Library guide](../libraries.md)", "",
-    ]
     external = url is not None and spec_key != "r7rs"
-    if url:
-        lines.extend([f"[Official specification]({url})", ""])
-    if external:
-        lines.extend([
-            "The linked specification is the reference for standard semantics. "
-            "Below are Ocotillo's exported bindings and implementation-specific details.",
-            "",
-        ])
-        if spec_key in notes:
-            lines.extend([
-                "**Ocotillo implementation notes**", "",
-                f"[Read the implementation notes for SRFI {spec_key}](../libraries.md#srfi-{spec_key})",
-                "",
-            ])
-        else:
-            lines.extend(["[Implementation notes and library status](../libraries.md)", ""])
+    lines = []
     for row in library["exports"]:
         name = row["name"]
-        identifier = heading_id(name, row["kind"])
-        lines.extend([f"## {code(name)} {{#{identifier}}}", "",
+        identifier = namespace + heading_id(name, row["kind"])
+        lines.extend([f"{heading} {code(name)} {{#{identifier}}}", "",
                       f"**{row['kind'].capitalize()}**", ""])
         record = specs.get(spec_key, {}).get(name, {})
         signatures = record.get("signatures", [])
@@ -132,7 +125,7 @@ def render_reference(library, specs, parse, coverage, notes):
         for signature in signatures:
             lines.extend([code(signature), ""])
         if not signatures and row.get("python_signature"):
-            lines.extend(["Python implementation signature (not a Scheme contract): "
+            lines.extend(["Python implementation signature: "
                           + code(row["python_signature"]), ""])
         inherited = record.get("description")
         local = row.get("scribble")
@@ -144,23 +137,61 @@ def render_reference(library, specs, parse, coverage, notes):
         elif docstring:
             lines.extend(["**Implementation docstring**", "", prose(docstring), ""])
         if not (inherited or local or docstring) and not external:
-            lines.extend(["No description extracted yet. "
-                          "Consult the linked specification or implementation guide.", ""])
+            coverage["missing_description"] += 1
         coverage["exports"] += 1
         coverage["standard_description"] += bool(inherited)
         coverage["local_description"] += bool(local or docstring)
         coverage["external_reference"] += external
-        coverage["missing_description"] += not bool(inherited or local or docstring or external)
         if row.get("origin_module") and row["origin_module"] != module:
             lines.extend(["Binding origin: " + code(row["origin_module"]) + " / "
                           + code(row["origin_name"]), ""])
         if row.get("source"):
             lines.extend([f"[Definition]({BLOB}{row['source']}#L{row['line']})", ""])
+    return lines
+
+
+def render_reference(libraries_in_page, specs, parse, coverage, notes, srfi_pages):
+    first = libraries_in_page[0]
+    parts = first["library"]
+    module = reference_module(first)
+    multi = len(libraries_in_page) > 1
+    label = f"SRFI {parts[1]}" if multi else library_name(parts)
+    spec_key, url = standard(parts)
+    lines = [f"# {label if multi else code(label)}", ""]
+    if not multi:
+        lines.extend([block(f"(import {label})"),
+                      f"[Library source]({BLOB}{first['source']})", ""])
+    if url:
+        lines.extend([f"[Official specification]({url})", ""])
+    if multi:
+        lines.extend(["## Libraries", ""])
+        for lib in libraries_in_page:
+            lines.append(f"- [{library_name(lib['library'])}](#{lib['module']})")
+        lines.append("")
+    if module in notes:
+        lines.extend(["## Implementation notes", "", notes[module], ""])
+    if parts[0] != "srfi" and spec_key in srfi_pages:
+        lines.extend([f"[SRFI {spec_key} implementation notes](srfi{spec_key}.md)", ""])
+    if not multi:
+        lines.extend(["## Exported identifiers", ""])
+        lines.extend(render_exports(first, specs, parse, coverage, heading="###"))
+    else:
+        for lib in libraries_in_page:
+            name = library_name(lib["library"])
+            lines.extend([f"## {code(name)} {{#{lib['module']}}}", "",
+                          block(f"(import {name})"),
+                          f"[Library source]({BLOB}{lib['source']})", ""])
+            lines.extend(render_exports(
+                lib, specs, parse, coverage, heading="###", namespace=lib["module"] + "-"
+            ))
     return "\n".join(lines)
 
 
 def guide_links(text):
-    # Guide links outside docs/ point to the repository.
+    # GitHub readers follow the tracked notes. The built site points to the
+    # corresponding canonical generated reference, rather than copying notes.
+    text = re.sub(r"\]\(library-notes/([a-z0-9_]+)\.md\)", r"](reference/\1.md)", text)
+    text = text.replace("](library-notes/)", "](reference/index.md)")
     return re.sub(r"\]\(\.\./([^)\s]+)\)", lambda m: "](" + BLOB + m[1] + ")", text)
 
 
@@ -178,12 +209,9 @@ def group(library):
 def prepare(directory):
     verify_sources()
     specs = load_specs()
-    # Reuse the existing guide instead of maintaining another SRFI notes list.
-    notes = {int(number) for number in re.findall(
-        r"^### SRFI (\d+)$", (ROOT / "docs" / "libraries.md").read_text(encoding="utf-8"), re.M
-    )}
+    notes = read_notes()
     directory.mkdir(parents=True, exist_ok=True)
-    copytree(ROOT / "docs", directory, dirs_exist_ok=True)
+    copytree(ROOT / "docs", directory, dirs_exist_ok=True, ignore=ignore_patterns("library-notes"))
     for guide in directory.glob("*.md"):
         guide.write_text(guide_links(guide.read_text(encoding="utf-8")), encoding="utf-8")
     reference = directory / "reference"
@@ -197,18 +225,26 @@ def prepare(directory):
                             prebuilt=None)
         inventory = extract()
         parse = scribble_parser()
+        by_page = {}
         for library in inventory:
-            label = library_name(library["library"])
-            filename = library["module"] + ".md"
+            by_page.setdefault(reference_module(library), []).append(library)
+        srfi_pages = {lib["library"][1] for lib in inventory if lib["library"][0] == "srfi"}
+        for module, members in by_page.items():
+            first = members[0]
+            parts = first["library"]
+            label = f"SRFI {parts[1]}" if len(members) > 1 else library_name(parts)
+            filename = module + ".md"
             (reference / filename).write_text(
-                render_reference(library, specs, parse, coverage, notes), encoding="utf-8"
+                render_reference(members, specs, parse, coverage, notes, srfi_pages),
+                encoding="utf-8",
             )
-            pages[group(library["library"])].append({label: "reference/" + filename})
+            pages[group(parts)].append({label: "reference/" + filename})
+        # SRFI identifiers are numbers, not lexicographically sorted strings.
+        pages["SRFIs"].sort(key=lambda page: int(next(iter(page.values())).removeprefix("reference/srfi").removesuffix(".md")))
     (reference / "index.md").write_text(
         "# Library reference\n\n"
-        "All bundled public desktop library declarations and their exports are listed here. "
-        "Browser-only helpers are described in the [REPL guide](../repl.md). "
-        "The inherited documentation is not a conformance claim.\n\n"
+        "Browse the bundled libraries, implementation notes and exported identifiers. "
+        "Browser-only helpers are described in the [REPL guide](../repl.md).\n\n"
         + "\n\n".join(f"## {title}\n\n" + "\n".join(
             f"- [{label}]({path.removeprefix('reference/')})"
             for page in entries for label, path in page.items()
@@ -222,7 +258,7 @@ def prepare(directory):
         "Start with the [REPL guide](repl.md), "
         "[Python interoperability](python.md), or [libraries](libraries.md). "
         "See [R7RS status](r7rs.md) for known limitations.\n\n"
-        "R7RS-small excerpts come from the pinned report. SRFI pages link to their official specifications and local implementation notes. See "
+        "R7RS-small excerpts come from the pinned report. SRFI pages include local implementation notes and links to their official specifications. See "
         "[credits](credits.md) and [documentation coverage](coverage.md).\n",
         encoding="utf-8",
     )
@@ -266,7 +302,7 @@ def prepare(directory):
         "markdown_extensions": ["fenced_code", "attr_list", "tables"],
         "nav": [
             {"Home": "index.md"}, {"Search": "search.md"}, {"REPL": "repl.md"}, {"Python interop": "python.md"},
-            {"Libraries": "libraries.md"}, {"Fetch": "fetch.md"}, {"R7RS status": "r7rs.md"},
+            {"Using libraries": "libraries.md"}, {"Fetch": "fetch.md"}, {"R7RS status": "r7rs.md"},
             {"API reference": [{"Library index": "reference/index.md"},
                                *[{title: entries} for title, entries in pages.items() if entries]]},
             {"Internals": "internals.md"}, {"Benchmarks": "benchmarks.md"},

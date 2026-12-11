@@ -103,9 +103,11 @@ source signatures and binding origins. The existing guides and licensed
 snapshot of R7RS supply reference material. The report's original TeX is
 stored in a compressed, hash-verified archive; normal builds never fetch
 standards. See the [snapshot maintenance instructions](../web/doc_sources/README.md).
-SRFI pages link to the official
-specifications and the matching sections of the library guide, where available.
-They list Ocotillo's exports rather than duplicating standard prose. The
+SRFI pages link to the official specifications and include the implementation
+notes from `docs/library-notes/`. They list Ocotillo's exports rather than
+duplicating standard prose. Each SRFI family has one reference page, including
+all of its bundled import names. Add or edit notes in the matching Markdown
+file; they are merged into the generated reference, not published separately. The
 generated coverage and credits pages explain which entries have local or
 upstream documentation.
 

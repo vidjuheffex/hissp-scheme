@@ -1,8 +1,10 @@
 # R7RS status
 
-All sixteen R7RS-small library declarations are present. This is an import
-inventory, not a claim of full semantic conformance: escape-only continuations,
-tail-call gaps, and other limitations remain below.
+All sixteen R7RS-small library declarations are present.
+
+The API reference lists available bindings, not a certification of full
+standards conformance or browser support. Specific limitations are described
+here and in the relevant library notes.
 
 Twenty-three adopted R7RS-large library names are available: `(scheme list)`,
 `(scheme comparator)`, `(scheme sort)`, `(scheme bitwise)`, `(scheme box)`,
@@ -13,17 +15,15 @@ Twenty-three adopted R7RS-large library names are available: `(scheme list)`,
 SRFI 158, list-queue implements SRFI 117, and bytevector extends the base
 bytearray API with adopted R6RS operations. The box and division libraries
 implement SRFI 111 and 141; existing facades also re-export SRFI 1, 128, 132,
-133, 151, and 160. Availability and focused tests are not conformance
-certification. Integer division supports exact integers and finite inexact
+133, 151, and 160. Integer division supports exact integers and finite inexact
 integral floats, not the full numeric tower. Ordinary vectors hold arbitrary
 Scheme values; typed numeric vectors have separate libraries and storage.
 Other adopted targets remain unimplemented at their standard library names.
-See [Libraries](libraries.md) for interfaces and limitations.
+See the [API reference](library-notes/) for library interfaces and notes.
 
 Yellow macro/syntax features have partial existing support through identifier
 syntax and syntax parameters, but the adopted feature set is incomplete; full
-`syntax-case` is absent. Bundled SRFI names and extensions are not themselves
-claims of R7RS-large adoption or conformance.
+`syntax-case` is absent.
 
 ## Implemented or usable
 
@@ -165,7 +165,7 @@ claims of R7RS-large adoption or conformance.
 - Parameters: `make-parameter` and `parameterize`.
 - Macro system: `define-syntax`, `syntax-rules` (with nested ellipses, a
   custom ellipsis, and `(... ...)`), `let-syntax` and `letrec-syntax`.
-  Beyond the report, [libraries](libraries.md#srfis) of SRFI 211 and
+  Beyond the report, [libraries](library-notes/srfi211.md) of SRFI 211 and
   SRFI 139 have `er-macro-transformer` for a transformer written as a
   procedure `(lambda (form rename compare) ...)`, `identifier-syntax`,
   `make-variable-transformer`, and syntax parameters. Macros are hygienic. A name that a
@@ -264,7 +264,7 @@ claims of R7RS-large adoption or conformance.
   after that `call/cc` has returned, or from another thread, raises
   `ContinuationError`. Generators and coroutines built on re-entering
   continuations aren't supported. `make-coroutine-generator` in
-  [`(srfi 158)`](libraries.md#srfis) makes coroutine generators another way.
+  [`(srfi 158)`](library-notes/srfi158.md) makes coroutine generators another way.
 - The procedure passed to `call/cc` isn't called in tail position, because the
   frame that catches the escape has to stay live.
 - Non-tail recursion still uses the Python stack. Importing the runtime
@@ -279,7 +279,7 @@ claims of R7RS-large adoption or conformance.
   tail-call its caller. See [Internals](internals.md#what-the-compiler-emits).
 - SRFI-64 support is partial: runner creation/current selection are stubs,
   group-path and result lookup are placeholders, and skip/expected-failure
-  controls are inert. See the [library details](libraries.md#srfis).
+  controls are inert. See the [library details](library-notes/srfi64.md).
 - Definitions shadow macros, as in R7RS. A top-level `define` of a name bound
   to a macro removes the macro from that module (and the module exports the
   procedure), and a parameter or local variable named like a macro is an
