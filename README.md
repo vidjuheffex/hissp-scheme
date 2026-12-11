@@ -204,7 +204,7 @@ from a hundred to over a thousand times slower than Python.
 - [Scheme and Python](docs/python.md): imports, the dot syntax, names, and embedding
 - [The command and the REPL](docs/repl.md): running programs, projects and the library cache, and the native and browser REPLs
 - [Libraries](docs/libraries.md): imports, `load`, `eval`, and library resolution
-- [Library notes](docs/library-notes/): examples and implementation details
+- [API reference](https://vidjuheffex.github.io/ocotillo/docs/reference/): exports, implementation notes and examples
 - [Scheme Fetch](docs/fetch.md): HTTP requests and futures
 - [R7RS status](docs/r7rs.md): what is implemented and where it differs, such as escape-only `call/cc`
 - [Internals](docs/internals.md): the compiler pipeline, the Python it emits, and the repository layout

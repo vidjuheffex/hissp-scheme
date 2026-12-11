@@ -33,7 +33,7 @@ aggregate `(srfi 160)` or `(srfi 211)` library. `(scheme vector)` re-exports
 ordinary-vector SRFI 133, not an aggregate of the thirteen SRFI-160 numeric
 facades.
 
-See the [API reference](library-notes/) for individual libraries, signatures,
+See the [API reference](https://vidjuheffex.github.io/ocotillo/docs/reference/) for individual libraries, signatures,
 examples and implementation notes, and [R7RS status](r7rs.md) for language status.
 
 ## Imports

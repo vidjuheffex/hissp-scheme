@@ -103,13 +103,13 @@ source signatures and binding origins. The existing guides and licensed
 snapshot of R7RS supply reference material. The report's original TeX is
 stored in a compressed, hash-verified archive; normal builds never fetch
 standards. See the [snapshot maintenance instructions](../web/doc_sources/README.md).
-SRFI pages link to the official specifications and include the implementation
-notes from `docs/library-notes/`. They list Ocotillo's exports rather than
-duplicating standard prose. Each SRFI family has one reference page, including
-all of its bundled import names. Add or edit notes in the matching Markdown
-file; they are merged into the generated reference, not published separately. The
-generated coverage and credits pages explain which entries have local or
-upstream documentation.
+SRFI pages link to the official specifications and include implementation
+notes extracted directly from the Scheme source. Each SRFI family has one
+reference page, including all of its bundled import names. Keep library-wide
+notes immediately above `define-library`; place binding-specific notes above
+the relevant definition. Optional long-form worked examples and guides live in
+`docs/library-guides/` and are embedded into the corresponding reference page.
+The generated coverage and credits pages track the sources of descriptions.
 
 For an implementation-specific detail or Ocotillo extension, place a
 Chibi-style documentation comment immediately above the relevant definition:
@@ -119,11 +119,20 @@ Chibi-style documentation comment immediately above the relevant definition:
 (define (square x) (* x x))
 ```
 
+Library annotations use the same syntax:
+
+```scheme
+;;> This library stores its vectors in Python lists.
+(define-library (example vectors)
+  (export make-vector)
+  (import (scheme base)))
+```
+
 The unchanged Chibi Scribble parser runs under Ocotillo. The renderer
-supports `\var`, `\code`, `\bold`, `\italic`, `\emph`, `\codeblock` and
-`\example`; unsupported commands fail visibly. The same convention works
-for procedures, macros and named values. Scheme and Python docstrings
-provide a fallback. Standard excerpts and Ocotillo notes are separate.
+supports `\var`, `\code`, `\bold`, `\italic`, `\emph`, `\codeblock`,
+`\example` and `\hyperlink["https://example.com"]{label}`.
+The same convention works for procedures, macros, syntax parameters and
+named values. Scheme and Python docstrings provide a fallback.
 
 Example blocks are displayed, not automatically evaluated. Add executable
 examples to the Scheme tests using SRFI 64. All exports are listed, even

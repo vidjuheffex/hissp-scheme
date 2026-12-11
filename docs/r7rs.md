@@ -19,7 +19,7 @@ implement SRFI 111 and 141; existing facades also re-export SRFI 1, 128, 132,
 integral floats, not the full numeric tower. Ordinary vectors hold arbitrary
 Scheme values; typed numeric vectors have separate libraries and storage.
 Other adopted targets remain unimplemented at their standard library names.
-See the [API reference](library-notes/) for library interfaces and notes.
+See the [API reference](https://vidjuheffex.github.io/ocotillo/docs/reference/) for library interfaces and notes.
 
 Yellow macro/syntax features have partial existing support through identifier
 syntax and syntax parameters, but the adopted feature set is incomplete; full
@@ -165,7 +165,7 @@ syntax and syntax parameters, but the adopted feature set is incomplete; full
 - Parameters: `make-parameter` and `parameterize`.
 - Macro system: `define-syntax`, `syntax-rules` (with nested ellipses, a
   custom ellipsis, and `(... ...)`), `let-syntax` and `letrec-syntax`.
-  Beyond the report, [libraries](library-notes/srfi211.md) of SRFI 211 and
+  Beyond the report, [libraries](https://vidjuheffex.github.io/ocotillo/docs/reference/srfi211/) of SRFI 211 and
   SRFI 139 have `er-macro-transformer` for a transformer written as a
   procedure `(lambda (form rename compare) ...)`, `identifier-syntax`,
   `make-variable-transformer`, and syntax parameters. Macros are hygienic. A name that a
@@ -264,7 +264,7 @@ syntax and syntax parameters, but the adopted feature set is incomplete; full
   after that `call/cc` has returned, or from another thread, raises
   `ContinuationError`. Generators and coroutines built on re-entering
   continuations aren't supported. `make-coroutine-generator` in
-  [`(srfi 158)`](library-notes/srfi158.md) makes coroutine generators another way.
+  [`(srfi 158)`](https://vidjuheffex.github.io/ocotillo/docs/reference/srfi158/) makes coroutine generators another way.
 - The procedure passed to `call/cc` isn't called in tail position, because the
   frame that catches the escape has to stay live.
 - Non-tail recursion still uses the Python stack. Importing the runtime
@@ -279,7 +279,7 @@ syntax and syntax parameters, but the adopted feature set is incomplete; full
   tail-call its caller. See [Internals](internals.md#what-the-compiler-emits).
 - SRFI-64 support is partial: runner creation/current selection are stubs,
   group-path and result lookup are placeholders, and skip/expected-failure
-  controls are inert. See the [library details](library-notes/srfi64.md).
+  controls are inert. See the [library details](https://vidjuheffex.github.io/ocotillo/docs/reference/srfi64/).
 - Definitions shadow macros, as in R7RS. A top-level `define` of a name bound
   to a macro removes the macro from that module (and the module exports the
   procedure), and a parameter or local variable named like a macro is an
