@@ -1,0 +1,90 @@
+/* The shared REPL stylesheet supplies the font, colors, logo and page width.
+   Only documentation layout and content-specific rules belong here. */
+.site-links { display: flex; flex-wrap: wrap; align-items: center; gap: 1.25rem; }
+.site-links [aria-current] { font-weight: 600; }
+.manual-layout {
+  display: grid;
+  grid-template-columns: minmax(12rem, 16rem) minmax(0, 1fr) minmax(10rem, 15rem);
+  align-items: start;
+  gap: clamp(1.25rem, 3vw, 2.75rem);
+}
+.manual-sidebar, .manual-toc {
+  position: sticky;
+  top: 1rem;
+  max-height: calc(100vh - 2rem);
+  overflow: auto;
+  padding: .15rem .65rem .75rem .1rem;
+  scrollbar-width: thin;
+  font-size: .85rem;
+}
+.manual-sidebar ul, .manual-toc ul { list-style: none; margin: .35rem 0; padding: 0; }
+.manual-sidebar ul ul, .manual-toc ul ul { padding-left: .85rem; border-left: 1px solid #c8cec4; }
+.manual-sidebar li, .manual-toc li { padding: .2rem 0; }
+.manual-sidebar a, .manual-toc a { text-decoration: none; overflow-wrap: anywhere; }
+.manual-sidebar a:hover, .manual-toc a:hover { text-decoration: underline; }
+.manual-sidebar [aria-current="page"] { font-weight: 600; text-decoration: underline; }
+.manual-sidebar summary, .manual-toc summary { cursor: pointer; font-weight: 600; padding-block: .15rem; }
+.manual-search {
+  display: grid;
+  gap: .5rem;
+  padding: 0 0 1rem;
+  border: 0;
+  margin-bottom: .75rem;
+  border-bottom: 1px solid #c8cec4;
+}
+.manual-search label, .manual-content label { font: 500 .85rem "Lexend Deca", system-ui, sans-serif; padding: 0; }
+.manual-search input, #mkdocs-search-query {
+  min-width: 0;
+  width: 100%;
+  padding: .6rem .7rem;
+  border: 1px solid #75867c;
+  border-radius: .35rem;
+  background: var(--paper);
+  color: inherit;
+  font: inherit;
+}
+.manual-search button { background: #172a23; color: #f1f5ef; border: 1px solid #42554b; }
+.manual-content { min-width: 0; line-height: 1.65; overflow-wrap: anywhere; }
+.manual-content > h1 { font-size: clamp(1.65rem, 3.5vw, 2.35rem); line-height: 1.25; margin-bottom: 1rem; }
+.manual-content h2 {
+  font-size: 1.35rem;
+  margin: 2.2rem 0 .7rem;
+  padding-top: 1rem;
+  border-top: 1px solid #c8cec4;
+  line-height: 1.35;
+  scroll-margin-top: 1rem;
+}
+.manual-content h3 { font-size: 1.1rem; margin: 1.5rem 0 .5rem; }
+.manual-content pre {
+  background: #172a23;
+  color: #f1f5ef;
+  border-radius: .6rem;
+  overflow: auto;
+  padding: 1.1rem;
+  line-height: 1.55;
+  font-size: .9rem;
+  overflow-wrap: normal;
+}
+.manual-content :not(pre) > code { background: #e7e9e0; padding: .12em .28em; border-radius: .2em; }
+.manual-content h1 > code, .manual-content h2 > code { background: transparent; padding: 0; }
+.manual-content pre code { color: inherit; }
+.manual-content table { display: block; overflow-x: auto; border-collapse: collapse; max-width: 100%; }
+.manual-content th, .manual-content td { border-bottom: 1px solid #c8cec4; text-align: left; padding: .55rem .65rem; }
+.manual-content blockquote { margin-inline: 0; padding: .25rem 1rem; border-left: 3px solid #75867c; }
+.manual-prev-next { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 1rem; border-top: 1px solid #c8cec4; padding-block: 1.5rem; margin-top: 2rem; }
+.manual-footer { width: min(78rem, calc(100% - 2.5rem)); margin: 2rem auto; border-top: 1px solid #c8cec4; padding-top: 1rem; font-size: .85rem; }
+#mkdocs-search-results article { border-bottom: 1px solid #c8cec4; }
+#mkdocs-search-query { margin-top: .5rem; }
+@media (max-width: 65rem) {
+  .manual-layout { grid-template-columns: minmax(10rem, 14rem) minmax(0, 1fr); }
+  .manual-toc { grid-column: 2; grid-row: 1; position: static; max-height: 12rem; border-bottom: 1px solid #c8cec4; }
+  .manual-content { grid-column: 2; }
+  .manual-sidebar { grid-row: 1 / 3; }
+}
+@media (max-width: 42rem) {
+  .manual-layout { display: flex; flex-direction: column; gap: 1.25rem; }
+  .manual-layout > * { width: 100%; }
+  .manual-sidebar { position: static; max-height: 15rem; border-bottom: 1px solid #c8cec4; }
+  .manual-toc { order: 1; max-height: 10rem; }
+  .manual-content { order: 2; }
+}

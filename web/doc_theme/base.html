@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f6f5ef">
+  <title>{% block title %}{{ page.title }} · Ocotillo{% endblock %}</title>
+  <link rel="icon" href="{{ 'assets/favicon.png' | url }}">
+  <link rel="stylesheet" href="{{ 'assets/style.css' | url }}">
+  <link rel="stylesheet" href="{{ 'docs.css' | url }}">
+</head>
+<body class="documentation">
+  <header>
+    <h1><a href="{{ nav.homepage.url | url }}"><img src="{{ 'assets/logo.png' | url }}" width="448" height="461" alt="Ocotillo"></a></h1>
+    <nav class="site-links" aria-label="Site navigation">
+      <a href="{{ base_url }}/../">REPL</a>
+      <a href="{{ nav.homepage.url | url }}" aria-current="true">Docs</a>
+      <a href="{{ config.repo_url }}">GitHub <span aria-hidden="true">↗</span></a>
+    </nav>
+  </header>
+  <main class="manual-layout">
+    <aside class="manual-sidebar" aria-label="Documentation navigation">
+      <form class="manual-search" action="{{ 'search.html' | url }}" role="search">
+        <label for="manual-query">Search documentation</label>
+        <input id="manual-query" name="q" type="search" placeholder="Search symbols or guides" required>
+        <button type="submit">Search</button>
+      </form>
+      <nav aria-label="Manual">
+        <ul class="manual-nav">
+        {% for item in nav recursive %}
+          <li>
+          {% if item.children %}
+            <details {% if item.active %}open{% endif %}>
+              <summary>{{ item.title }}</summary>
+              <ul>{{ loop(item.children) }}</ul>
+            </details>
+          {% else %}
+            <a href="{{ item.url | url }}"{% if item.active %} aria-current="page"{% endif %}>{{ item.title }}</a>
+          {% endif %}
+          </li>
+        {% endfor %}
+        </ul>
+      </nav>
+    </aside>
+    <article class="manual-content">
+      {% block content %}{{ page.content }}{% endblock %}
+      {% if page and (page.previous_page or page.next_page) %}
+        <nav class="manual-prev-next" aria-label="Adjacent pages">
+          {% if page.previous_page %}<a href="{{ page.previous_page.url | url }}">← {{ page.previous_page.title }}</a>{% endif %}
+          {% if page.next_page %}<a href="{{ page.next_page.url | url }}">{{ page.next_page.title }} →</a>{% endif %}
+        </nav>
+      {% endif %}
+    </article>
+    {% if page and page.toc %}
+      <aside class="manual-toc" aria-label="On this page">
+        <details open>
+          <summary>On this page</summary>
+          <ul>
+          {% for item in page.toc recursive %}
+            <li><a href="{{ item.url }}">{{ item.title }}</a>
+              {% if item.children %}<ul>{{ loop(item.children) }}</ul>{% endif %}
+            </li>
+          {% endfor %}
+          </ul>
+        </details>
+      </aside>
+    {% endif %}
+  </main>
+  <footer class="manual-footer">
+    <a href="{{ 'credits/' | url }}">Documentation sources and notices</a>
+  </footer>
+  {% block scripts %}{% endblock %}
+</body>
+</html>
