@@ -11,6 +11,7 @@ import urllib3
 
 from ocotillo.runtime import fetch_abort, fetch_runtime
 from ocotillo.runtime.fetch_body import BodyPort, FetchError
+from ocotillo.runtime.fetch_url import parse_http_url, resolve_http_url
 
 
 class FetchTransportTests(unittest.TestCase):
@@ -18,9 +19,135 @@ class FetchTransportTests(unittest.TestCase):
         for scheme, port in (("http", 80), ("https", 443)):
             with self.subTest(scheme=scheme):
                 self.assertEqual(
-                    fetch_runtime._origin(f"{scheme}://example.test"),
-                    fetch_runtime._origin(f"{scheme}://example.test:{port}/path"),
+                    parse_http_url(f"{scheme}://example.test").origin,
+                    parse_http_url(f"{scheme}://example.test:{port}/path").origin,
                 )
+
+    def test_canonical_target_and_origin(self):
+        cases = (
+            ("HTTPS://EXAMPLE.test:443/a/../b?x=#drop",
+             "https://example.test:443/b?x=", "/b?x=", ("https", "example.test", 443)),
+            ("http://example.test", "http://example.test", "/", ("http", "example.test", 80)),
+            ("http://example.test?", "http://example.test?", "/?", ("http", "example.test", 80)),
+            ("http://%65xample.test/a/%2e%2e/%61%2f//?",
+             "http://example.test/a/%2E%2E/%61%2F//?",
+             "/a/%2E%2E/%61%2F//?", ("http", "example.test", 80)),
+            ("https://Bücher.example/café?λ",
+             "https://xn--bcher-kva.example/caf%C3%A9?%CE%BB",
+             "/caf%C3%A9?%CE%BB", ("https", "xn--bcher-kva.example", 443)),
+            ("http://[2001:0DB8:0:0:0:0:0:1]:8080/",
+             "http://[2001:db8::1]:8080/", "/", ("http", "[2001:db8::1]", 8080)),
+            ("http://127.0.0.1./", "http://127.0.0.1/", "/", ("http", "127.0.0.1", 80)),
+            ("http://example.test./", "http://example.test./", "/", ("http", "example.test.", 80)),
+        )
+        for source, canonical, target, origin in cases:
+            with self.subTest(source=source):
+                result = parse_http_url(source)
+                self.assertEqual((result.url, result.request_target, result.origin),
+                                 (canonical, target, origin))
+                self.assertEqual(parse_http_url(result.url), result)
+
+    def test_invalid_http_targets(self):
+        invalid = (
+            "relative/path", "http:relative", "file:///tmp/x", "http:///path",
+            "http://user@example.test/", "http://@example.test/",
+            "http://example.test:0/", "http://example.test:65536/",
+            "http://example.test:bad/", "http://example.test/with space",
+            "http://example.test/a\r\nb", "http://example.test\\@other.test/",
+            "http://example.test/%GG", "http://example.test/%FF",
+            "http://example.test/%F0%9F", "http://[v1.a]/",
+            "http://[::1%25zone]/", "http://%5B::1%5D/",
+            "http://%40example.test/", "http://example%2F.test/",
+            "http://%00example.test/", "http://-example.test/",
+            "http://example..test/", "http://127.1/", "http://2130706433/",
+            "http://0x7f000001/", "http://0177.0.0.1/", "http://example.1/",
+            "http://faß.example/", "http://ＦＯＯ.example/",
+            "http://" + ".".join(["a" * 63] * 5) + "/",
+        )
+        for source in invalid:
+            with self.subTest(source=source), self.assertRaises(ValueError):
+                parse_http_url(source)
+
+    def test_reference_resolution_preserves_structure(self):
+        base = parse_http_url("https://example.test/a//b?old")
+        for reference, expected in (
+            ("../c", "https://example.test/a/c"),
+            ("c//d%2f?new=", "https://example.test/a//c//d%2F?new="),
+            ("?", "https://example.test/a//b?"),
+            ("#fragment", base.url),
+            ("", base.url),
+            ("//OTHER.test/a", "https://other.test/a"),
+            ("/a/%2E%2E/b", "https://example.test/a/%2E%2E/b"),
+            ("/a/../b", "https://example.test/b"),
+            ("./c:part", "https://example.test/a//c:part"),
+            ("https://example.test:443/?", "https://example.test:443/?"),
+        ):
+            with self.subTest(reference=reference):
+                self.assertEqual(resolve_http_url(base, reference).url, expected)
+        self.assertEqual(resolve_http_url(base, "//EXAMPLE.test:443/x").origin, base.origin)
+        self.assertNotEqual(resolve_http_url(base, "//example.test:444/x").origin, base.origin)
+        self.assertNotEqual(resolve_http_url(base, "http://example.test/x").origin, base.origin)
+
+    def test_invalid_redirect_is_not_sent(self):
+        for location in ("http:relative", "//@other.test/", "//other.test:0/",
+                         "//other.test%2F.example/", "/%GG", "file:///tmp/x",
+                         "/bad path", "http://example.test\\@other.test/"):
+            with self.subTest(location=location):
+                raw = Mock(status=302, headers=urllib3.HTTPHeaderDict({"Location": location}))
+                pool = Mock()
+                pool.urlopen.return_value = raw
+                with patch.object(fetch_runtime._pool, "connection_from_host", return_value=pool):
+                    with self.assertRaisesRegex(FetchError, "invalid redirect URL"):
+                        fetch_runtime.send(parse_http_url("https://example.test/a"), "GET",
+                                           urllib3.HTTPHeaderDict({"Authorization": "secret"}),
+                                           False, False, Mock())
+                pool.urlopen.assert_called_once()
+                raw.close.assert_called_once()
+                raw.release_conn.assert_called_once()
+
+    def test_pool_and_abort_connection_use_same_target(self):
+        target = parse_http_url("https://[2001:0DB8::1]:8443/a/%61%2F//?")
+        pool = Mock()
+        pool.urlopen.return_value = Mock(status=204, headers=urllib3.HTTPHeaderDict())
+        with patch.object(fetch_runtime._pool, "connection_from_host", return_value=pool) as select:
+            fetch_runtime.send(target, "GET", urllib3.HTTPHeaderDict(), False, False, Mock())
+        select.assert_called_once_with("[2001:db8::1]", port=8443, scheme="https")
+        self.assertEqual(pool.urlopen.call_args.args, ("GET", "/a/%61%2F//?"))
+        connection = Mock()
+        with patch.object(fetch_abort, "HTTPSConnection", return_value=connection) as connect:
+            with ExitStack() as stack:
+                fetch_abort.open_response(stack, fetch_abort.AbortSignal(), "GET", target, {}, None)
+        connect.assert_called_once_with("2001:db8::1", 8443, timeout=30)
+        connection.request.assert_called_once_with("GET", "/a/%61%2F//?", None, {}, preload_content=False)
+
+    def test_cross_origin_comparison_matches_connection_selection(self):
+        for location, same in (
+            ("//EXAMPLE.test:443/next", True),
+            ("//%65xample.test/next", True),
+            ("//example.test:444/next", False),
+            ("http://example.test/next", False),
+            ("//example.test./next", False),
+            ("//other.test/next", False),
+        ):
+            with self.subTest(location=location):
+                base = parse_http_url("https://example.test/start")
+                first, second = Mock(), Mock()
+                first.urlopen.return_value = Mock(
+                    status=302, headers=urllib3.HTTPHeaderDict({"Location": location}))
+                second.urlopen.return_value = Mock(status=204, headers=urllib3.HTTPHeaderDict())
+                headers = urllib3.HTTPHeaderDict({
+                    "Authorization": "secret", "Cookie": "a=b", "Proxy-Authorization": "private",
+                })
+                with patch.object(fetch_runtime._pool, "connection_from_host",
+                                  side_effect=[first, second]) as select:
+                    fetch_runtime.send(base, "GET", headers, False, False, Mock())
+                target = resolve_http_url(base, location)
+                self.assertEqual(select.call_args.args, (target.host,))
+                self.assertEqual(select.call_args.kwargs, {"port": target.port, "scheme": target.scheme})
+                forwarded = second.urlopen.call_args.kwargs["headers"]
+                for name in headers:
+                    self.assertEqual(name in forwarded, same)
+                self.assertEqual(headers["authorization"], "secret")
 
     def test_connect_error_preserves_cause(self):
         signal = fetch_abort.AbortSignal()
@@ -32,7 +159,7 @@ class FetchTransportTests(unittest.TestCase):
         ):
             with ExitStack() as stack, self.assertRaises(FetchError) as caught:
                 fetch_abort.open_response(
-                    stack, signal, "GET", "https://example.test/", {}, None
+                    stack, signal, "GET", parse_http_url("https://example.test/"), {}, None
                 )
         self.assertIs(caught.exception.__cause__, error)
         self.assertFalse(signal.active)
@@ -49,7 +176,7 @@ class FetchTransportTests(unittest.TestCase):
         def request():
             with ExitStack() as stack:
                 fetch_abort.open_response(
-                    stack, signal, "GET", "https://example.test/", {}, None
+                    stack, signal, "GET", parse_http_url("https://example.test/"), {}, None
                 )
 
         connection.connect.side_effect = connect
@@ -75,10 +202,12 @@ class FetchTransportTests(unittest.TestCase):
     def test_failed_response_handoff_closes_the_port(self):
         raw = Mock(status=200, headers=fetch_runtime.urllib3.HTTPHeaderDict())
         received = Mock(side_effect=ValueError("record creation failed"))
-        with patch.object(fetch_runtime._pool, "urlopen", return_value=raw):
+        pool = Mock()
+        pool.urlopen.return_value = raw
+        with patch.object(fetch_runtime._pool, "connection_from_host", return_value=pool):
             with self.assertRaisesRegex(ValueError, "record creation failed"):
                 fetch_runtime.send(
-                    "http://example.test/", "GET", raw.headers, False, False, received
+                    parse_http_url("http://example.test/"), "GET", raw.headers, False, False, received
                 )
         self.assertTrue(received.call_args.args[-1].closed)
         raw.close.assert_called_once()
@@ -130,17 +259,19 @@ class FetchTransportTests(unittest.TestCase):
         for platform, expected in (("emscripten", None), ("linux", "gzip, deflate")):
             with self.subTest(platform=platform):
                 raw = Mock(status=204, headers=urllib3.HTTPHeaderDict())
+                pool = Mock()
+                pool.urlopen.return_value = raw
                 with (
                     patch.object(fetch_runtime.sys, "platform", platform),
                     patch.object(
-                        fetch_runtime._pool, "urlopen", return_value=raw
-                    ) as urlopen,
+                        fetch_runtime._pool, "connection_from_host", return_value=pool
+                    ),
                 ):
                     fetch_runtime.send(
-                        "https://example.test/", "GET", {}, False, False, Mock()
+                        parse_http_url("https://example.test/"), "GET", {}, False, False, Mock()
                     )
                 self.assertEqual(
-                    urlopen.call_args.kwargs["headers"].get("accept-encoding"),
+                    pool.urlopen.call_args.kwargs["headers"].get("accept-encoding"),
                     expected,
                 )
 

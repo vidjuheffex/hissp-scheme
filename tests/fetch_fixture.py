@@ -75,6 +75,18 @@ class _Handler(BaseHTTPRequestHandler):
             ]
         elif path == "/cross":
             status, headers = 302, [("Location", self.server.other_origin + "/echo")]
+        elif path == "/cross-reference":
+            status, headers = 302, [("Location", self.server.other_origin.removeprefix("http:") + "/echo")]
+        elif path == "/same-reference":
+            status, headers = 302, [("Location", f"//127.0.0.1:{self.server.server_port}/echo")]
+        elif path == "/url/redirect":
+            status, headers = 302, [("Location", "../target//a%2fb?")]
+        elif path == "/query-redirect?old":
+            status, headers = 302, [("Location", "?")]
+        elif path == "/query-redirect?" or path.startswith("/target"):
+            data = self.requestline.split()[1].encode("ascii")
+        elif path == "/bad-redirect":
+            status, headers = 302, [("Location", "http:relative")]
         elif path.startswith("/r/"):
             status, headers = int(path[3:]), [("Location", "../echo")]
         elif path == "/loop":
