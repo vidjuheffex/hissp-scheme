@@ -9,7 +9,7 @@ from fractions import Fraction
 from ocotillo.runtime.exact_complex import ExactComplex
 from ocotillo.runtime.records import Record, field_slot
 from ocotillo.runtime.symbols import Symbol
-from ocotillo.runtime.text import CHARACTER_NAMES, Character, MutableString, string_q
+from ocotillo.runtime.text import CHARACTER_NAMES, Character, MutableString, Text, string_q
 
 _CHARACTER_SPELLINGS = {char: name for name, char in CHARACTER_NAMES.items()}
 
@@ -154,6 +154,8 @@ def _render_value(value, display, labels, emitted):
             return char
         spelling = char if char.isprintable() else f"x{ord(char):x}"
         return "#\\" + _CHARACTER_SPELLINGS.get(char, spelling)
+    if isinstance(value, Text):
+        return value.value if display else '#<text ' + _write_string_literal(value.value) + '>'
     if string_q(value):
         return str(value) if display else _write_string_literal(str(value))
     if isinstance(value, (int, float, Fraction, complex, ExactComplex)):
