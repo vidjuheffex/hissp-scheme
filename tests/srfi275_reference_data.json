@@ -3383,12 +3383,96 @@
       ]
     ],
     "iri-escaped-normalization": [
-      "map",
       [
-        "make-uri-case->iri-case",
+        "User reserved character not escaped",
+        "http://my!name@example.org/ex#test",
+        "http://my!name@example.org/ex#test",
         "normalize-iri-escape"
       ],
-      "uri-escaped-normalization"
+      [
+        "Host reserved character not escaped",
+        "http://myname@!example.org/ex#test",
+        "http://myname@!example.org/ex#test",
+        "normalize-iri-escape"
+      ],
+      [
+        "Path reserved character not escaped",
+        "http://myname@example.org/ex!#test",
+        "http://myname@example.org/ex!#test",
+        "normalize-iri-escape"
+      ],
+      [
+        "Query reserved character not escaped",
+        "http://myname@example.org/ex?!a#test",
+        "http://myname@example.org/ex?!a#test",
+        "normalize-iri-escape"
+      ],
+      [
+        "Fragment reserved character not escaped",
+        "http://myname@example.org/ex?a#!test",
+        "http://myname@example.org/ex?a#!test",
+        "normalize-iri-escape"
+      ],
+      [
+        "User reserved escape not decoded",
+        "http://my%40name@example.org/ex#test",
+        "http://my%40name@example.org/ex#test",
+        "normalize-iri-escape"
+      ],
+      [
+        "Host reserved escape not decoded",
+        "http://myname@ex%40ample.org/ex#test",
+        "http://myname@ex%40ample.org/ex#test",
+        "normalize-iri-escape"
+      ],
+      [
+        "Path reserved escape not decoded",
+        "http://myname@example.org/e%40x#test",
+        "http://myname@example.org/e%40x#test",
+        "normalize-iri-escape"
+      ],
+      [
+        "Query reserved escape not decoded",
+        "http://myname@example.org/ex?a%40#test",
+        "http://myname@example.org/ex?a%40#test",
+        "normalize-iri-escape"
+      ],
+      [
+        "Fragment reserved escape not decoded",
+        "http://myname@example.org/ex?a#t%40est",
+        "http://myname@example.org/ex?a#t%40est",
+        "normalize-iri-escape"
+      ],
+      [
+        "User permissible escape decoded",
+        "http://my%2Ename@example.org/ex?a#test",
+        "http://my.name@example.org/ex?a#test",
+        "normalize-iri-escape"
+      ],
+      [
+        "Host permissible escape decoded",
+        "http://myname@example%2Eorg/ex?a#test",
+        "http://myname@example.org/ex?a#test",
+        "normalize-iri-escape"
+      ],
+      [
+        "Path permissible escape decoded",
+        "http://myname@example.org/misc%2Etxt#test",
+        "http://myname@example.org/misc.txt#test",
+        "normalize-iri-escape"
+      ],
+      [
+        "Query permissible escape decoded",
+        "http://myname@example.org/misc.txt?%2E%2E%2E",
+        "http://myname@example.org/misc.txt?...",
+        "normalize-iri-escape"
+      ],
+      [
+        "Fragment permissible escape decoded",
+        "http://myname@example.org/misc.txt#line%31%30",
+        "http://myname@example.org/misc.txt#line10",
+        "normalize-iri-escape"
+      ]
     ],
     "iri-escaped-normalization/extra": [
       [
