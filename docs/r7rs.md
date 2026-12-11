@@ -6,15 +6,15 @@ The API reference lists available bindings, not a certification of full
 standards conformance or browser support. Specific limitations are described
 here and in the relevant library notes.
 
-Twenty-three adopted R7RS-large library names are available: `(scheme list)`,
+Twenty-four adopted R7RS-large library names are available: `(scheme list)`,
 `(scheme comparator)`, `(scheme sort)`, `(scheme bitwise)`, `(scheme box)`,
 `(scheme division)`, `(scheme generator)`, `(scheme list-queue)`,
-`(scheme bytevector)`, `(scheme vector)`, and thirteen numeric-vector names,
+`(scheme bytevector)`, `(scheme vector)`, `(scheme charset)`, and thirteen numeric-vector names,
 `(scheme vector base)` plus `(scheme vector TAG)` for `s8`, `u8`, `s16`, `u16`,
 `s32`, `u32`, `s64`, `u64`, `f32`, `f64`, `c64`, and `c128`. Generator forwards
 SRFI 158, list-queue implements SRFI 117, and bytevector extends the base
 bytearray API with adopted R6RS operations. The box and division libraries
-implement SRFI 111 and 141; existing facades also re-export SRFI 1, 128, 132,
+implement SRFI 111 and 141; existing facades also re-export SRFI 1, 14, 128, 132,
 133, 151, and 160. Integer division supports exact integers and finite inexact
 integral floats, not the full numeric tower. Ordinary vectors hold arbitrary
 Scheme values; typed numeric vectors have separate libraries and storage.
@@ -244,7 +244,7 @@ syntax and syntax parameters, but the adopted feature set is incomplete; full
   `"str"`, `1/2`, `#(1 2)`, `(a . b)`).
 - Rest parameters: dotted and variadic `define`/`lambda` forms bind Scheme
   `Pair` lists, not Python tuples.
-- Bundled SRFIs include 1, 18, 27, 28, 64, 69, 128, 132, 139, 151, 158,
+- Bundled SRFIs include 1, 14, 18, 27, 28, 64, 69, 128, 132, 139, 151, 158,
   160, 170, 177, 180, 190, 192 and 215, and five libraries from SRFI 211.
 
 ## Partial or intentionally explicit errors

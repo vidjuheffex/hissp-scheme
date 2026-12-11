@@ -4,16 +4,16 @@ Ocotillo supports standard Scheme libraries, SRFIs, its own extensions,
 and external libraries:
 
 - **R7RS-small:** all sixteen library declarations are present.
-- **Adopted R7RS-large libraries:** twenty-three names are available: `(scheme
+- **Adopted R7RS-large libraries:** twenty-four names are available: `(scheme
   list)`, `(scheme comparator)`, `(scheme sort)`, `(scheme bitwise)`, `(scheme
   box)`, `(scheme division)`, `(scheme generator)`, `(scheme list-queue)`,
-  `(scheme bytevector)`, `(scheme vector)`, and the thirteen individual
+  `(scheme bytevector)`, `(scheme vector)`, `(scheme charset)`, and the thirteen individual
   `(scheme vector base/s8/u8/s16/u16/s32/u32/s64/u64/f32/f64/c64/c128)` names.
   The generator facade re-exports SRFI 158; the list-queue implementation
   follows SRFI 117 over mutable pairs; the bytevector facade extends the
   canonical base bytearray procedures with R6RS numeric/encoding operations
   and R7RS-small `bytevector-copy!` order. The box and division interfaces
-  implement SRFI 111 and 141; other facades re-export SRFI 1, 128, 132, 151,
+  implement SRFI 111 and 141; other facades re-export SRFI 1, 14, 128, 132, 151,
   133, and 160. Ordinary vectors hold arbitrary Scheme values; typed numeric
   vectors have separate libraries and storage. `(scheme division)` covers
   exact integers and finite inexact integral floats. Other adopted targets
@@ -31,7 +31,7 @@ and external libraries:
 `apply/kw` procedure for dynamic keyword application. The three SRFI 177
 forms and `apply/kw` are also re-exported by `(scheme python)`.
 
-The twenty bundled SRFI families expose 36 import names: SRFI 160 has
+The twenty-one bundled SRFI families expose 37 import names: SRFI 160 has
 thirteen and SRFI 211 has five, with no
 aggregate `(srfi 160)` or `(srfi 211)` library. `(scheme vector)` re-exports
 ordinary-vector SRFI 133, not an aggregate of the thirteen SRFI-160 numeric
@@ -57,6 +57,7 @@ language, SRFIs, and optional libraries must be imported explicitly:
 ```scheme
 (import (scheme base))
 (import (srfi 1))
+(import (srfi 14))
 (import (srfi 18))
 (import (srfi 27))
 (import (srfi 28))
