@@ -9,6 +9,11 @@ minor number and anything else raises the patch number.
 
 ## [Unreleased]
 
+### Fixed
+
+- Make `await-all` explicitly reject zero or multiple values per future,
+  rather than relying on implementation-specific `let-values` arity errors.
+
 ## [0.5.7] - 2026-12-11
 
 ### Added

@@ -108,5 +108,11 @@
       (let loop ((remaining tasks) (results '()))
         (if (null? remaining)
             (reverse results)
-            (let-values (((value) (await (car remaining))))
-              (loop (cdr remaining) (cons value results))))))))
+            ;; R7RS does not require an arity-mismatch error from
+            ;; let-values. Validate the result count explicitly.
+            (let ((returned (call-with-values
+                                (lambda () (await (car remaining)))
+                              list)))
+              (unless (and (pair? returned) (null? (cdr returned)))
+                (error "await-all expects one value per future" (car remaining)))
+              (loop (cdr remaining) (cons (car returned) results))))))))
