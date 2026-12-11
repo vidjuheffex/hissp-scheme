@@ -1,0 +1,32 @@
+{
+  "sources": [
+    {
+      "file": "chibi/scribble.sld",
+      "repository": "ashinn/chibi-scheme",
+      "path": "lib/chibi/scribble.sld",
+      "revision": "f4e6258c44a49fb58d91386c48f7de05c0dc7fd0",
+      "git_blob": "4dbb4b7c1e20773e892de1069d8e94d0585e87d2"
+    },
+    {
+      "file": "chibi/scribble.scm",
+      "repository": "ashinn/chibi-scheme",
+      "path": "lib/chibi/scribble.scm",
+      "revision": "f4e6258c44a49fb58d91386c48f7de05c0dc7fd0",
+      "git_blob": "ed227ba0e4be273f2aabbeb84ee1c7a13e4516c9"
+    },
+    {
+      "file": "chibi/scribble-test.sld",
+      "repository": "ashinn/chibi-scheme",
+      "path": "lib/chibi/scribble-test.sld",
+      "revision": "f4e6258c44a49fb58d91386c48f7de05c0dc7fd0",
+      "git_blob": "fc1bbf011cfcb9f41c32ddf2e0ba8fbab31c242d"
+    },
+    {
+      "file": "chibi/COPYING",
+      "repository": "ashinn/chibi-scheme",
+      "path": "COPYING",
+      "revision": "f4e6258c44a49fb58d91386c48f7de05c0dc7fd0",
+      "git_blob": "12579cb554f4f6c8dc9106383380fcb5d9d89f4d"
+    }
+  ]
+}
