@@ -5,19 +5,23 @@ conformance claims:
 
 - **R7RS-small:** declarations for all sixteen libraries are present;
   [semantic limitations remain](r7rs.md).
-- **Adopted R7RS-large libraries:** twenty names are available: `(scheme list)`,
-  `(scheme comparator)`, `(scheme sort)`, `(scheme bitwise)`, `(scheme box)`,
-  `(scheme division)`, `(scheme vector)`, and the thirteen individual
+- **Adopted R7RS-large libraries:** twenty-three names are available: `(scheme
+  list)`, `(scheme comparator)`, `(scheme sort)`, `(scheme bitwise)`, `(scheme
+  box)`, `(scheme division)`, `(scheme generator)`, `(scheme list-queue)`,
+  `(scheme bytevector)`, `(scheme vector)`, and the thirteen individual
   `(scheme vector base/s8/u8/s16/u16/s32/u32/s64/u64/f32/f64/c64/c128)` names.
-  The box and division interfaces implement SRFI 111 and 141; the facades for
-  lists, comparators, sorting, bitwise operations, and vectors re-export SRFI
-  1, 128, 132, 151, 133, and 160 respectively. Ordinary vectors hold arbitrary
-  Scheme values; typed numeric vectors have separate libraries and storage.
-  `(scheme division)` covers SRFI 141's six integer-division families over
+  The generator facade re-exports SRFI 158; the list-queue implementation
+  follows SRFI 117 over mutable pairs; the bytevector facade extends the
+  canonical base bytearray procedures with R6RS numeric/encoding operations
+  and R7RS-small `bytevector-copy!` order. The box and division interfaces
+  implement SRFI 111 and 141; other facades re-export SRFI 1, 128, 132, 151,
+  133, and 160. Ordinary vectors hold arbitrary Scheme values; typed numeric
+  vectors have separate libraries and storage. `(scheme division)` covers
   supported exact integers and inexact integral floats; it does not imply full
-  numeric-tower support. Availability is not conformance certification;
-  semantic and reference-suite checks remain open. Other adopted targets are
-  not yet implemented at their standard library names.
+  numeric-tower support. Availability is not conformance certification; test
+  depth varies by library, and upstream semantic/reference-suite verification
+  remains incomplete. Other adopted targets are not yet implemented at their
+  standard library names.
 - **Other bundled SRFIs:** available under their declared `(srfi ...)` names,
   with some partial implementations; bundling does not imply WG2 adoption.
 - **Ocotillo extensions:** `(scheme python)`, `(net fetch)`, and
@@ -34,6 +38,24 @@ ordinary-vector SRFI 133, not an aggregate of the thirteen SRFI-160 numeric
 facades. These facades do not claim full SRFI or R7RS-large conformance.
 Export availability and focused behavior checks are described below.
 
+## `(scheme generator)`, `(scheme list-queue)`, and `(scheme bytevector)`
+
+`(scheme generator)` forwards the canonical `(srfi 158)` exports exactly,
+including its generator, accumulator, and coroutine facilities. Existing SRFI
+158 coroutine behavior uses threads/stack switching rather than general
+re-entering continuations.
+
+`(scheme list-queue)` implements the SRFI 117 queue API with endpoint pointers
+and shared mutable Scheme pairs. Its list conversions intentionally share
+storage; `list-queue-append!` splices source lists and leaves their post-call
+contents unspecified as permitted by the SRFI. Back removal is linear.
+
+`(scheme bytevector)` keeps the base `bytearray` representation and canonical
+R7RS-small constructor, u8, copy, append, and UTF-8 bindings, while adding R6RS
+signed/unsigned integer, native-endian, IEEE, list-conversion, UTF-16/32, and
+bytevector equality/fill operations. Base bytevector bounds remain the
+canonical base implementation's behavior.
+
 ## `(scheme box)` and `(scheme division)`
 
 `(scheme box)` provides SRFI 111's `box`, `box?`, `unbox`, and `set-box!`.
@@ -49,9 +71,8 @@ and finite inexact integral floats; complex numbers and non-integral rationals
 are rejected. Inexact operands generally produce inexact results, except an
 exact zero numerator whose result is provably unaffected. `balanced/` follows
 SRFI 141's half-open remainder range, including its directional tie behavior;
-`round/` instead breaks ties by an even quotient. These implementations are
-availability and focused-behavior claims, not full numeric-tower support or
-conformance certification; upstream-suite verification remains open.
+`round/` instead breaks ties by an even quotient. The implementation does not
+claim full numeric-tower support.
 
 ## Imports
 

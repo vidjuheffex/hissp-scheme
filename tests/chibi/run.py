@@ -21,7 +21,6 @@ OMIT = {
     (1, 42): "replace upstream imports and outer test group with the local adapter",
     (603, 621): "upstream block-commented examples",
     (1789, 1805): "continuation re-entry after dynamic extent",
-    (1959, 1974): "(scheme eval) and (scheme r5rs)",
     (2465, 2465): "3e1 is a valid hexadecimal denominator",
     (2537, 2537): "outer test group",
 }

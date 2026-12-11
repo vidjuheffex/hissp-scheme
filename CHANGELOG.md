@@ -9,6 +9,14 @@ minor number and anything else raises the patch number.
 
 ## [Unreleased]
 
+### Added
+
+- Add adopted `(scheme generator)` (SRFI 158), `(scheme list-queue)` (SRFI 117),
+  and `(scheme bytevector)` (R6RS bytevectors with the adopted R7RS-small
+  `bytevector-copy!` order), with focused Scheme and export tests. Availability
+  does not imply full conformance.
+- Add `(scheme string)` to the not-yet-implemented R7RS-large status table.
+
 ## [0.5.3] - 2026-12-10
 
 ### Changed

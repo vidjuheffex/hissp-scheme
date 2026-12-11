@@ -4,19 +4,21 @@ All sixteen R7RS-small library declarations are present. This is an import
 inventory, not a claim of full semantic conformance: escape-only continuations,
 tail-call gaps, and other limitations remain below.
 
-Twenty adopted R7RS-large library names are available: `(scheme list)`,
+Twenty-three adopted R7RS-large library names are available: `(scheme list)`,
 `(scheme comparator)`, `(scheme sort)`, `(scheme bitwise)`, `(scheme box)`,
-`(scheme division)`, `(scheme vector)`, and thirteen numeric-vector names,
+`(scheme division)`, `(scheme generator)`, `(scheme list-queue)`,
+`(scheme bytevector)`, `(scheme vector)`, and thirteen numeric-vector names,
 `(scheme vector base)` plus `(scheme vector TAG)` for `s8`, `u8`, `s16`, `u16`,
-`s32`, `u32`, `s64`, `u64`, `f32`, `f64`, `c64`, and `c128`. The box and division
-libraries implement SRFI 111 and 141; the other facades re-export SRFI 1, 128,
-132, 133, 151, and 160. Availability is not conformance certification. The
-integer-division implementation supports exact integers and finite inexact
-integral floats; this does not claim support for the full numeric tower.
-Ordinary vectors hold arbitrary Scheme values; typed numeric vectors have
-separate libraries and storage. Other adopted targets remain unimplemented at
-their standard library names. See [Libraries](libraries.md) for the bundled
-interfaces and their limitations.
+`s32`, `u32`, `s64`, `u64`, `f32`, `f64`, `c64`, and `c128`. Generator forwards
+SRFI 158, list-queue implements SRFI 117, and bytevector extends the base
+bytearray API with adopted R6RS operations. The box and division libraries
+implement SRFI 111 and 141; existing facades also re-export SRFI 1, 128, 132,
+133, 151, and 160. Availability and focused tests are not conformance
+certification. Integer division supports exact integers and finite inexact
+integral floats, not the full numeric tower. Ordinary vectors hold arbitrary
+Scheme values; typed numeric vectors have separate libraries and storage.
+Other adopted targets remain unimplemented at their standard library names.
+See [Libraries](libraries.md) for interfaces and limitations.
 
 Yellow macro/syntax features have partial existing support through identifier
 syntax and syntax parameters, but the adopted feature set is incomplete; full

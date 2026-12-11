@@ -1,6 +1,9 @@
 (import (scheme base) (scheme char) (scheme cxr) (scheme file)
         (scheme case-lambda) (scheme time) (scheme process-context)
-        (scheme complex) (scheme lazy) (scheme inexact) (scheme read) (scheme write) (srfi 64))
+        (scheme complex) (scheme lazy) (scheme inexact) (scheme read) (scheme write)
+        (only (scheme eval) eval environment)
+        (only (scheme r5rs) null-environment)
+        (srfi 64))
 
 ;; Chibi compares inexact real expectations with a relative epsilon of 1e-5.
 (define (chibi-close? want got)
