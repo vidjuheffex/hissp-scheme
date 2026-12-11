@@ -272,8 +272,8 @@ syntax and syntax parameters, but the adopted feature set is incomplete; full
   calls uses one Python frame per call, so it can recurse about 95,000 calls
   deep; one that also makes tail calls uses two frames per call, so about
   half that.
-- Tail calls that pass Python keyword arguments (for example through SRFI-177
-  `call/kw`) run as ordinary Python calls.
+- Calls that pass keyword arguments through SRFI 177's `call/kw` or
+  Ocotillo's `apply/kw` run as ordinary Python calls, including in tail position.
 - A tail call compiled as a direct call to a known non-tail-calling procedure
   can grow the Python stack if that callee is later rebound with `set!` to
   tail-call its caller. See [Internals](internals.md#what-the-compiler-emits).

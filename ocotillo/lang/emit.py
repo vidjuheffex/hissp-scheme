@@ -443,8 +443,6 @@ class Emitter:
                 self._capture(argument, closure, region)
             for _, value in node.keywords or ():
                 self._capture(value, closure, region)
-            if node.mapping is not None:
-                self._capture(node.mapping, closure, region)
         elif kind is ir.If:
             self._capture(node.test, closure, region)
             self._capture(node.consequent, closure, region)
@@ -919,7 +917,7 @@ class Emitter:
             # to evaluate the call and report its ordinary runtime error.
             function = ast.IfExp(ast.Constant(True), function, function)
         arguments = [self.emit(argument) for argument in node.arguments]
-        if node.keywords is not None or node.mapping is not None:
+        if node.keywords is not None:
             keywords = []
             other = []
             for name, value in node.keywords or ():
@@ -937,8 +935,6 @@ class Emitter:
                         ),
                     )
                 )
-            if node.mapping is not None:
-                keywords.append(ast.keyword(None, self.emit(node.mapping)))
             return ast.Call(function, arguments, keywords)
         if node.tail and self.tail_ok:
             return self._tail_call(function, arguments)

@@ -115,6 +115,12 @@ def main():
         write("plain/greeting.sld", GREETING)
         program = write("plain/main.scm", PROGRAM)
         check(run("ocotillo", program, "World") == "Hello, World", "the program's output")
+        keywords = write("plain/keywords.scm", """
+(import (scheme base) (scheme write) (ocotillo keywords) (scheme python))
+(define/kw (answer (n)) n)
+(display (apply/kw answer '((n . 42))))
+""")
+        check(run("ocotillo", keywords) == "42", "the installed keyword extension")
         first = compiled(home)
         check(
             {Path(name).name for name in first} >= {"greeting.py", "words.py", "scheme_base.py"},

@@ -1,5 +1,5 @@
 (import (scheme base)
-        (only (scheme python) dot-syntax)
+        (only (scheme python) dot-syntax apply/kw)
         (scheme case-lambda)
         (scheme complex)
         (scheme lazy)
@@ -102,7 +102,7 @@
 (define (r7-kw-mapping)
   (let ((options (dict)))
     (operator..setitem options "color" "red")
-    (call/kw dict (** options))))
+    (apply/kw dict options)))
 
 (define (r7-lambda-kw-shadow)
   (let ((scale 10))

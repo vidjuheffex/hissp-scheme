@@ -209,19 +209,17 @@ class Call(Node):
     `tail` says the call is in tail position of the procedure it's written
     in, and may leave through the trampoline. `continues` is the named let
     whose tag this calls from a tail position of that named let's own body.
-    `keywords` is a list of (Python name, value) pairs, and `mapping` a value
-    whose items are more keyword arguments.
+    `keywords` is a list of (Python name, value) pairs.
     """
 
-    __slots__ = ("function", "arguments", "tail", "continues", "keywords", "mapping")
+    __slots__ = ("function", "arguments", "tail", "continues", "keywords")
 
-    def __init__(self, function, arguments, *, tail=False, keywords=None, mapping=None):
+    def __init__(self, function, arguments, *, tail=False, keywords=None):
         self.function = function
         self.arguments = arguments
         self.tail = tail
         self.continues = None
         self.keywords = keywords
-        self.mapping = mapping
         self.pos = None
 
 

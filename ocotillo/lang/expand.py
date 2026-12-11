@@ -66,7 +66,6 @@ from ocotillo.runtime.text import MutableString
 
 UNQUOTE = string_to_symbol("unquote")
 UNQUOTE_SPLICING = string_to_symbol("unquote-splicing")
-KEYWORD_MAPPING = string_to_symbol("**")
 
 # Bundled library procedures whose Scheme spelling is also a Python builtin.
 # A module that hasn't imported one must not get Python's.
@@ -1035,12 +1034,6 @@ def unbound_identifier(name):
 # ---------------------------------------------------------------------------
 # The expander
 # ---------------------------------------------------------------------------
-
-
-def _spelled_q(datum, symbol):
-    """Whether `datum` is an identifier written as `symbol`."""
-    kind = datum.__class__
-    return (kind is Symbol or kind is Alias) and root(datum) is symbol
 
 
 def _means_q(datum, keyword, env):
@@ -2517,7 +2510,6 @@ def _keyword_name(identifier):
 
 def _call_kw(x, form, env, tail, loop):
     # (call/kw dumps payload (indent 2 sort-keys #t))
-    # (call/kw dumps payload (** options))
     items = list_items(form.cdr, "call/kw")
     if len(items) < 2:
         raise SyntaxError("call/kw requires a final keyword argument list")
@@ -2529,10 +2521,8 @@ def _call_kw(x, form, env, tail, loop):
     except SyntaxError:
         raise SyntaxError(
             "call/kw keyword arguments must be a final list: "
-            "(name value ...) or (** mapping)"
+            "(name value ...)"
         ) from None
-    if len(spec) == 2 and _spelled_q(spec[0], KEYWORD_MAPPING):
-        return ir.Call(function, positional, mapping=x.expand(spec[1], env))
     if len(spec) % 2:
         raise SyntaxError("call/kw keyword argument list must contain name/value pairs")
     keywords = []

@@ -45,7 +45,7 @@ version = { attr = "ocotillo.__version__" }
 include = ["ocotillo*", "tools*"]
 
 [tool.setuptools.package-data]
-ocotillo = ["scheme/*", "srfi/*", "net/*.sld", "concurrency/*.sld"]
+ocotillo = ["scheme/*", "srfi/*", "net/*.sld", "concurrency/*.sld", "extensions/*.sld"]
 
 # The table makes this checkout a project, which keeps the libraries compiled
 # while working on it in `.scheme-build` here.

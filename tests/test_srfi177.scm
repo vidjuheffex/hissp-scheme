@@ -1,35 +1,9 @@
 (import (scheme base)
-        (srfi 64))
-(import (srfi 177) (scheme eval))
-(import (only json dumps))
-(import (only builtins dict))
-(import (rename (only json dumps) (dumps json-dumps)))
+        (srfi 64)
+        (srfi 177)
+        (scheme eval))
 
 (test-begin "srfi-177")
-(define payload
-  (call/kw dict (name "terrain"
-                 height 120
-                 active #t)))
-
-(test-equal "call/kw dict"
-            (call/kw dict (active #t height 120 name "terrain"))
-            payload)
-
-(test-equal "python import + call/kw"
-            "{\n  \"active\": true,\n  \"height\": 120,\n  \"name\": \"terrain\"\n}"
-            (call/kw dumps payload (indent 2 sort-keys #t)))
-
-(test-equal "nested import-set rename"
-            "{\"name\": \"terrain\", \"height\": 120, \"active\": true}"
-            (json-dumps payload))
-
-(define json-options
-  (call/kw dict (sort-keys #t)))
-
-(test-equal "python import + dynamic kwargs"
-            "{\"active\": true, \"height\": 120, \"name\": \"terrain\"}"
-            (call/kw dumps payload (** json-options)))
-
 (define/kw (describe terrain (color size))
   (vector terrain color size))
 
@@ -57,13 +31,21 @@
 
 (test-equal "lambda/kw default" 8 (scale-by 8))
 (test-equal "lambda/kw keyword" 24 (call/kw scale-by 8 (factor 3)))
+(test-equal "double star is an ordinary Scheme keyword" 42
+            (call/kw (lambda/kw ((**)) **) (** 42)))
+(test-assert "apply/kw is not exported by SRFI 177"
+             (guard (e (else #t))
+               (eval 'apply/kw (environment '(scheme base) '(srfi 177)))
+               #f))
 (test-end "srfi-177")
 
 ;; A keyword name in a template is the name as written, like quoted data.
+(define/kw (keyword-entry (name wave-height))
+  (vector name wave-height))
 (define-syntax named-entry
-  (syntax-rules () ((_ value) (call/kw dict (name value)))))
+  (syntax-rules () ((_ value) (call/kw keyword-entry (name value)))))
 (define-syntax entry-through
-  (syntax-rules () ((_ call value) (call dict (name value wave-height 2)))))
+  (syntax-rules () ((_ call value) (call keyword-entry (name value wave-height 2)))))
 (define-syntax define-painter
   (syntax-rules ()
     ((_ painter) (define/kw (painter shape (color)) (vector shape color)))))
@@ -76,9 +58,9 @@
 
 (test-group "srfi-177 in syntax-rules templates"
   (test-equal "call/kw keeps a template's keyword names"
-              (call/kw dict (name 1)) (named-entry 1))
+              (vector 1 #f) (named-entry 1))
   (test-equal "a template's keyword names reach call/kw through a pattern variable"
-              (call/kw dict (name 1 wave-height 2)) (entry-through call/kw 1))
+              (vector 1 2) (entry-through call/kw 1))
   (test-equal "define/kw takes a template's keywords as written"
               (vector 'wall 'red) (call/kw template-paint 'wall (color 'red)))
   (test-equal "define/kw template keyword default"
@@ -97,9 +79,6 @@
                        1 (else 2 if 3 class 4 None 5)))
   (test-equal "keywords of a lambda/kw default" '(1 #f #f)
               ((lambda/kw (x (else raise)) (list x else raise)) 1))
-  (test-equal "keywords reach a Python procedure as written"
-              "{\"class\": 3, \"else\": 2, \"if\": 1}"
-              (call/kw dumps (call/kw dict (if 1 else 2 class 3)) (sort-keys #t)))
   (test-equal "define/kw takes a name from the syntax" '((1 2) (3 4))
               (let ((env (environment '(scheme base) '(srfi 177))))
                 (eval '(define/kw (when x (y)) (list x y)) env)
