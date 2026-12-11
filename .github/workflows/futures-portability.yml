@@ -1,11 +1,9 @@
-name: Futures portability
+name: SRFI 18 inheritance probe
 
 on:
   pull_request:
     paths:
-      - 'ocotillo/concurrency/**'
-      - 'tests/test_futures.scm'
-      - 'tests/portability/**'
+      - 'tests/portability/srfi18-inheritance.scm'
       - '.github/workflows/futures-portability.yml'
   workflow_dispatch:
 
@@ -14,31 +12,46 @@ permissions:
 
 jobs:
   gauche:
-    name: Gauche (native SRFI 18 threads)
+    name: Gauche control
     runs-on: ubuntu-latest
     timeout-minutes: 10
     container: debian:trixie
     steps:
       - run: apt-get update && apt-get install -y --no-install-recommends git ca-certificates gauche
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - run: bash tests/portability/run_futures.sh gauche
+      - run: |
+          gosh -V
+          timeout 30 gosh -r7 tests/portability/srfi18-inheritance.scm
         shell: bash
   chibi:
-    name: Chibi 0.12 (green SRFI 18 threads)
+    name: Chibi ${{ matrix.version }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - version: "0.12"
+            commit: 08e23be118e7de8cf29d606bc4793371c0ace680
+          - version: master
+            commit: f4e6258c44a49fb58d91386c48f7de05c0dc7fd0
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Build pinned Chibi release
+      - name: Build pinned Chibi revision
+        env:
+          CHIBI_COMMIT: ${{ matrix.commit }}
         run: |
-          git clone --depth 1 --branch 0.12 https://github.com/ashinn/chibi-scheme.git "$RUNNER_TEMP/chibi"
-          test "$(git -C "$RUNNER_TEMP/chibi" rev-parse HEAD)" = 08e23be118e7de8cf29d606bc4793371c0ace680
+          git init "$RUNNER_TEMP/chibi"
+          git -C "$RUNNER_TEMP/chibi" fetch --depth 1 https://github.com/ashinn/chibi-scheme.git "$CHIBI_COMMIT"
+          git -C "$RUNNER_TEMP/chibi" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/chibi" rev-parse HEAD)" = "$CHIBI_COMMIT"
           make -C "$RUNNER_TEMP/chibi" PREFIX="$RUNNER_TEMP/chibi-install" -j2
           make -C "$RUNNER_TEMP/chibi" PREFIX="$RUNNER_TEMP/chibi-install" install
           echo "$RUNNER_TEMP/chibi-install/bin" >> "$GITHUB_PATH"
           echo "LD_LIBRARY_PATH=$RUNNER_TEMP/chibi-install/lib" >> "$GITHUB_ENV"
-      - run: bash tests/portability/run_futures.sh chibi
+      - name: Run standalone SRFI 18 reproduction
+        run: timeout 30 chibi-scheme tests/portability/srfi18-inheritance.scm

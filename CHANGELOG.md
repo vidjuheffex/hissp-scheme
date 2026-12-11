@@ -9,11 +9,14 @@ minor number and anything else raises the patch number.
 
 ## [Unreleased]
 
+## [0.5.10] - 2026-12-11
+
 ### Added
 
-- Add Gauche-compatible `future-get` and `future-done?` aliases and optional
-  timeouts and fallback values to `await`, `touch`, and `future-get`.
+- Add optional timeouts and fallback values to `await` and `touch`.
   Timing out does not cancel the future.
+
+## [0.5.9] - 2026-12-11
 
 ### Fixed
 
@@ -296,7 +299,9 @@ First release.
 - The feature identifiers `ocotillo` and `ocotillo-0.1.0`, and
   `scheme-repl --version`.
 
-[Unreleased]: https://github.com/vidjuheffex/ocotillo/compare/v0.5.8...HEAD
+[Unreleased]: https://github.com/vidjuheffex/ocotillo/compare/v0.5.10...HEAD
+[0.5.10]: https://github.com/vidjuheffex/ocotillo/compare/v0.5.9...v0.5.10
+[0.5.9]: https://github.com/vidjuheffex/ocotillo/compare/v0.5.8...v0.5.9
 [0.5.8]: https://github.com/vidjuheffex/ocotillo/compare/v0.5.7...v0.5.8
 [0.5.7]: https://github.com/vidjuheffex/ocotillo/compare/v0.5.6...v0.5.7
 [0.5.6]: https://github.com/vidjuheffex/ocotillo/compare/v0.5.5...v0.5.6
