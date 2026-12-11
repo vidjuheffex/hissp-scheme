@@ -345,10 +345,21 @@ def relativize(base, ident, iri):
         return ident
     ref = replace(ident, scheme=None)
     if base.authority != ident.authority or empty_path_q(ident.path):
+        # A relative reference cannot remove an inherited authority.
+        if base.has_authority and not ident.has_authority:
+            return ident
         return _disambiguate(ref)
     ref = replace(ref, user=None, host=None, port=None)
-    if base.path == ident.path and base.query != ident.query and ident.query is not None:
-        return replace(ref, path=empty_path())
+    if base.path == ident.path:
+        if base.query != ident.query and ident.query is not None:
+            return replace(ref, path=empty_path())
+        if base.query == ident.query and ident.path.absolute:
+            if not ident.path.segments:
+                return replace(ref, query=None)
+            # The SRFI's relativization rules select the final segment (or ".")
+            # when the path and query are equal, and omit the identical query.
+            final = ident.path.segments[-1]
+            return _disambiguate(replace(ref, path=Path(False, (final or ".",)), query=None))
     bp, tp = remove_dot_segments(base.path), remove_dot_segments(ident.path)
     if not rfc3987_path_abempty_q(bp) or not rfc3987_path_abempty_q(tp):
         fail(who, "normalized path is not RFC path-abempty", bp, tp)

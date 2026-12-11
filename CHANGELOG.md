@@ -17,6 +17,10 @@ minor number and anything else raises the patch number.
 
 ### Added
 
+- Implement SRFI 275 URI, IRI, path, normalization and utility libraries,
+  with persistent updates, strict UTF-8 percent encoding and RFC 3986/3987
+  parsing and resolution. Fetch integration is separate.
+
 - Add SRFI 48 intermediate format strings, sharing a formatter with SRFI 28
   while preserving the basic library's directive set.
 
