@@ -27,7 +27,7 @@ is imported or defined. Use `builtins..filter` to access Python's iterator,
 in a module that has the dot syntax.
 
 To pass Python keyword arguments, use `call/kw` from
-[`(srfi 177)`](libraries.md#srfis):
+[`(srfi 177)`](https://vidjuheffex.github.io/ocotillo/docs/reference/srfi177/):
 `(call/kw json-dumps data (indent 2))`.
 
 ## The dot syntax

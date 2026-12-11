@@ -1,0 +1,74 @@
+{
+  "sources": [
+    {
+      "file": "chibi/scribble.sld",
+      "repository": "ashinn/chibi-scheme",
+      "path": "lib/chibi/scribble.sld",
+      "revision": "f4e6258c44a49fb58d91386c48f7de05c0dc7fd0",
+      "git_blob": "4dbb4b7c1e20773e892de1069d8e94d0585e87d2"
+    },
+    {
+      "file": "chibi/scribble.scm",
+      "repository": "ashinn/chibi-scheme",
+      "path": "lib/chibi/scribble.scm",
+      "revision": "f4e6258c44a49fb58d91386c48f7de05c0dc7fd0",
+      "git_blob": "ed227ba0e4be273f2aabbeb84ee1c7a13e4516c9"
+    },
+    {
+      "file": "chibi/scribble-test.sld",
+      "repository": "ashinn/chibi-scheme",
+      "path": "lib/chibi/scribble-test.sld",
+      "revision": "f4e6258c44a49fb58d91386c48f7de05c0dc7fd0",
+      "git_blob": "fc1bbf011cfcb9f41c32ddf2e0ba8fbab31c242d"
+    },
+    {
+      "file": "chibi/COPYING",
+      "repository": "ashinn/chibi-scheme",
+      "path": "COPYING",
+      "revision": "f4e6258c44a49fb58d91386c48f7de05c0dc7fd0",
+      "git_blob": "12579cb554f4f6c8dc9106383380fcb5d9d89f4d"
+    },
+    {
+      "file": "r7rs/procs.tex",
+      "repository": "johnwcowan/r7rs-spec",
+      "path": "spec/procs.tex",
+      "revision": "9acab0fc28514883dd931a21449bad3e301b3c64",
+      "git_blob": "371f2d8b5f4c74da6ca221f2217c84df10e47712"
+    },
+    {
+      "file": "r7rs/expr.tex",
+      "repository": "johnwcowan/r7rs-spec",
+      "path": "spec/expr.tex",
+      "revision": "9acab0fc28514883dd931a21449bad3e301b3c64",
+      "git_blob": "0ac7e379e8f5e55bf6be402c3c3d54e6d1fa01e3"
+    },
+    {
+      "file": "r7rs/prog.tex",
+      "repository": "johnwcowan/r7rs-spec",
+      "path": "spec/prog.tex",
+      "revision": "9acab0fc28514883dd931a21449bad3e301b3c64",
+      "git_blob": "6372959ab97928050934db5d74a1dbf63e0be008"
+    },
+    {
+      "file": "r7rs/intro.tex",
+      "repository": "johnwcowan/r7rs-spec",
+      "path": "spec/intro.tex",
+      "revision": "9acab0fc28514883dd931a21449bad3e301b3c64",
+      "git_blob": "847c2afbb43ce31b1002fad9a39912078699b294"
+    },
+    {
+      "file": "r7rs/first.tex",
+      "repository": "johnwcowan/r7rs-spec",
+      "path": "spec/first.tex",
+      "revision": "9acab0fc28514883dd931a21449bad3e301b3c64",
+      "git_blob": "506d30a4771d0c03194e98da9aaf062d6501818b"
+    },
+    {
+      "file": "r7rs/stdmod-raw.tex",
+      "repository": "johnwcowan/r7rs-spec",
+      "path": "spec/stdmod-raw.tex",
+      "revision": "9acab0fc28514883dd931a21449bad3e301b3c64",
+      "git_blob": "a910c0935b70f31a1f6258e3d80cb21ea552f42d"
+    }
+  ]
+}

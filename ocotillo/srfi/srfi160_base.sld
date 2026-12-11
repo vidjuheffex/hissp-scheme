@@ -1,3 +1,12 @@
+;;> Packed numeric vectors have twelve type-specific libraries with mapping, folding and slicing operations. This base library provides basic operations for all twelve types. Each corresponding \code{(scheme vector TAG)} library and \code{(scheme vector base)} is a thin re-export. The separate \code{(scheme vector)} library supplies ordinary vectors (SRFI 133), not an aggregate of numeric vectors.
+;;>
+;;> A \code{u8vector} is a Scheme bytevector, including through \code{(scheme vector u8)}. Numeric vector literals work in source, the REPL and \code{read}.
+;;>
+;;> \codeblock{
+;;> (import (scheme base) (srfi 160 s16))
+;;> (s16vector->list (s16vector-map (lambda (x) (* 2 x)) #s16(-3 0 7)))
+;;> ;; => (-6 0 14)
+;;> }
 (define-library (srfi 160 base)
   (export u8? u8vector? make-u8vector u8vector u8vector-length u8vector-ref
           u8vector-set! u8vector->list list->u8vector s8? s8vector? make-s8vector

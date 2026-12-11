@@ -1,4 +1,6 @@
-;; SRFI 133, including the R7RS-small procedures under their canonical bindings.
+;;> Ordinary vectors use Python lists and hold arbitrary Scheme values, unlike pairs or packed numeric vectors. Shared R7RS-small operations retain the canonical \code{(scheme base)} bindings, including string conversions using Scheme characters. \code{(scheme vector)} re-exports this interface.
+;;>
+;;> Traversal helpers use iterative Python loops. Copies are shallow, and overlapping copies preserve the source. Existing base procedures have generally permissive argument checking; \code{vector-copy!} checks bounds to avoid resizing a vector. New operations diagnose common range and type errors, not every erroneous callback behavior. The implementation follows the final specification including the errata through 2024-01-26.
 (define-library (srfi 133)
   (export make-vector vector vector-unfold vector-unfold-right
           vector-copy vector-reverse-copy vector-append vector-concatenate

@@ -179,7 +179,7 @@ def refresh(index, cache):
     with TemporaryDirectory() as scratch:
         root = Path(scratch)
         snapshot(root / "candidates", catalog, cache)
-        build(catalog_dir=root / "candidates", dist=root / "site")
+        build(catalog_dir=root / "candidates", dist=root / "site", documentation=False)
         with ThreadingHTTPServer(
             ("127.0.0.1", 0), partial(QuietHandler, directory=root / "site")
         ) as server:

@@ -4,6 +4,7 @@ from importlib.metadata import distribution
 from hashlib import sha256
 import json
 import sys
+import subprocess
 from pathlib import Path
 from shutil import copyfile
 from tempfile import TemporaryDirectory
@@ -16,7 +17,7 @@ WEB = Path(__file__).resolve().parent
 DIST = WEB / "dist"
 
 
-def build(*, catalog_dir=WEB / "akku", dist=DIST):
+def build(*, catalog_dir=WEB / "akku", dist=DIST, documentation=True):
     """Bundle Python sources so the browser can import the prebuilt libraries."""
     version = json.loads((WEB / "package.json").read_bytes())["dependencies"]["pyodide"]
     installed = WEB / "node_modules" / "pyodide"
@@ -93,6 +94,11 @@ def build(*, catalog_dir=WEB / "akku", dist=DIST):
         copyfile(WEB / name, release / name)
     html = (WEB / "index.html").read_text().replace("./repl.js", f"./{release.name}/repl.js")
     (dist / "index.html").write_text(html)
+    if documentation:
+        subprocess.run(
+            [sys.executable, "-m", "web.build_docs", str(dist.resolve() / "docs")],
+            cwd=WEB.parent, check=True,
+        )
 
 
 if __name__ == "__main__":

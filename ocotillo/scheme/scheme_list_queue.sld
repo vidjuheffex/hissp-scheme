@@ -1,4 +1,4 @@
-;; Adopted `(scheme list-queue)` (SRFI 117), backed by shared mutable pairs.
+;;> Queue operations use endpoint pointers and shared mutable Scheme pairs. List conversions intentionally share storage. \code{list-queue-append!} splices source lists, leaving their post-call contents unspecified as allowed by SRFI 117. Back removal is linear.
 (define-library (scheme list-queue)
   (export make-list-queue list-queue list-queue-copy list-queue-unfold
           list-queue-unfold-right list-queue? list-queue-empty? list-queue-front

@@ -8,6 +8,7 @@
 <p align="center">
   An R7RS Scheme that compiles to Python.
   <a href="https://vidjuheffex.github.io/ocotillo/">Try it in your browser.</a>
+  <a href="https://vidjuheffex.github.io/ocotillo/docs/">Documentation.</a>
 </p>
 
 ## What it is
@@ -140,9 +141,8 @@ has the details.
 
 ## R7RS-large progress
 
-Checks below track library/feature availability, not full conformance. Thin
-facades re-export existing SRFIs; an available import is not a conformance
-claim. See [R7RS status](docs/r7rs.md) for semantic limitations.
+Thin facades re-export existing SRFIs. See [R7RS status](docs/r7rs.md)
+for implementation status and limitations.
 
 | Edition | Available / partial | Not yet implemented |
 | --- | --- | --- |
@@ -156,10 +156,7 @@ the Red generator specification with SRFI 158; it does not add another library
 name.
 
 For ordinary Scheme vectors, `(scheme vector)` is distinct from the thirteen
-specialized numeric-vector libraries. Generator, list-queue, and bytevector
-imports have focused local tests, not full SRFI/R6RS semantic conformance.
-Box and division are implemented within the documented numeric/semantic scope;
-no R7RS-large library is certified fully conformant.
+specialized numeric-vector libraries.
 
 ## Compared with Calysto Scheme
 
@@ -206,7 +203,8 @@ from a hundred to over a thousand times slower than Python.
 
 - [Scheme and Python](docs/python.md): imports, the dot syntax, names, and embedding
 - [The command and the REPL](docs/repl.md): running programs, projects and the library cache, and the native and browser REPLs
-- [Libraries](docs/libraries.md): imports, `load`, `eval`, and each bundled SRFI
+- [Libraries](docs/libraries.md): imports, `load`, `eval`, and library resolution
+- [API reference](https://vidjuheffex.github.io/ocotillo/docs/reference/): exports, implementation notes and examples
 - [Scheme Fetch](docs/fetch.md): HTTP requests and futures
 - [R7RS status](docs/r7rs.md): what is implemented and where it differs, such as escape-only `call/cc`
 - [Internals](docs/internals.md): the compiler pipeline, the Python it emits, and the repository layout

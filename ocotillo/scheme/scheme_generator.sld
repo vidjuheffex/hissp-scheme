@@ -1,5 +1,4 @@
-;; Tangerine adopted `(scheme generator)` interface (SRFI 158).
-;; SRFI 158 is upward-compatible with the older Red/SRFI 121 selection.
+;;> Re-exports the canonical \code{(srfi 158)} bindings, including the generator, accumulator and coroutine facilities. SRFI 158 is upward-compatible with the older Red/SRFI 121 selection.
 (define-library (scheme generator)
   (export generator circular-generator
           make-iota-generator make-range-generator make-coroutine-generator

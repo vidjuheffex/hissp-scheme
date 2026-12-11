@@ -1,4 +1,4 @@
-;; SRFI 170 POSIX API. Host-dependent calls report POSIX errors at use time.
+;;> POSIX facilities depend on the host platform. Calls to unavailable facilities report POSIX errors at use time. Use \code{guard} with \code{posix-error?} and \code{posix-error-name} to handle errors such as \code{ENOENT} and \code{ENOSYS}.
 (define-library (srfi 170)
   (export posix-error? posix-error-name posix-error-message
           binary-input textual-input binary-output textual-output binary-input/output
@@ -88,6 +88,7 @@
     (define file-info-socket? (lambda (info) (S-ISSOCK (file-info:mode info))))
     (define file-info-device? rt-file-info-device-q)
 
+    ;;> In the browser, \code{(directory-files "/tmp")} lists the REPL's virtual filesystem.
     (define directory-files rt-directory-files)
     (define make-directory-files-generator rt-make-directory-files-generator)
     (define open-directory rt-Directory)

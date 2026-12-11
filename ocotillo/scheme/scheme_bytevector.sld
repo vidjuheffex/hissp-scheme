@@ -1,5 +1,4 @@
-;; Adopted Tangerine `(scheme bytevector)` (R6RS operations plus R7RS-small
-;; canonical bytevector bindings). The representation is the base bytearray.
+;;> The representation is the base Python \code{bytearray}. Canonical R7RS-small constructors, u8, copy, append and UTF-8 bindings are retained, with R6RS signed/unsigned integer, native-endian, IEEE, list-conversion, UTF-16/32, equality and fill operations added. Base bytevector bounds and copy argument order retain their canonical R7RS-small behavior.
 (define-library (scheme bytevector)
   (export endianness native-endianness bytevector bytevector? make-bytevector bytevector-length
           bytevector-append

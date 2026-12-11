@@ -1,0 +1,16 @@
+;; Test-only subset of the portable Chibi string helpers; see COPYING.
+(define-library (chibi string)
+  (export call-with-input-string call-with-output-string)
+  (import (scheme base))
+  (begin
+    (define (call-with-input-string str proc)
+      (let* ((in (open-input-string str))
+             (res (proc in)))
+        (close-input-port in)
+        res))
+    (define (call-with-output-string proc)
+      (let ((out (open-output-string)))
+        (proc out)
+        (let ((res (get-output-string out)))
+          (close-output-port out)
+          res)))))

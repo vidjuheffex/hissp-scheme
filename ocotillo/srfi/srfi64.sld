@@ -1,9 +1,4 @@
-;; SRFI-64: A Scheme API for test suites.
-;;
-;; The runner state and test forms are implemented in Scheme source. The
-;; macros below wrap test expressions in thunks so failures can be recorded
-;; without aborting the whole suite.
-
+;;> The runner uses shared Scheme state and implements a subset of the SRFI 64 runner API. Test macros wrap expressions in thunks to record failures without aborting the suite. At the top level, definitions and tests may alternate between \code{test-begin} and \code{test-end}.
 (define-library (srfi 64)
   (export test-begin
           test-end
@@ -43,12 +38,15 @@
     (define test-current-name "")
     (define test-current-kind "")
 
+    ;;> Returns the shared runner identifier \code{"default"}.
     (define (test-runner-simple)
       "default")
 
+    ;;> Returns \code{"default"}.
     (define (test-runner-current)
       "default")
 
+    ;;> Returns its argument without installing a runner.
     (define (test-runner-current! runner)
       runner)
 
@@ -67,12 +65,14 @@
     (define (test-runner-xfail-count runner)
       test-xfail-count)
 
+    ;;> Always returns \code{'()}.
     (define (test-runner-group-path runner)
       '())
 
     (define (test-runner-test-name runner)
       test-current-name)
 
+    ;;> Returns only the supplied default, or \code{#f}.
     (define (test-result-ref runner key . maybe-default)
       (if (null? maybe-default)
         #f
@@ -81,11 +81,13 @@
     (define (test-result-kind runner)
       test-current-kind)
 
+    ;;> Currently inert: matching tests still run and failures count normally.
     (define (test-skip specifier)
       ;; Skip filters are part of SRFI-64, but this minimal runner does not yet
       ;; maintain selector state. Keep the procedure present and inert.
       #f)
 
+    ;;> Currently inert: matching tests still run and failures count normally.
     (define (test-expect-fail specifier)
       ;; Expected-failure filters are present for API compatibility. The current
       ;; runner records ordinary failures.
@@ -280,6 +282,7 @@
 
     ;; A group's body is a procedure's, so its definitions are its own, and
     ;; the group ends however its body is left.
+    ;;> The body is a procedure body: definitions are local to the group and precede its expressions.
     (define-syntax test-group
       (syntax-rules ()
         ((_ suite-name)

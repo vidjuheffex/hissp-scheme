@@ -1,21 +1,12 @@
-;; SRFI-158: Generators and accumulators.
-;;
-;; A generator is a procedure of no arguments that returns its next value on
-;; each call, and an end-of-file object once it has none left. An accumulator
-;; is a procedure of one argument that takes in each value it is called with,
-;; and returns what it has made of them when called with an end-of-file object.
-;;
-;; Everything here is a closure over a little state, except
-;; `make-coroutine-generator`, whose procedure runs on a thread of its own,
-;; or in a browser on a WebAssembly stack of its own (see
-;; `ocotillo.runtime.srfi158_runtime`), and `make-for-each-generator`, which
-;; is built on it.
-;;
-;; A generator made from others stays exhausted once it has returned an
-;; end-of-file object: it doesn't call them again. One that only passes on
-;; what a single source returns, like the result of `gfilter`, is exhausted
-;; when its source is.
-
+;;> Generators are zero-argument procedures returning successive values, then an end-of-file object. A generator composed from others remains exhausted after its first end-of-file result and does not call them again. Invalid counts or ranges are rejected at construction.
+;;>
+;;> \codeblock{
+;;> (import (scheme base) (srfi 158))
+;;> (generator->list (gtake (gfilter odd? (make-range-generator 1)) 3))
+;;> ;; => (1 3 5)
+;;> }
+;;>
+;;> Coroutine generators run their producer on a separate thread on desktop Python, or on a WebAssembly stack in the browser. See the guide below for the execution and platform details.
 (define-library (srfi 158)
   (export generator
           circular-generator
@@ -443,6 +434,7 @@
          (gremove (lambda (other) (same? item other)) gen))))
 
     ;; An item is compared with the last one returned.
+    ;;> Compares the next item against the last one returned by the generator.
     (define gdelete-neighbor-dups
       (case-lambda
         ((gen) (gdelete-neighbor-dups gen equal?))
@@ -620,6 +612,7 @@
     ;; Accumulators
     ;; -----------------------------------------------------------------------
 
+    ;;> Accepts ordinary values until the first end-of-file object. Later ordinary values raise an error; each subsequent end-of-file object calls the finalizer again. This also applies to the in-place vector and bytevector accumulators.
     (define (make-accumulator kons knil finalizer)
       (let ((state knil)
             (finished? #f))

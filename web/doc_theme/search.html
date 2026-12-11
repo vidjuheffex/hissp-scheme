@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}Search · Ocotillo{% endblock %}
+{% block content %}
+<h1>Search documentation</h1>
+<label for="mkdocs-search-query">Search for a Scheme identifier or topic</label>
+<input id="mkdocs-search-query" type="search" autofocus placeholder="e.g. make-range-generator">
+<div id="mkdocs-search-results" aria-live="polite">Loading search index…</div>
+<noscript>Enable JavaScript to search, or browse the library reference.</noscript>
+{% endblock %}
+{% block scripts %}
+<script>var base_url = {{ base_url | tojson }}; var min_search_length = 0;</script>
+<script src="{{ 'search/main.js' | url }}"></script>
+{% endblock %}

@@ -1,5 +1,4 @@
-;; R7RS-large `(scheme box)`, adopting SRFI 111's four operations.
-;; Boxes are distinct mutable records; SRFI 111 does not require #& syntax.
+;;> The SRFI 111 box interface uses fresh mutable single-value records with distinct identity. Mutations are visible through aliases. SRFI 111 does not require \code{#&} reader syntax, which this library does not add.
 (define-library (scheme box)
   (export box box? unbox set-box!)
   (import (scheme base))
