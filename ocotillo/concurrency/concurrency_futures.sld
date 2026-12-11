@@ -3,17 +3,15 @@
 ;;> and related to
 ;;> \hyperlink["https://www.practical-scheme.net/gauche/man/gauche-refe/Futures.html"]{Gauche's control.future}.
 ;;> The Guile-style interface provides \code{future}, \code{make-future},
-;;> \code{future?}, and \code{touch}; the Gauche-style names are
-;;> \code{future-get} and \code{future-done?}. Ocotillo also provides
-;;> \code{async}, \code{spawn}, \code{await}, \code{await-all}, and
-;;> \code{future-ready?}.
+;;> \code{future?}, and \code{touch}. Ocotillo adds \code{async},
+;;> \code{spawn}, \code{await}, \code{await-all}, and \code{future-ready?}.
+;;> Like Gauche, it supports timed retrieval and nonblocking readiness checks.
 ;;>
 ;;> Unlike Guile's worker pool, Ocotillo uses an SRFI 18 thread per
 ;;> future. The default scheduling policy is \code{'eager}; the worker
 ;;> becomes runnable before the future is returned. With \code{'lazy},
 ;;> execution is deferred until the future is demanded by \code{await},
-;;> \code{touch}, \code{future-get}, or \code{await-all}. Polling does not
-;;> start a future.
+;;> \code{touch}, or \code{await-all}. Polling does not start a future.
 ;;> Both policies inherit the active parameter bindings at creation time,
 ;;> not from the thread that later awaits the result.
 ;;>
@@ -27,8 +25,7 @@
 ;;> (future-ready? lazy-job) ; => #t
 ;;> }
 (define-library (concurrency futures)
-  (export future make-future future? touch async spawn await await-all
-          future-ready? future-get future-done?)
+  (export future make-future future? touch async spawn await await-all future-ready?)
   (import (scheme base)
           (only (scheme inexact) finite?)
           (only (srfi 18) make-thread thread-start! thread-join!
@@ -84,9 +81,6 @@
     (define (future-ready? f)
       (procedure? (thread-join! (future-worker f) 0 #f)))
 
-    ;;> Gauche-style alias of \code{future-ready?}.
-    (define future-done? future-ready?)
-
     (define (wait-timeout value)
       (cond ((eq? value #f) #f)
             ((time? value) value)
@@ -127,8 +121,6 @@
     (define make-future spawn)
     ;;> Alias of \code{await}, including its optional timeout arguments.
     (define touch await)
-    ;;> Gauche-style alias of \code{await}.
-    (define future-get await)
 
     ;;> Start all lazy futures in a proper list, then collect the results in
     ;;> list order. Each future must yield one value. A failed future raises

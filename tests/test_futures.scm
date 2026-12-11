@@ -168,7 +168,7 @@
     (test-equal "nested futures and dynamic binding restoration"
       '(creation inner creation creation) (await job))))
 
-(test-group "future timed waits and Gauche aliases"
+(test-group "future timed waits"
   (let ((gate (make-mutex))
         (started (make-mutex))
         (fallback (lambda () 'fallback)))
@@ -180,27 +180,27 @@
                         (mutex-unlock! gate)
                         (values 'a 'b))
                       'lazy)))
-      (test-assert "future-done? does not activate lazy futures"
-        (not (future-done? job)))
+      (test-assert "future-ready? does not activate lazy futures"
+        (not (future-ready? job)))
       (test-eq "zero timeout can demand a lazy future" 'pending
         (await job 0 'pending))
       (test-assert "timed wait starts lazy computation" (mutex-lock! started 5))
       (mutex-unlock! started)
-      (test-eq "default timeout value is false" #f (future-get job 0))
+      (test-eq "default timeout value is false" #f (touch job 0))
       (test-eq "positive relative timeout" 'pending (await job 0.01 'pending))
       (test-eq "exact rational timeout" 'pending (touch job 1/100 'pending))
       (test-eq "absolute timeout at current time" 'pending
-        (future-get job (current-time) 'pending))
-      (let ((result (future-get job 0 fallback)))
+        (touch job (current-time) 'pending))
+      (let ((result (touch job 0 fallback)))
         (test-assert "procedure fallback is returned as a procedure" (procedure? result))
         (test-eq "procedure fallback remains callable" 'fallback (result)))
-      (test-assert "timeout leaves computation pending" (not (future-done? job)))
+      (test-assert "timeout leaves computation pending" (not (future-ready? job)))
       (mutex-unlock! gate)
-      (test-equal "future-get retrieves multiple values after timeout" '(a b)
+      (test-equal "touch retrieves multiple values after timeout" '(a b)
         (call-with-values
-          (lambda () (future-get job 5 'pending))
+          (lambda () (touch job 5 'pending))
           list))
-      (test-assert "future-done? is true after completion" (future-done? job))
+      (test-assert "future-ready? is true after completion" (future-ready? job))
       (test-equal "completed result wins over zero timeout" '(a b)
         (call-with-values (lambda () (touch job 0 'pending)) list))
       (test-equal "completed result wins over expired absolute timeout" '(a b)
@@ -217,30 +217,30 @@
           list))
       (test-equal "explicit unlimited timeout" '(a b)
         (call-with-values (lambda () (await job #f 'pending)) list))))
-  (test-equal "future-get is first class" '(1 2)
-    (map future-get (list (future 1) (future 2))))
+  (test-equal "touch is first class" '(1 2)
+    (map touch (list (future 1) (future 2))))
   (test-eq "successful false result is not replaced" #f
-    (future-get (future #f) #f 'pending))
+    (touch (future #f) #f 'pending))
   (test-equal "successful zero values are retained" '()
-    (call-with-values (lambda () (future-get (future (values)) #f 'pending))
+    (call-with-values (lambda () (touch (future (values)) #f 'pending))
                       list))
   (test-eq "procedure-valued future is not confused with the timeout fallback" 'value
-    ((future-get (future (lambda () 'value)) #f (lambda () 'fallback))))
+    ((touch (future (lambda () 'value)) #f (lambda () 'fallback))))
   (let ((gate (make-mutex)) (reason (list 'failed)))
     (mutex-lock! gate)
     (let ((job (future (begin (mutex-lock! gate)
                               (mutex-unlock! gate)
                               (raise reason)))))
-      (test-eq "timeout before failure" 'pending (future-get job 0 'pending))
+      (test-eq "timeout before failure" 'pending (touch job 0 'pending))
       (mutex-unlock! gate)
-      (test-eq "future-get reraises the original exception" reason
-        (guard (e (else e)) (future-get job)))
-      (test-assert "failed future is done" (future-done? job))
+      (test-eq "touch reraises the original exception" reason
+        (guard (e (else e)) (touch job)))
+      (test-assert "failed future is done" (future-ready? job))
       (test-eq "failure wins over expired timeout" reason
         (guard (e (else e)) (await job 0 'pending)))))
   (let ((job (future 'ok 'lazy)))
     (test-error "negative timeout rejected" #t (await job -1))
-    (test-error "non-numeric timeout rejected" #t (future-get job 'bad))
+    (test-error "non-numeric timeout rejected" #t (touch job 'bad))
     (test-error "true is not a timeout" #t (touch job #t))
     (test-error "infinite timeout rejected" #t (await job +inf.0))
     (test-error "NaN timeout rejected" #t (await job +nan.0))
