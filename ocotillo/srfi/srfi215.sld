@@ -1,3 +1,4 @@
+;;> Central Log Exchange.
 (define-library (srfi 215)
   (export send-log current-log-fields current-log-callback
           EMERGENCY ALERT CRITICAL ERROR WARNING NOTICE INFO DEBUG)
@@ -14,6 +15,7 @@
     (define INFO 6)
     (define DEBUG 7)
     (define current-log-fields (make-log-parameter '()))
+    ;;> Its default callback retains the most recent 64 messages and replays them in order when a callback is installed.
     (define current-log-callback (make-callback-parameter))
 
     (define (log-value value)

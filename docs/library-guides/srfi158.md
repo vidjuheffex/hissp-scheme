@@ -1,25 +1,4 @@
-# SRFI 158
-
-`(srfi 158)` provides generators and accumulators. A generator is a procedure
-of no arguments that returns its next value on each call, and an end-of-file
-object once it has none left, so `read-char` is one. The library makes
-generators from lists, vectors, strings and ranges, makes new ones from
-those, and consumes them.
-
-```scheme
-(import (scheme base) (srfi 158))
-(generator->list (gtake (gfilter odd? (make-range-generator 1)) 3))  ; => (1 3 5)
-```
-
-A generator made from others stays exhausted once it has returned an
-end-of-file object, without calling them again. A count or a range that
-can't be right is an error when the generator is made.
-`gdelete-neighbor-dups` compares an item with the last one it returned.
-
-An accumulator accepts values until its first end-of-file object. Any later
-ordinary value is an error; repeated end-of-file objects are allowed and each
-one invokes the accumulator's finalizer again. This also applies to the
-in-place vector and bytevector accumulators.
+# Coroutine generators
 
 `make-coroutine-generator` makes a generator of the values a procedure passes
 to `yield`. The procedure can call `yield` from anywhere, such as a recursive
