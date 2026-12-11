@@ -1,5 +1,5 @@
 locale: en
-include_search_page: true
+include_search_page: false
 search_index_only: false
 static_templates:
   - 404.html

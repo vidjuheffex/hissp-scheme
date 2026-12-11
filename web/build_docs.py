@@ -237,6 +237,11 @@ def prepare(directory):
         json.dumps({"ocotillo": ocotillo.__version__, "libraries": inventory},
                    indent=2, ensure_ascii=False) + "\n", encoding="utf-8",
     )
+    # A normal MkDocs page guarantees a project-relative search URL.
+    (directory / "search.md").write_text(
+        "---\ntemplate: search.html\nsearch:\n  exclude: true\n---\n\n# Search documentation\n",
+        encoding="utf-8",
+    )
     config = {
         "site_name": "Ocotillo",
         "site_url": "https://vidjuheffex.github.io/ocotillo/docs/",
@@ -245,7 +250,7 @@ def prepare(directory):
         "plugins": [{"search": {"min_search_length": 1}}],
         "markdown_extensions": ["fenced_code", "attr_list", "tables"],
         "nav": [
-            {"Home": "index.md"}, {"REPL": "repl.md"}, {"Python interop": "python.md"},
+            {"Home": "index.md"}, {"Search": "search.md"}, {"REPL": "repl.md"}, {"Python interop": "python.md"},
             {"Libraries": "libraries.md"}, {"Fetch": "fetch.md"}, {"R7RS status": "r7rs.md"},
             {"API reference": [{"Library index": "reference/index.md"},
                                *[{title: entries} for title, entries in pages.items() if entries]]},

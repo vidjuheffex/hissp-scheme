@@ -26,7 +26,9 @@ try {
   await docs.getByRole("heading", { name: "make-range-generator", exact: true }).waitFor();
   assert.ok((await docs.request.get(new URL("search/search_index.json", docsURL).href)).ok());
   await docs.getByRole("searchbox", { name: "Search documentation" }).fill("make-range-generator");
+  const searchResponse = docs.waitForResponse(response => response.request().isNavigationRequest() && response.url().includes("/search/?q="));
   await docs.getByRole("button", { name: "Search", exact: true }).click();
+  assert.ok((await searchResponse).ok());
   await docs.locator("#mkdocs-search-results a").filter({ hasText: "make-range-generator" }).first().waitFor();
   await docs.close();
   // Role locators skip hidden panels, so these follow whichever tab is selected.
