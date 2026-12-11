@@ -11,6 +11,10 @@ minor number and anything else raises the patch number.
 
 ### Added
 
+- Implement SRFI 152's reduced string library and SRFI 135 immutable texts,
+  including `(srfi 135 texts)` and the adopted `(scheme text)` facade.
+  Both use shared Unicode string algorithms; R7RS-small bindings are unchanged.
+
 - Implement SRFI 14 character sets and the adopted `(scheme charset)` library,
   using compact immutable Unicode ranges and functional linear updates.
 

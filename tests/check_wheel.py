@@ -126,6 +126,11 @@ def main():
 (display (char-set-size (string->char-set "aλa")))
 """)
         check(run("ocotillo", charset) == "2", "the installed character set library")
+        texts = write("plain/texts.scm", """
+(import (scheme base) (scheme write) (scheme text) (only (srfi 152) string-join))
+(display (textual-append (string-join '("a" "λ") "") (text #\\x1f600)))
+""")
+        check(run("ocotillo", texts) == "aλ😀", "installed string and text libraries")
         first = compiled(home)
         check(
             {Path(name).name for name in first} >= {"greeting.py", "words.py", "scheme_base.py"},

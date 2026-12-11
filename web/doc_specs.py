@@ -16,7 +16,7 @@ SMALL = frozenset(
 LARGE = {
     "box": 111, "comparator": 128, "list": 1, "list-queue": 117,
     "sort": 132, "vector": 133, "bitwise": 151, "division": 141,
-    "generator": 158, "charset": 14,
+    "generator": 158, "charset": 14, "text": 135,
 }
 
 
