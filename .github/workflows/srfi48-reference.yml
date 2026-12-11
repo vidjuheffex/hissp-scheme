@@ -1,0 +1,41 @@
+name: Temporary SRFI 48 independent validation
+on:
+  push:
+    branches: [experiment/srfi-48-reference]
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.12", "3.13", "3.14"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
+        with:
+          version: latest-known
+          require-checksums: true
+          python-version: ${{ matrix.python }}
+      - name: Run upstream test suite
+        run: |
+          uv run --locked python - <<'PY'
+          from hashlib import sha1
+          from urllib.request import urlopen
+          from ocotillo.lang.module import Session
+          prefix = "https://raw.githubusercontent.com/scheme-requests-for-implementation/srfi-48/ad601bf2c9a904062315d0600319b21d43a29d2c/test/"
+          def fetch(path, expected):
+              with urlopen(prefix + path, timeout=30) as response:
+                  raw = response.read()
+              assert sha1(f"blob {len(raw)}\0".encode() + raw).hexdigest() == expected
+              return raw.decode("utf-8")
+          session = Session()
+          session.run("(import (scheme base) (scheme write) (scheme inexact) (srfi 48))")
+          session.run(fetch("test-tool.scm", "498e8ff1f2320788f341e2c5898ab44d14fc6aae"))
+          session.run(fetch("test-0001.scm", "16fe3f62ed0e559483476146b3c019e466de8c34"))
+          session.run('(unless (= *test-failed-count* 0) (error "Upstream SRFI 48 assertions failed" *test-failed-count*))')
+          PY
