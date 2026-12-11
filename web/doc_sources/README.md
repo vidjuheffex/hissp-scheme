@@ -11,9 +11,22 @@ The input sources are for the documentation build, not the installed compiler
 or browser runtime. See sources.json for exact upstream file identities.
 
 The R7RS report source is pinned to the errata branch revision in the manifest.
-Its adaptation permission is in r7rs/intro.tex and attribution in r7rs/first.tex.
+The unchanged TeX files are stored in r7rs.zip. The build reads the ZIP directly
+and verifies every member against its original Git blob hash.
+Its adaptation permission is in the archive's r7rs/intro.tex and attribution
+in r7rs/first.tex.
 SRFI specifications are linked, not copied, scraped or downloaded.
 The generated site includes the report and Scribble notices.
 No Scheme Index content is redistributed.
 
-Update the recorded revision and blob hashes together with the source files.
+To reconstruct the pinned archive, run the refresh command from the repository
+root:
+
+    uv run --locked python -m web.refresh_docs
+
+To deliberately update the snapshot, pass --revision followed by a full
+upstream commit hash. The command stages and validates the archive, rejects
+lost documentation entries and changes to the report's permission notice,
+and updates the archive and manifest together after validation. Review the
+upstream changes and run make test before committing an update. This is the
+only documentation command that downloads upstream report files.

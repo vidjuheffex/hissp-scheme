@@ -24,6 +24,10 @@ try {
   await docs.getByRole("link", { name: "Browse the generated API reference" }).click();
   await docs.locator(".manual-content").getByRole("link", { name: "(srfi 158)", exact: true }).click();
   await docs.getByRole("heading", { name: "make-range-generator", exact: true }).waitFor();
+  assert.equal(await docs.getByRole("link", { name: "Official specification" }).getAttribute("href"), "https://srfi.schemers.org/srfi-158/");
+  await docs.getByRole("link", { name: "Read the implementation notes for SRFI 158" }).click();
+  await docs.getByRole("heading", { name: "SRFI 158", exact: true }).waitFor();
+  assert.ok(docs.url().endsWith("#srfi-158"));
   assert.ok((await docs.request.get(new URL("search/search_index.json", docsURL).href)).ok());
   await docs.getByRole("searchbox", { name: "Search documentation" }).fill("make-range-generator");
   const searchResponse = docs.waitForResponse(response => response.request().isNavigationRequest() && response.url().includes("/search/?q="));

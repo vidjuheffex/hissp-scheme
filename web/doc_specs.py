@@ -4,8 +4,10 @@ import hashlib
 import json
 import re
 from pathlib import Path
+from zipfile import ZipFile
 
 SOURCES = Path(__file__).with_name("doc_sources")
+REPORT_ARCHIVE = SOURCES / "r7rs.zip"
 REPORT = "https://standards.scheme.org/corrected-r7rs/"
 SMALL = frozenset(
     "base case-lambda char complex cxr eval file inexact lazy load "
@@ -18,13 +20,27 @@ LARGE = {
 }
 
 
+def git_blob_hash(data):
+    return hashlib.sha1(f"blob {len(data)}\0".encode() + data).hexdigest()
+
+
 def verify_sources():
     manifest = json.loads((SOURCES / "sources.json").read_text(encoding="utf-8"))
-    for item in manifest["sources"]:
-        data = (SOURCES / item["file"]).read_bytes()
-        digest = hashlib.sha1(f"blob {len(data)}\0".encode() + data).hexdigest()
-        if digest != item["git_blob"]:
-            raise ValueError(f"Documentation source hash mismatch: {item['file']}")
+    expected = {item["file"] for item in manifest["sources"] if item["file"].startswith("r7rs/")}
+    with ZipFile(REPORT_ARCHIVE) as archive:
+        if sorted(archive.namelist()) != sorted(expected):
+            raise ValueError("R7RS archive entries differ from the pinned source manifest")
+        for item in manifest["sources"]:
+            name = item["file"]
+            data = archive.read(name) if name in expected else (SOURCES / name).read_bytes()
+            if git_blob_hash(data) != item["git_blob"]:
+                raise ValueError(f"Documentation source hash mismatch: {name}")
+
+
+def report_text(name, archive=REPORT_ARCHIVE):
+    # Read the pinned bytes directly; no extraction directory or network access.
+    with ZipFile(archive) as report:
+        return report.read("r7rs/" + name).decode("utf-8")
 
 
 def braced(text, start):
@@ -73,10 +89,10 @@ def tex_text(text):
     return " ".join(text.split())
 
 
-def r7rs_entries():
+def r7rs_entries(archive=REPORT_ARCHIVE):
     result = {}
     for file in ("procs.tex", "expr.tex", "prog.tex"):
-        text = (SOURCES / "r7rs" / file).read_text(encoding="utf-8")
+        text = report_text(file, archive)
         for match in re.finditer(r"\\begin\{entry\}", text):
             header, after = braced(text, match.end())
             end = text.index(r"\end{entry}", after)
@@ -120,14 +136,18 @@ def standard(library):
     return None, None
 
 
-def credits():
-    report = (SOURCES / "r7rs" / "intro.tex").read_text(encoding="utf-8")
+def report_permission(archive=REPORT_ARCHIVE):
+    report = report_text("intro.tex", archive)
     permission = re.search(r"We intend this report.*?as\s+necessary\.", report, re.S)
     if not permission:
         raise ValueError("Missing R7RS permission notice")
+    return permission[0]
+
+
+def credits():
     result = [
         ("R7RS", "Alex Shinn, John Cowan and Arthur A. Gleckler (editors).\n\n"
-         + permission[0]),
+         + report_permission()),
     ]
     result.append(("Chibi Scribble", (SOURCES / "chibi" / "COPYING").read_text(encoding="utf-8")))
     return result

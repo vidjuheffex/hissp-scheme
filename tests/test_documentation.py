@@ -8,13 +8,15 @@ import tempfile
 import unittest
 
 from web.doc_inventory import preceding_comment
-from web.doc_specs import load_specs, standard, verify_sources
+from web.doc_specs import REPORT_ARCHIVE, load_specs, standard, verify_sources
 from web.build_docs import formals, guide_links, ROOT, SOURCES
 
 
 class DocumentationTests(unittest.TestCase):
     def test_upstream_snapshots(self):
         verify_sources()
+        self.assertTrue(REPORT_ARCHIVE.is_file())
+        self.assertFalse((SOURCES / 'r7rs').exists())
         specs = load_specs()
         self.assertIn("(map proc list1 list2 ...)", specs["r7rs"]["map"]["signatures"])
         self.assertEqual(set(specs), {"r7rs"})
@@ -72,6 +74,12 @@ class DocumentationTests(unittest.TestCase):
             for lib in inventory["libraries"]:
                 page = (output / "reference" / (lib["module"] + ".md")).read_text()
                 self.assertEqual(page.count("\n## "), len(lib["exports"]))
+                parts = lib["library"]
+                if parts[0] == "srfi":
+                    number = parts[1]
+                    self.assertIn(f"https://srfi.schemers.org/srfi-{number}/", page)
+                    self.assertNotIn("Upstream specification excerpt", page)
+                    self.assertNotIn("No description extracted yet.", page)
 
 
 if __name__ == "__main__":

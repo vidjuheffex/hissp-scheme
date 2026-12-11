@@ -100,7 +100,10 @@ and colors.
 
 The compiler discovers the actual library exports; the reader supplies
 source signatures and binding origins. The existing guides and licensed
-snapshot of R7RS supply reference material. SRFI pages link to the official
+snapshot of R7RS supply reference material. The report's original TeX is
+stored in a compressed, hash-verified archive; normal builds never fetch
+standards. See the [snapshot maintenance instructions](../web/doc_sources/README.md).
+SRFI pages link to the official
 specifications and the matching sections of the library guide, where available.
 They list Ocotillo's exports rather than duplicating standard prose. The
 generated coverage and credits pages explain which entries have local or
@@ -124,8 +127,8 @@ Example blocks are displayed, not automatically evaluated. Add executable
 examples to the Scheme tests using SRFI 64. All exports are listed, even
 when their description is missing. Conditional and generated definitions,
 complex report markup and browser-specific availability still need more
-coverage. SRFI links require no network access to build. The JSON inventory is an internal
-build artifact, not a stable public metadata format.
+coverage. SRFI links require no network access to build. The JSON inventory
+is an internal build artifact, not a stable public metadata format.
 
 ## Continuous integration
 
