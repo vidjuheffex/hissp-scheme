@@ -1,5 +1,6 @@
-;; R7RS-large `(scheme division)`, adopting SRFI 141's integer divisions.
-;; Floor and truncate are the canonical `(scheme base)` procedures.
+;;> Implements the six SRFI 141 division families: floor, ceiling, truncate, round, euclidean and balanced. Floor and truncate retain the canonical \code{(scheme base)} bindings.
+;;>
+;;> Operands are exact integers or finite inexact integral floats. Complex numbers and non-integral rationals are rejected. Inexact operands generally produce inexact results, except an exact zero numerator whose result is provably unaffected. \code{balanced/} follows the half-open remainder range with directional tie behavior; \code{round/} breaks ties by an even quotient.
 (define-library (scheme division)
   (export floor/ floor-quotient floor-remainder
           ceiling/ ceiling-quotient ceiling-remainder
