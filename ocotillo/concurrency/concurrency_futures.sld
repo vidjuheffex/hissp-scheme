@@ -8,6 +8,8 @@
       future?
       (worker future-worker))
 
+    ;;> Start a future by running the thunk on a new SRFI 18 thread.
+    ;;> This requires desktop thread support.
     (define (spawn thunk)
       ;; The worker returns a procedure for either outcome. Polling can then
       ;; distinguish a pending future from any Scheme value or raised object.
@@ -18,22 +20,29 @@
       (unless (procedure? thunk) (error "spawn expects a thunk" thunk))
       (wrap-future (thread-start! (make-thread run))))
 
+    ;;> Evaluate a body asynchronously and return a future.
     (define-syntax async
       (syntax-rules ()
         ((_ first rest ...) (spawn (lambda () first rest ...)))))
 
+    ;;> Test whether a future has completed without blocking.
     (define (future-ready? f)
       (procedure? (thread-join! (future-worker f) 0 #f)))
 
+    ;;> Wait for a future and return its values, or raise its exception.
     (define (await f)
       ((thread-join! (future-worker f))))
 
+    ;;> Evaluate one expression asynchronously and return a future.
     (define-syntax future
       (syntax-rules ()
         ((_ expression) (spawn (lambda () expression)))))
+    ;;> Alias of \code{spawn}; accepts a thunk.
     (define make-future spawn)
+    ;;> Alias of \code{await}.
     (define touch await)
 
+    ;;> Wait for a list of futures in order; each future must yield one value.
     (define (await-all tasks)
       (unless (list? tasks) (error "await-all expects a proper list"))
       (map (lambda (task) (let-values (((value) (await task))) value))

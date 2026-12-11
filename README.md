@@ -8,6 +8,7 @@
 <p align="center">
   An R7RS Scheme that compiles to Python.
   <a href="https://vidjuheffex.github.io/ocotillo/">Try it in your browser.</a>
+  <a href="https://vidjuheffex.github.io/ocotillo/docs/">Documentation.</a>
 </p>
 
 ## What it is

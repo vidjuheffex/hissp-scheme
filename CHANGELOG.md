@@ -9,6 +9,11 @@ minor number and anything else raises the patch number.
 
 ## [Unreleased]
 
+### Added
+
+- Generate a searchable Scheme library reference and publish the existing guides
+  alongside the browser REPL, with a Docs link and the same visual styling.
+
 ## [0.5.5] - 2026-12-11
 
 ### Fixed

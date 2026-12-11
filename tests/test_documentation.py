@@ -1,0 +1,70 @@
+"""Documentation regression tests; no renderer or network required."""
+
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+from web.doc_inventory import preceding_comment
+from web.doc_specs import load_specs, verify_sources
+from web.build_docs import formals, guide_links, ROOT, SOURCES
+
+
+class DocumentationTests(unittest.TestCase):
+    def test_upstream_snapshots(self):
+        verify_sources()
+        specs = load_specs()
+        self.assertIn("(map proc list1 list2 ...)", specs["r7rs"]["map"]["signatures"])
+        self.assertEqual(len(specs[158]), 55)
+        self.assertEqual(len(specs[215]), 11)
+        self.assertIn("make-range-generator", specs[158])
+        self.assertIn("EMERGENCY", specs[215])
+
+    def test_source_helpers(self):
+        self.assertEqual(preceding_comment([";;> A", "  ;;> B", "(define x 1)"], 3), "A\nB")
+        self.assertEqual(preceding_comment([";;> Not adjacent", "", "(define x 1)"], 3), "")
+        self.assertEqual(formals("f", "args"), "(f . args)")
+        self.assertEqual(formals("f", "(a b . rest)"), "(f a b . rest)")
+        self.assertIn("https://github.com/", guide_links("[source](../README.md)"))
+        self.assertEqual(guide_links("[local](repl.md)"), "[local](repl.md)")
+
+    def test_original_chibi_scribble_suite(self):
+        with tempfile.TemporaryDirectory() as cache:
+            run = subprocess.run(
+                [sys.executable, "-m", "ocotillo", "--library-path", str(SOURCES),
+                 "--build-dir", cache, str(SOURCES / "run-scribble-tests.scm")],
+                cwd=ROOT, capture_output=True, text=True, timeout=120,
+            )
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertIn("TOTAL: 106 FAILURES: 0", run.stdout)
+
+    def test_generated_reference(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "manual"
+            run = subprocess.run(
+                [sys.executable, "-m", "web.build_docs", str(output), "--markdown-only"],
+                cwd=ROOT, capture_output=True, text=True, timeout=240,
+            )
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            self.assertTrue((output / "coverage.md").exists())
+            generator = (output / "reference" / "scheme_generator.md").read_text()
+            self.assertIn("make-range-generator", generator)
+            self.assertIn("Binding origin: <code>srfi158</code>", generator)
+            self.assertIn("Upstream specification excerpt", generator)
+            futures = (output / "reference" / "concurrency_futures.md").read_text()
+            self.assertIn("Wait for a future and return its values", futures)
+            self.assertIn("<code>await</code>", futures)
+            base = (output / "reference" / "scheme_base.md").read_text()
+            self.assertIn("<code>when</code>", base)
+            self.assertIn("**Syntax**", base)
+            self.assertTrue((output / "credits.md").exists())
+            inventory = json.loads((output / "inventory.json").read_text())
+            for lib in inventory["libraries"]:
+                page = (output / "reference" / (lib["module"] + ".md")).read_text()
+                self.assertEqual(page.count("\n## "), len(lib["exports"]))
+
+
+if __name__ == "__main__":
+    unittest.main()

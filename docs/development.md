@@ -80,6 +80,50 @@ only their selected dependencies before publishing the local snapshot.
 You can supply an independently verified index with `--index Akku-index.scm`.
 [Akku archive](https://archive.akkuscm.org/archive/)
 
+## Generating the documentation
+
+The browser build publishes the generated manual at `web/dist/docs/`, with
+a Docs link in the REPL header. To build just the manual, install the site's
+existing assets and run:
+
+```sh
+npm ci --prefix web
+uv run --locked python -m web.build_docs web/dist/docs
+```
+
+Add `--markdown-only` and use a scratch destination to inspect the generated
+Markdown and JSON inventory without MkDocs or npm assets. The renderer is
+pinned to MkDocs 1.6.1 and runs in an isolated uvx tool environment; its first
+use may download dependencies. No extra dependency is installed with the
+Ocotillo runtime. The theme uses the REPL's own stylesheet, local font, logo
+and colors.
+
+The compiler discovers the actual library exports; the reader supplies
+source signatures and binding origins. The existing guides and licensed
+snapshots of R7RS and SRFI 158/215 supply reference material. The generated
+coverage and credits pages show what was inherited and what is still missing.
+
+For an implementation-specific detail or Ocotillo extension, place a
+Chibi-style documentation comment immediately above the relevant definition:
+
+```scheme
+;;> Return the square of \var{x}.
+(define (square x) (* x x))
+```
+
+The unchanged Chibi Scribble parser runs under Ocotillo. The renderer
+supports `\var`, `\code`, `\bold`, `\italic`, `\emph`, `\codeblock` and
+`\example`; unsupported commands fail visibly. The same convention works
+for procedures, macros and named values. Scheme and Python docstrings
+provide a fallback. Standard excerpts and Ocotillo notes are separate.
+
+Example blocks are displayed, not automatically evaluated. Add executable
+examples to the Scheme tests using SRFI 64. All exports are listed, even
+when their description is missing. Conditional and generated definitions,
+complex report markup, other SRFI conventions, and browser-specific
+availability still need more coverage. The JSON inventory is an internal
+build artifact, not a stable public metadata format.
+
 ## Continuous integration
 
 GitHub Actions runs `make test` on Python 3.12, 3.13, and 3.14 and exercises

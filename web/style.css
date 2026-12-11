@@ -20,6 +20,8 @@ body { margin: 0; }
 header, main { width: min(78rem, calc(100% - 2.5rem)); margin-inline: auto; }
 header, .toolbar { display: flex; align-items: center; }
 header { justify-content: space-between; padding: 1.25rem 0; border-bottom: 1px solid #c8cec4; }
+.site-links { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: clamp(.6rem, 2vw, 1.25rem); }
+.site-links [aria-current] { font-weight: 600; }
 h1 { margin: 0; }
 h1 img { display: block; width: auto; height: 7rem; }
 a { color: inherit; text-underline-offset: .22em; }
@@ -102,4 +104,10 @@ button:disabled { opacity: .5; cursor: wait; }
   .transcript { height: clamp(12rem, 33svh, 24rem); }
   textarea { height: calc(2lh + .5rem); }
   .demo { flex-basis: 100%; }
+}
+
+@media (max-width: 30rem) {
+  header { gap: 1rem; }
+  header h1 img { height: 5rem; }
+  .site-links { font-size: .85rem; }
 }

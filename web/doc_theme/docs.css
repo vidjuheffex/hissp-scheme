@@ -1,7 +1,5 @@
 /* The shared REPL stylesheet supplies the font, colors, logo and page width.
    Only documentation layout and content-specific rules belong here. */
-.site-links { display: flex; flex-wrap: wrap; align-items: center; gap: 1.25rem; }
-.site-links [aria-current] { font-weight: 600; }
 .manual-layout {
   display: grid;
   grid-template-columns: minmax(12rem, 16rem) minmax(0, 1fr) minmax(10rem, 15rem);
@@ -32,7 +30,7 @@
   margin-bottom: .75rem;
   border-bottom: 1px solid #c8cec4;
 }
-.manual-search label, .manual-content label { font: 500 .85rem "Lexend Deca", system-ui, sans-serif; padding: 0; }
+.manual-search label, .manual-content label { color: inherit; font: 500 .85rem "Lexend Deca", system-ui, sans-serif; padding: 0; }
 .manual-search input, #mkdocs-search-query {
   min-width: 0;
   width: 100%;

@@ -10,6 +10,25 @@ try {
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto(process.argv[2]);
+  // The manual is static and works under a GitHub Pages project subpath.
+  const docs = await browser.newPage();
+  const docsLink = await page.getByRole("link", { name: "Docs", exact: true }).getAttribute("href");
+  assert.equal(docsLink, "./docs/");
+  const docsURL = new URL(docsLink, page.url());
+  assert.ok((await docs.goto(docsURL.href)).ok());
+  await docs.evaluate(() => document.fonts.ready.then(() => {}));
+  assert.equal(await docs.locator("body").evaluate(el => getComputedStyle(el).color), "rgb(29, 48, 42)");
+  assert.ok(await docs.evaluate(() =>
+    [...document.fonts].some(font => font.family.includes("Lexend Deca") && font.status === "loaded")
+  ));
+  await docs.getByRole("link", { name: "Browse the generated API reference" }).click();
+  await docs.locator(".manual-content").getByRole("link", { name: "(srfi 158)", exact: true }).click();
+  await docs.getByRole("heading", { name: "make-range-generator", exact: true }).waitFor();
+  assert.ok((await docs.request.get(new URL("search/search_index.json", docsURL).href)).ok());
+  await docs.getByRole("searchbox", { name: "Search documentation" }).fill("make-range-generator");
+  await docs.getByRole("button", { name: "Search", exact: true }).click();
+  await docs.locator("#mkdocs-search-results a").filter({ hasText: "make-range-generator" }).first().waitFor();
+  await docs.close();
   // Role locators skip hidden panels, so these follow whichever tab is selected.
   const input = page.getByRole("textbox", { name: "Scheme input" });
   const transcript = page.getByRole("log");
