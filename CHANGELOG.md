@@ -9,6 +9,8 @@ minor number and anything else raises the patch number.
 
 ## [Unreleased]
 
+## [0.5.11] - 2026-12-11
+
 ### Changed
 
 - License Ocotillo's original code under MIT instead of Apache-2.0.
@@ -304,7 +306,8 @@ First release.
 - The feature identifiers `ocotillo` and `ocotillo-0.1.0`, and
   `scheme-repl --version`.
 
-[Unreleased]: https://github.com/vidjuheffex/ocotillo/compare/v0.5.10...HEAD
+[Unreleased]: https://github.com/vidjuheffex/ocotillo/compare/v0.5.11...HEAD
+[0.5.11]: https://github.com/vidjuheffex/ocotillo/compare/v0.5.10...v0.5.11
 [0.5.10]: https://github.com/vidjuheffex/ocotillo/compare/v0.5.9...v0.5.10
 [0.5.9]: https://github.com/vidjuheffex/ocotillo/compare/v0.5.8...v0.5.9
 [0.5.8]: https://github.com/vidjuheffex/ocotillo/compare/v0.5.7...v0.5.8
