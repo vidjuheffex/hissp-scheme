@@ -9,6 +9,10 @@ minor number and anything else raises the patch number.
 
 ## [Unreleased]
 
+### Added
+
+- Implement adopted R7RS-large `(scheme box)` (SRFI 111) and `(scheme division)` (SRFI 141) libraries.
+
 ## [0.5.1] - 2026-12-10
 
 ### Added

@@ -14,8 +14,9 @@
 
 Ocotillo is a Scheme for the Python runtime. It has declarations for all
 sixteen R7RS-small libraries, hygienic macros, tail-call optimization, and
-a growing set of R7RS-large libraries: [R7RS status](docs/r7rs.md). A Scheme library is a Python module, so
-Scheme imports Python packages and Python imports Scheme libraries directly.
+a growing set of R7RS-large libraries: [R7RS status](docs/r7rs.md). A Scheme
+library is a Python module, so Scheme imports Python packages and Python
+imports Scheme libraries directly.
 
 ## How it works
 

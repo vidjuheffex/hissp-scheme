@@ -4,15 +4,18 @@ All sixteen R7RS-small library declarations are present. This is an import
 inventory, not a claim of full semantic conformance: escape-only continuations,
 tail-call gaps, and other limitations remain below.
 
-Eighteen adopted R7RS-large library names are available: `(scheme list)`,
-`(scheme comparator)`, `(scheme sort)`, `(scheme bitwise)`, `(scheme vector)`,
-and thirteen numeric-vector names, `(scheme vector base)` plus
-`(scheme vector TAG)` for `s8`, `u8`, `s16`, `u16`, `s32`, `u32`, `s64`, `u64`,
-`f32`, `f64`, `c64`, and `c128`. These are thin re-exports of SRFI 1, 128, 132,
-133, 151, and 160; availability is not conformance certification. Ordinary
-vectors hold arbitrary Scheme values; typed numeric vectors have separate
-libraries and storage. Other adopted targets remain unimplemented at their
-standard library names. See [Libraries](libraries.md) for the bundled
+Twenty adopted R7RS-large library names are available: `(scheme list)`,
+`(scheme comparator)`, `(scheme sort)`, `(scheme bitwise)`, `(scheme box)`,
+`(scheme division)`, `(scheme vector)`, and thirteen numeric-vector names,
+`(scheme vector base)` plus `(scheme vector TAG)` for `s8`, `u8`, `s16`, `u16`,
+`s32`, `u32`, `s64`, `u64`, `f32`, `f64`, `c64`, and `c128`. The box and division
+libraries implement SRFI 111 and 141; the other facades re-export SRFI 1, 128,
+132, 133, 151, and 160. Availability is not conformance certification. The
+integer-division implementation supports exact integers and finite inexact
+integral floats; this does not claim support for the full numeric tower.
+Ordinary vectors hold arbitrary Scheme values; typed numeric vectors have
+separate libraries and storage. Other adopted targets remain unimplemented at
+their standard library names. See [Libraries](libraries.md) for the bundled
 interfaces and their limitations.
 
 Yellow macro/syntax features have partial existing support through identifier

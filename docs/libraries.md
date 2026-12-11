@@ -5,15 +5,19 @@ conformance claims:
 
 - **R7RS-small:** declarations for all sixteen libraries are present;
   [semantic limitations remain](r7rs.md).
-- **Adopted R7RS-large libraries:** eighteen names are available: `(scheme list)`,
-  `(scheme comparator)`, `(scheme sort)`, `(scheme bitwise)`, `(scheme vector)`,
-  and the thirteen individual
-  `(scheme vector base/s8/u8/s16/u16/s32/u32/s64/u64/f32/f64/c64/c128)` names
-  are bundled as thin facades over SRFI 1, 128, 132, 133, 151, and 160.
-  Ordinary vectors hold arbitrary Scheme values; typed numeric vectors have
-  separate libraries and storage. Facade availability is not conformance
-  certification; semantic and reference-suite checks remain open. Other
-  adopted targets are not yet implemented at their standard library names.
+- **Adopted R7RS-large libraries:** twenty names are available: `(scheme list)`,
+  `(scheme comparator)`, `(scheme sort)`, `(scheme bitwise)`, `(scheme box)`,
+  `(scheme division)`, `(scheme vector)`, and the thirteen individual
+  `(scheme vector base/s8/u8/s16/u16/s32/u32/s64/u64/f32/f64/c64/c128)` names.
+  The box and division interfaces implement SRFI 111 and 141; the facades for
+  lists, comparators, sorting, bitwise operations, and vectors re-export SRFI
+  1, 128, 132, 151, 133, and 160 respectively. Ordinary vectors hold arbitrary
+  Scheme values; typed numeric vectors have separate libraries and storage.
+  `(scheme division)` covers SRFI 141's six integer-division families over
+  supported exact integers and inexact integral floats; it does not imply full
+  numeric-tower support. Availability is not conformance certification;
+  semantic and reference-suite checks remain open. Other adopted targets are
+  not yet implemented at their standard library names.
 - **Other bundled SRFIs:** available under their declared `(srfi ...)` names,
   with some partial implementations; bundling does not imply WG2 adoption.
 - **Ocotillo extensions:** `(scheme python)`, `(net fetch)`, and
@@ -29,6 +33,25 @@ aggregate `(srfi 160)` or `(srfi 211)` library. `(scheme vector)` re-exports
 ordinary-vector SRFI 133, not an aggregate of the thirteen SRFI-160 numeric
 facades. These facades do not claim full SRFI or R7RS-large conformance.
 Export availability and focused behavior checks are described below.
+
+## `(scheme box)` and `(scheme division)`
+
+`(scheme box)` provides SRFI 111's `box`, `box?`, `unbox`, and `set-box!`.
+Boxes are fresh mutable single-value records with distinct identity; mutation is
+visible through aliases. SRFI 111 does not require `#&` reader syntax, which
+this library does not add.
+
+`(scheme division)` provides SRFI 141's six three-procedure families:
+`floor`, `ceiling`, `truncate`, `round`, `euclidean`, and `balanced`, each with
+`/`, `-quotient`, and `-remainder` forms. Floor and truncate forms retain the
+canonical `(scheme base)` bindings. Operands supported here are exact integers
+and finite inexact integral floats; complex numbers and non-integral rationals
+are rejected. Inexact operands generally produce inexact results, except an
+exact zero numerator whose result is provably unaffected. `balanced/` follows
+SRFI 141's half-open remainder range, including its directional tie behavior;
+`round/` instead breaks ties by an even quotient. These implementations are
+availability and focused-behavior claims, not full numeric-tower support or
+conformance certification; upstream-suite verification remains open.
 
 ## Imports
 

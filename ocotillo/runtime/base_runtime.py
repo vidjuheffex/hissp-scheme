@@ -310,16 +310,29 @@ def _check_integer(value, who):
         raise TypeError(f"{who}: not an integer: {value!r}")
 
 
+def _division_inexact_like(result, n, m):
+    # SRFI 141 permits proving that inexactness cannot affect the result in
+    # the exact-zero/inexact-divisor case. Otherwise inexactness is contagious.
+    if (isinstance(n, float) or isinstance(m, float)) and not (
+        n.__class__ is int and int(n) == 0
+    ):
+        try:
+            return float(result)
+        except OverflowError:
+            return -math.inf if result < 0 else math.inf
+    return result
+
+
 def floor_quotient(n, m):
     _check_integer(n, "floor-quotient")
     _check_integer(m, "floor-quotient")
-    return _inexact_like(int(n) // int(m), n, m)
+    return _division_inexact_like(int(n) // int(m), n, m)
 
 
 def floor_remainder(n, m):
     _check_integer(n, "floor-remainder")
     _check_integer(m, "floor-remainder")
-    return _inexact_like(int(n) % int(m), n, m)
+    return _division_inexact_like(int(n) % int(m), n, m)
 
 
 def floor_slash(n, m):
@@ -333,16 +346,100 @@ def truncate_quotient(n, m):
     quotient = abs(n_int) // abs(m_int)
     if (n_int < 0) != (m_int < 0):
         quotient = -quotient
-    return _inexact_like(quotient, n, m)
+    return _division_inexact_like(quotient, n, m)
 
 
 def truncate_remainder(n, m):
-    quotient = truncate_quotient(n, m)
-    return _inexact_like(int(n) - int(m) * int(quotient), n, m)
+    quotient = truncate_quotient(int(n), int(m))
+    return _division_inexact_like(int(n) - int(m) * quotient, n, m)
 
 
 def truncate_slash(n, m):
     return control_runtime.values(truncate_quotient(n, m), truncate_remainder(n, m))
+
+
+def _division_operands(n, m, who):
+    _check_integer(n, who)
+    _check_integer(m, who)
+    n_int, m_int = int(n), int(m)
+    if m_int == 0:
+        raise ZeroDivisionError(f"{who}: division by zero")
+    return n_int, m_int
+
+
+def ceiling_quotient(n, m):
+    n_int, m_int = _division_operands(n, m, "ceiling-quotient")
+    return _division_inexact_like(-((-n_int) // m_int), n, m)
+
+
+def ceiling_remainder(n, m):
+    quotient = ceiling_quotient(n, m)
+    return _division_inexact_like(int(n) - int(m) * int(quotient), n, m)
+
+
+def ceiling_slash(n, m):
+    return control_runtime.values(ceiling_quotient(n, m), ceiling_remainder(n, m))
+
+
+def round_quotient(n, m):
+    n_int, m_int = _division_operands(n, m, "round-quotient")
+    magnitude, remainder = divmod(abs(n_int), abs(m_int))
+    twice = 2 * remainder
+    if twice > abs(m_int) or (twice == abs(m_int) and magnitude % 2):
+        magnitude += 1
+    quotient = -magnitude if (n_int < 0) != (m_int < 0) else magnitude
+    return _division_inexact_like(quotient, n, m)
+
+
+def round_remainder(n, m):
+    quotient = round_quotient(n, m)
+    return _division_inexact_like(int(n) - int(m) * int(quotient), n, m)
+
+
+def round_slash(n, m):
+    return control_runtime.values(round_quotient(n, m), round_remainder(n, m))
+
+
+def euclidean_quotient(n, m):
+    n_int, m_int = _division_operands(n, m, "euclidean-quotient")
+    magnitude = abs(m_int)
+    quotient = n_int // magnitude
+    if m_int < 0:
+        quotient = -quotient
+    return _division_inexact_like(quotient, n, m)
+
+
+def euclidean_remainder(n, m):
+    quotient = euclidean_quotient(n, m)
+    return _division_inexact_like(int(n) - int(m) * int(quotient), n, m)
+
+
+def euclidean_slash(n, m):
+    return control_runtime.values(euclidean_quotient(n, m), euclidean_remainder(n, m))
+
+
+def balanced_quotient(n, m):
+    n_int, m_int = _division_operands(n, m, "balanced-quotient")
+    # Choose a quotient that puts the remainder in SRFI 141's half-open
+    # balanced interval, not the ties-to-even rule of `round/`.
+    magnitude, remainder = divmod(abs(n_int), abs(m_int))
+    twice = 2 * remainder
+    quotient_negative = (n_int < 0) != (m_int < 0)
+    if twice > abs(m_int) or (
+        twice == abs(m_int) and quotient_negative == (m_int < 0)
+    ):
+        magnitude += 1
+    quotient = -magnitude if quotient_negative else magnitude
+    return _division_inexact_like(quotient, n, m)
+
+
+def balanced_remainder(n, m):
+    quotient = balanced_quotient(n, m)
+    return _division_inexact_like(int(n) - int(m) * int(quotient), n, m)
+
+
+def balanced_slash(n, m):
+    return control_runtime.values(balanced_quotient(n, m), balanced_remainder(n, m))
 
 
 def gcd(*args):
