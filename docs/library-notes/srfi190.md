@@ -22,5 +22,5 @@ innermost generator's wherever it's written in the body, also in a procedure
 or a macro use there. Anywhere else it's a syntax error, and so is assigning
 it. A variable named `yield` hides it as it would any keyword. The body runs
 as a procedure given to `make-coroutine-generator` does, on a thread of its
-own or in the browser on a stack of its own, so what's said of that above
-holds here.
+own or in the browser on a stack of its own. See the [SRFI 158 implementation
+notes](srfi158.md) for details.

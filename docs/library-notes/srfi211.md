@@ -41,7 +41,7 @@ The others (`syntax-case`, `with-ellipsis`, `syntactic-closures`,
 `implicit-renaming`, `define-macro`, `presyntax`) and the library
 `(srfi 211)` that gathers them aren't provided. `cond-expand` with
 `(library (srfi 211 syntax-case))` is false, and there is no `srfi-211`
-feature. The syntax parameters are those of `(srfi 139)`, above.
+feature. See [(srfi 139)](srfi139.md) for syntax parameters.
 
 `identifier-syntax` makes a keyword that stands for an expression wherever
 it's written alone. With two clauses it also says what `set!` of it does,
