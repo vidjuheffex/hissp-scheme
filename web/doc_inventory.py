@@ -48,13 +48,23 @@ def definitions(path, *, fold_case=False, seen=None):
             return
         head = symbol(form.car)
         if head not in {
-            "define-library", "begin", "define", "define-syntax",
+            "define-library", "begin", "define", "define-syntax", "define-syntax-parameter",
             "include", "include-ci", "include-library-declarations",
         }:
             return
         args = list_items(form.cdr)
-        if head in {"define-library", "begin"}:
-            for child in args[1:] if head == "define-library" else args:
+        if head == "define-library":
+            location = reader.location(form)
+            if location and (comment := preceding_comment(lines, location[0])):
+                # Library declarations are keyed by their actual import name,
+                # distinct from the string keys of their individual bindings.
+                name = tuple(part.name if isinstance(part, Symbol) else part
+                             for part in list_items(args[0]))
+                result[name] = {"scribble": comment}
+            for child in args[1:]:
+                visit(child)
+        elif head == "begin":
+            for child in args:
                 visit(child)
         elif head in {"include", "include-ci", "include-library-declarations"}:
             for filename in args:
@@ -75,7 +85,7 @@ def definitions(path, *, fold_case=False, seen=None):
             }
             if comment := preceding_comment(lines, line):
                 record["scribble"] = comment
-            if head == "define-syntax":
+            if head in {"define-syntax", "define-syntax-parameter"}:
                 if len(args) > 1 and isinstance(args[1], Pair) and symbol(args[1].car) == "syntax-rules":
                     rules = list_items(args[1].cdr)
                     start = 2 if rules and isinstance(rules[0], Symbol) else 1
@@ -174,6 +184,7 @@ def extract():
         result.append({
             "library": lib, "module": module.__name__,
             "source": path.relative_to(ocotillo.package_dir().parent).as_posix(),
+            **source_defs.get(module.__name__, {}).get(tuple(lib), {}),
             "exports": sorted(records, key=lambda row: (row["name"], row["kind"])),
         })
     return sorted(result, key=lambda item: tuple(map(str, item["library"])))

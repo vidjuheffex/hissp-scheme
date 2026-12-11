@@ -66,6 +66,11 @@ def render_scribble(markup, parse):
             if name in {"bold", "italic", "emph"}:
                 element = "strong" if name == "bold" else "em"
                 return f"<{element}>" + "".join(map(render, args)) + f"</{element}>"
+            if name == "hyperlink" and len(args) >= 2 and string_q(args[0]):
+                url = str(args[0])
+                if not url.startswith(("https://", "http://")):
+                    raise ValueError("Scribble hyperlink must use HTTP(S)")
+                return f'<a href="{html.escape(url, quote=True)}">' + "".join(map(render, args[1:])) + "</a>"
             if name in {"example", "codeblock"}:
                 return block("".join(str(arg) if string_q(arg) else source(arg) + "\n" for arg in args))
             raise ValueError(f"Unsupported Scribble command: {name}")
@@ -95,14 +100,13 @@ def reference_module(library):
     return f"srfi{parts[1]}" if parts[0] == "srfi" else library["module"]
 
 
-def read_notes():
-    notes = {}
-    for path in (ROOT / "docs" / "library-notes").glob("*.md"):
+def read_guides():
+    """Optional long-form tutorials, not per-binding implementation metadata."""
+    guides = {}
+    for path in (ROOT / "docs" / "library-guides").glob("*.md"):
         text = path.read_text(encoding="utf-8")
-        # Source notes have a title for GitHub readers; the reference supplies
-        # the page title and section heading.
-        notes[path.stem] = text.partition("\n")[2].strip()
-    return notes
+        guides[path.stem] = text.partition("\n")[2].strip()
+    return guides
 
 
 def render_exports(library, specs, parse, coverage, *, heading, namespace=""):
@@ -150,7 +154,7 @@ def render_exports(library, specs, parse, coverage, *, heading, namespace=""):
     return lines
 
 
-def render_reference(libraries_in_page, specs, parse, coverage, notes, srfi_pages):
+def render_reference(libraries_in_page, specs, parse, coverage, guides, srfi_pages):
     first = libraries_in_page[0]
     parts = first["library"]
     module = reference_module(first)
@@ -168,8 +172,10 @@ def render_reference(libraries_in_page, specs, parse, coverage, notes, srfi_page
         for lib in libraries_in_page:
             lines.append(f"- [{library_name(lib['library'])}](#{lib['module']})")
         lines.append("")
-    if module in notes:
-        lines.extend(["## Implementation notes", "", notes[module], ""])
+    if not multi and first.get("scribble"):
+        lines.extend(["## Implementation notes", "", render_scribble(first["scribble"], parse), ""])
+    if module in guides:
+        lines.extend(["## Guide", "", guides[module], ""])
     if parts[0] != "srfi" and spec_key in srfi_pages:
         lines.extend([f"[SRFI {spec_key} implementation notes](srfi{spec_key}.md)", ""])
     if not multi:
@@ -181,6 +187,8 @@ def render_reference(libraries_in_page, specs, parse, coverage, notes, srfi_page
             lines.extend([f"## {code(name)} {{#{lib['module']}}}", "",
                           block(f"(import {name})"),
                           f"[Library source]({BLOB}{lib['source']})", ""])
+            if lib.get("scribble"):
+                lines.extend([render_scribble(lib["scribble"], parse), ""])
             lines.extend(render_exports(
                 lib, specs, parse, coverage, heading="###", namespace=lib["module"] + "-"
             ))
@@ -188,10 +196,13 @@ def render_reference(libraries_in_page, specs, parse, coverage, notes, srfi_page
 
 
 def guide_links(text):
-    # GitHub readers follow the tracked notes. The built site points to the
-    # corresponding canonical generated reference, rather than copying notes.
-    text = re.sub(r"\]\(library-notes/([a-z0-9_]+)\.md\)", r"](reference/\1.md)", text)
-    text = text.replace("](library-notes/)", "](reference/index.md)")
+    # In tracked Markdown, reference links work on GitHub too. In the
+    # generated manual resolve the same links against the current build.
+    prefix = "https://vidjuheffex.github.io/ocotillo/docs/reference/"
+    text = re.sub(
+        r"\]\(" + re.escape(prefix) + r"([a-z0-9_]*)/?\)",
+        lambda m: "](reference/" + (m[1] or "index") + ".md)", text,
+    )
     return re.sub(r"\]\(\.\./([^)\s]+)\)", lambda m: "](" + BLOB + m[1] + ")", text)
 
 
@@ -209,9 +220,9 @@ def group(library):
 def prepare(directory):
     verify_sources()
     specs = load_specs()
-    notes = read_notes()
+    guides = read_guides()
     directory.mkdir(parents=True, exist_ok=True)
-    copytree(ROOT / "docs", directory, dirs_exist_ok=True, ignore=ignore_patterns("library-notes"))
+    copytree(ROOT / "docs", directory, dirs_exist_ok=True, ignore=ignore_patterns("library-guides"))
     for guide in directory.glob("*.md"):
         guide.write_text(guide_links(guide.read_text(encoding="utf-8")), encoding="utf-8")
     reference = directory / "reference"
@@ -235,7 +246,7 @@ def prepare(directory):
             label = f"SRFI {parts[1]}" if len(members) > 1 else library_name(parts)
             filename = module + ".md"
             (reference / filename).write_text(
-                render_reference(members, specs, parse, coverage, notes, srfi_pages),
+                render_reference(members, specs, parse, coverage, guides, srfi_pages),
                 encoding="utf-8",
             )
             pages[group(parts)].append({label: "reference/" + filename})

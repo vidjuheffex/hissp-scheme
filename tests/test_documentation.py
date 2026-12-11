@@ -7,7 +7,7 @@ import sys
 import tempfile
 import unittest
 
-from web.doc_inventory import preceding_comment
+from web.doc_inventory import definitions, preceding_comment
 from web.doc_specs import REPORT_ARCHIVE, load_specs, standard, verify_sources
 from web.build_docs import formals, guide_links, reference_module, ROOT, SOURCES
 
@@ -31,8 +31,11 @@ class DocumentationTests(unittest.TestCase):
         self.assertEqual(formals("f", "(a b . rest)"), "(f a b . rest)")
         self.assertIn("https://github.com/", guide_links("[source](../README.md)"))
         self.assertEqual(guide_links("[local](repl.md)"), "[local](repl.md)")
-        self.assertEqual(guide_links("[notes](library-notes/srfi158.md)"),
+        self.assertEqual(guide_links("[notes](https://vidjuheffex.github.io/ocotillo/docs/reference/srfi158/)"),
                          "[notes](reference/srfi158.md)")
+        metadata = definitions(ROOT / "ocotillo" / "srfi" / "srfi18.sld")
+        self.assertIn("CPython", metadata[("srfi", 18)]["scribble"])
+        self.assertIn("NotImplementedError", metadata["thread-terminate!"]["scribble"])
 
     def test_original_chibi_scribble_suite(self):
         with tempfile.TemporaryDirectory() as cache:
@@ -97,6 +100,12 @@ class DocumentationTests(unittest.TestCase):
                 for lib in members:
                     self.assertIn("{#" + lib["module"] + "}", page)
             self.assertFalse((output / "library-notes").exists())
+            self.assertFalse((output / "library-guides").exists())
+            srfi18 = next(lib for lib in inventory["libraries"] if lib["library"] == ["srfi", 18])
+            self.assertIn("CPython", srfi18["scribble"])
+            self.assertIn("NotImplementedError", next(row for row in srfi18["exports"]
+                                                       if row["name"] == "thread-terminate!")["scribble"])
+            self.assertFalse((ROOT / "docs" / "library-notes").exists())
             guide = (output / "libraries.md").read_text()
             self.assertNotIn("### SRFI 158", guide)
             self.assertIn("reference/index.md", guide)
