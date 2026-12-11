@@ -1,0 +1,93 @@
+name: Temporary SRFI 135 and 152 independent validation
+on:
+  push:
+    branches: [experiment/srfi-135-152-reference]
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.12", "3.13", "3.14"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
+        with:
+          version: latest-known
+          require-checksums: true
+          python-version: ${{ matrix.python }}
+      - name: Validate Unicode word boundaries
+        run: |
+          uv run --locked python - <<'PY'
+          import unicodedata
+          from urllib.request import urlopen
+          from ocotillo.runtime.unicode_word_break import word_boundaries
+          version = unicodedata.unidata_version
+          url = f"https://raw.githubusercontent.com/unicode-org/unicodetools/main/unicodetools/data/ucd/{version}/auxiliary/WordBreakTest.txt"
+          with urlopen(url, timeout=30) as response:
+              lines = response.read().decode("utf-8").splitlines()
+          failures = []
+          count = 0
+          for line in lines:
+              parts = line.split("#", 1)[0].split()
+              if not parts:
+                  continue
+              count += 1
+              chars, expected = [], []
+              for part in parts:
+                  if part == "÷":
+                      expected.append(len(chars))
+                  elif part != "×":
+                      chars.append(chr(int(part, 16)))
+              actual = list(word_boundaries("".join(chars)))
+              if actual != expected:
+                  failures.append((line, actual, expected))
+          print(version, count, "word-break examples;", len(failures), "failures")
+          for failure in failures[:30]:
+              print(repr(failure))
+          assert not failures
+          PY
+      - name: Run upstream SRFI 152 reference tests
+        if: always()
+        run: |
+          uv run --locked python - <<'PY'
+          import hashlib
+          from urllib.request import urlopen
+          from ocotillo.lang.module import Session
+          from ocotillo.runtime import srfi64_runtime as rt
+          url = "https://raw.githubusercontent.com/scheme-requests-for-implementation/srfi-152/3462b35128183398d7615865790ef9e99b44f9f0/chibi-test.scm"
+          with urlopen(url, timeout=30) as response:
+              source = response.read()
+          assert hashlib.sha1(f"blob {len(source)}\0".encode() + source).hexdigest() == "25b554d1ddd4e6f3b0925f0de3db7c38bdd5656c"
+          tests = source.decode("utf-8")
+          # Use standard library spelling and remove the conflicting base map.
+          tests = tests.replace("(srfi-152)", "(srfi 152)", 1)
+          tests = tests.replace("(except (scheme base)\n", "(except (scheme base) string-map\n", 1)
+          session = Session()
+          session.run(tests)
+          import srfi64
+          print("SRFI 152 passes:", srfi64.test__pass__count, "failures:", srfi64.test__fail__count)
+          assert srfi64.test__fail__count == 0
+          PY
+      - name: Run upstream SRFI 135 reference tests
+        if: always()
+        run: |
+          uv run --locked python - <<'PY'
+          import hashlib
+          from urllib.request import urlopen
+          from ocotillo.lang.module import Session
+          url = "https://raw.githubusercontent.com/scheme-requests-for-implementation/srfi-135/c1be1985306a95b9328cf18c200b63c7ff697247/texts-test.sps"
+          with urlopen(url, timeout=30) as response:
+              source = response.read()
+          assert hashlib.sha1(f"blob {len(source)}\0".encode() + source).hexdigest() == "6bc11e14319ee0472e34bdc8e8c070de9af8d60f"
+          tests = source.decode("utf-8")
+          # The original harness only prints failures; make them fail CI.
+          tests = tests.replace('(writeln "Error: test failed: " token)', '(error "Upstream SRFI 135 test failed" token current-test)', 1)
+          Session().run(tests)
+          print("Original SRFI 135 suite passed.")
+          PY
