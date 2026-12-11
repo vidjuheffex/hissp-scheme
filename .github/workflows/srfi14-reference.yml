@@ -1,0 +1,76 @@
+name: Temporary SRFI 14 independent validation
+on:
+  push:
+    branches: [experiment/srfi-14-reference]
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.12", "3.13", "3.14"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
+        with:
+          version: latest-known
+          require-checksums: true
+          python-version: ${{ matrix.python }}
+      - name: Run original regression suite and verify Unicode properties
+        run: |
+          uv run --locked python - <<'PY'
+          import hashlib
+          import unicodedata
+          from urllib.request import urlopen
+          from ocotillo.lang.module import Session
+          from ocotillo.runtime import srfi14_runtime as rt
+
+          def download(url):
+              with urlopen(url, timeout=30) as response:
+                  return response.read()
+
+          source = download("https://raw.githubusercontent.com/scheme-requests-for-implementation/srfi-14/d6e98129d1e075c03bfe4dcb30e1b5847727e26e/srfi-14-tests.scm")
+          assert hashlib.sha1(f"blob {len(source)}\0".encode() + source).hexdigest() == "b6c4f6c78b02ed6420b9af9963a2bfb18cca92b9"
+          # The original reference suite assumes the Latin-1 digit set.
+          # Restrict the one base-set fixture to ASCII; leave the other tests intact.
+          tests = source.decode("utf-8")
+          before = "char-set:digit))\n\n (char-set="
+          assert tests.count(before) == 1
+          tests = tests.replace(before, "(char-set-intersection char-set:digit char-set:ascii)))\n\n (char-set=")
+          session = Session()
+          session.run("(import (scheme base) (scheme char) (srfi 14))")
+          session.run(tests)
+          print("Original SRFI 14 regression suite passed (one Latin-1 assumption adapted).", flush=True)
+
+          version = unicodedata.unidata_version
+          root = f"https://raw.githubusercontent.com/unicode-org/unicodetools/main/unicodetools/data/ucd/{version}"
+          def properties(filename, requested):
+              result = {name: [] for name in requested}
+              for line in download(f"{root}/{filename}").decode("utf-8").splitlines():
+                  fields = line.split("#", 1)[0].strip().split(";")
+                  if len(fields) < 2:
+                      continue
+                  span, name = (field.strip() for field in fields[:2])
+                  if name not in result:
+                      continue
+                  endpoints = span.split("..")
+                  lo, hi = int(endpoints[0], 16), int(endpoints[-1], 16) + 1
+                  result[name].append((lo, hi))
+              return {name: rt._from_sorted(code for lo, hi in spans for code in range(lo, hi)) for name, spans in result.items()}
+
+          derived = properties("DerivedCoreProperties.txt", {"Alphabetic", "Uppercase", "Lowercase"})
+          props = properties("PropList.txt", {"White_Space"})
+          for name, actual, expected in (
+              ("Alphabetic", rt.LETTER, derived["Alphabetic"]),
+              ("Uppercase", rt.UPPER_CASE, derived["Uppercase"]),
+              ("Lowercase", rt.LOWER_CASE, derived["Lowercase"]),
+              ("White_Space", rt.WHITESPACE, props["White_Space"]),
+          ):
+              assert rt.char_set_eq(actual, expected), (name, rt.char_set_size(actual), rt.char_set_size(expected))
+              print(version, name, rt.char_set_size(actual), "matches UCD", flush=True)
+          PY
