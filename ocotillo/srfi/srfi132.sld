@@ -1,10 +1,4 @@
-;; SRFI-132: Sort libraries.
-;;
-;; Sorting uses Python's stable Timsort, so the `stable` variants are the same
-;; procedures as the plain ones. Optional start/end arguments are handled by
-;; `ocotillo.runtime.srfi132_runtime`; this library owns the Scheme names and
-;; the default `mean` for median finding, which must use Scheme arithmetic.
-
+;;> Sorting uses Python's stable Timsort through \code{ocotillo.runtime.srfi132_runtime}; the stable variants are aliases of the ordinary sorts. Destructive vector sorts take the comparator first, then the vector and optional start/end bounds. The default median mean uses Scheme arithmetic. \code{(scheme sort)} re-exports this interface.
 (define-library (srfi 132)
   (export list-sorted?
           vector-sorted?
@@ -70,14 +64,18 @@
     (define (default-mean a b)
       (/ (+ a b) 2))
 
+    ;;> Uses deterministic median-of-medians selection with worst-case linear comparator work.
     (define (vector-find-median less vector knil . maybe-mean)
       (rt-vector-find-median less vector knil
                              (if (null? maybe-mean) default-mean (car maybe-mean))))
 
+    ;;> Sorts the input; time complexity is O(n log n).
     (define (vector-find-median! less vector knil . maybe-mean)
       (rt-vector-find-median-bang less vector knil
                                   (if (null? maybe-mean) default-mean (car maybe-mean))))
 
+    ;;> Uses deterministic median-of-medians selection with worst-case linear comparator work.
     (define vector-select! rt-vector-select-bang)
 
+    ;;> Uses deterministic median-of-medians selection with worst-case linear comparator work.
     (define vector-separate! rt-vector-separate-bang)))

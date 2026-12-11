@@ -1,3 +1,6 @@
+;;> Bitwise operations use arbitrary-width exact integers. \code{(scheme bitwise)} re-exports these bindings without additional implementation or state. For example, \code{(bit-field #x1234 4 12)} returns \code{#x23}, and \code{(bit-count -1)} returns zero.
+;;>
+;;> \code{bit-field-reverse} reverses every bit in the selected fixed-width field, including leading zeros, leaving bits outside it unchanged. For example, \code{(bit-field-reverse 6 0 3)} returns \code{3}.
 (define-library (srfi 151)
   (export bitwise-not bitwise-and bitwise-ior bitwise-xor bitwise-eqv
           bitwise-nand bitwise-nor bitwise-andc1 bitwise-andc2 bitwise-orc1
