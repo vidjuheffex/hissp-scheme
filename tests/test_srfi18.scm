@@ -167,3 +167,77 @@
     (thread-start! worker)
     (test-equal "inherited value is already converted" 11 (thread-join! worker))
     (test-equal "converter is not rerun in worker" 2 (vector-ref conversions 0))))
+
+(test-group "SRFI 18 exception-handler isolation"
+  (let* ((reason (list 'worker-failure))
+         (creator-calls (vector 0))
+         (starter-calls (vector 0))
+         (worker
+           (with-exception-handler
+             (lambda (obj)
+               (vector-set! creator-calls 0 (+ 1 (vector-ref creator-calls 0)))
+               'creator-handled)
+             (lambda ()
+               (make-thread (lambda () (raise reason)))))))
+    (with-exception-handler
+      (lambda (obj)
+        (vector-set! starter-calls 0 (+ 1 (vector-ref starter-calls 0)))
+        'starter-handled)
+      (lambda () (thread-start! worker)))
+    (let ((outcome (guard (e (else e))
+                     (thread-join! worker 5 'timeout))))
+      (test-assert "unhandled worker exception reaches joiner"
+        (uncaught-exception? outcome))
+      (test-eq "joiner receives original raised object" reason
+        (and (uncaught-exception? outcome)
+             (uncaught-exception-reason outcome))))
+    (test-equal "creator handler is not inherited" 0 (vector-ref creator-calls 0))
+    (test-equal "starter handler is not inherited" 0 (vector-ref starter-calls 0)))
+
+  (let* ((reason (list 'guarded-worker-failure))
+         (worker (guard (e (else 'unexpected))
+                   (make-thread (lambda () (raise reason))))))
+    (thread-start! worker)
+    (let ((outcome (guard (e (else e))
+                     (thread-join! worker 5 'timeout))))
+      (test-assert "worker does not inherit creator's guard"
+        (uncaught-exception? outcome))
+      (test-eq "creator guard cannot replace worker's exception reason" reason
+        (and (uncaught-exception? outcome)
+             (uncaught-exception-reason outcome)))))
+
+  (let* ((reason (list 'initial-handler-failure))
+         (worker
+           (with-exception-handler
+             (lambda (obj) 'creator-handled)
+             (lambda ()
+               (make-thread
+                 (lambda () ((current-exception-handler) reason)))))))
+    (thread-start! worker)
+    (let ((outcome (guard (e (else e))
+                     (thread-join! worker 5 'timeout))))
+      (test-assert "current-exception-handler is the worker's initial handler"
+        (uncaught-exception? outcome))
+      (test-eq "direct initial handler call preserves original reason" reason
+        (and (uncaught-exception? outcome)
+             (uncaught-exception-reason outcome)))))
+
+  (let ((worker
+          (thread-start!
+            (make-thread
+              (lambda ()
+                (with-exception-handler
+                  (lambda (obj) (list 'worker-handled obj))
+                  (lambda () (raise 'local-failure))))))))
+    (test-equal "worker's locally installed handler still works"
+      '(worker-handled local-failure)
+      (thread-join! worker 5 'timeout)))
+
+  (test-eq "creating a thread leaves the creator's own handler installed"
+    'creator-handled
+    (with-exception-handler
+      (lambda (obj) 'creator-handled)
+      (lambda ()
+        (let ((worker (thread-start! (make-thread (lambda () 'ok)))))
+          (thread-join! worker 5 'timeout)
+          (raise 'parent-failure))))))
