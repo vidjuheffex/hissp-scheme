@@ -315,8 +315,7 @@ imports, emitted/cached loading and focused edge cases; the upstream SRFI-133
 suite has not been run. Existing base procedures retain their generally
 permissive argument checking (except `vector-copy!` now checks bounds to avoid
 resizing a vector); new operations diagnose common range/type errors, not
-all erroneous callback behavior. No full-conformance or actual browser-run
-claim is made by this implementation.
+all erroneous callback behavior.
 
 ### SRFI 139
 
