@@ -9,6 +9,11 @@ minor number and anything else raises the patch number.
 
 ## [Unreleased]
 
+### Added
+
+- Add optional timeouts and fallback values to `await` and `touch`.
+  Timing out does not cancel the future.
+
 ## [0.5.9] - 2026-12-11
 
 ### Fixed
