@@ -9,6 +9,11 @@ minor number and anything else raises the patch number.
 
 ## [Unreleased]
 
+### Changed
+
+- License Ocotillo's original code under MIT instead of Apache-2.0.
+  Preserve third-party notices and the licenses of previous releases.
+
 ## [0.5.10] - 2026-12-11
 
 ### Added
