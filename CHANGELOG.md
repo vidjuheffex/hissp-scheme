@@ -9,6 +9,12 @@ minor number and anything else raises the patch number.
 
 ## [Unreleased]
 
+### Added
+
+- Add Gauche-compatible `future-get` and `future-done?` aliases and optional
+  timeouts and fallback values to `await`, `touch`, and `future-get`.
+  Timing out does not cancel the future.
+
 ### Fixed
 
 - Inherit active parameter bindings when creating SRFI 18 threads, including

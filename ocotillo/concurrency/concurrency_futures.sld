@@ -3,14 +3,17 @@
 ;;> and related to
 ;;> \hyperlink["https://www.practical-scheme.net/gauche/man/gauche-refe/Futures.html"]{Gauche's control.future}.
 ;;> The Guile-style interface provides \code{future}, \code{make-future},
-;;> \code{future?}, and \code{touch}. Ocotillo adds \code{async},
-;;> \code{spawn}, \code{await}, \code{await-all}, and \code{future-ready?}.
+;;> \code{future?}, and \code{touch}; the Gauche-style names are
+;;> \code{future-get} and \code{future-done?}. Ocotillo also provides
+;;> \code{async}, \code{spawn}, \code{await}, \code{await-all}, and
+;;> \code{future-ready?}.
 ;;>
 ;;> Unlike Guile's worker pool, Ocotillo uses an SRFI 18 thread per
 ;;> future. The default scheduling policy is \code{'eager}; the worker
 ;;> becomes runnable before the future is returned. With \code{'lazy},
 ;;> execution is deferred until the future is demanded by \code{await},
-;;> \code{touch}, or \code{await-all}. Polling does not start a future.
+;;> \code{touch}, \code{future-get}, or \code{await-all}. Polling does not
+;;> start a future.
 ;;> Both policies inherit the active parameter bindings at creation time,
 ;;> not from the thread that later awaits the result.
 ;;>
@@ -24,10 +27,12 @@
 ;;> (future-ready? lazy-job) ; => #t
 ;;> }
 (define-library (concurrency futures)
-  (export future make-future future? touch async spawn await await-all future-ready?)
+  (export future make-future future? touch async spawn await await-all
+          future-ready? future-get future-done?)
   (import (scheme base)
+          (only (scheme inexact) finite?)
           (only (srfi 18) make-thread thread-start! thread-join!
-                          make-mutex mutex-lock! mutex-unlock!))
+                          make-mutex mutex-lock! mutex-unlock! time?))
   (begin
     (define-record-type <future>
       (wrap-future worker lock started?)
@@ -79,12 +84,38 @@
     (define (future-ready? f)
       (procedure? (thread-join! (future-worker f) 0 #f)))
 
+    ;;> Gauche-style alias of \code{future-ready?}.
+    (define future-done? future-ready?)
+
+    (define (wait-timeout value)
+      (cond ((eq? value #f) #f)
+            ((time? value) value)
+            ((and (real? value) (finite? value) (>= value 0))
+             (inexact value))
+            (else (error "invalid future timeout" value))))
+
     ;;> Wait for a future and return its values, or raise its exception.
-    ;;> Starts a lazy future if necessary. Repeated calls observe the same
-    ;;> outcome; polling with \code{future-ready?} is not required.
-    (define (await f)
-      (ensure-started! f)
-      ((thread-join! (future-worker f))))
+    ;;> Optional arguments are timeout and timeout-value. Timeout is a
+    ;;> nonnegative finite real number of seconds, an absolute SRFI 18
+    ;;> time object, or \code{#f} (wait indefinitely). On expiration the
+    ;;> timeout-value (default \code{#f}) is returned, without cancelling
+    ;;> the computation. A timed wait starts a lazy future, even with a
+    ;;> zero timeout. Polling with \code{future-ready?} does not.
+    ;;> Completed outcomes are retained for subsequent calls.
+    (define (await f . options)
+      (when (and (pair? options) (pair? (cdr options))
+                 (pair? (cddr options)))
+        (error "await expects at most two optional arguments" options))
+      (let ((timeout (wait-timeout (if (null? options) #f (car options))))
+            (fallback (if (and (pair? options) (pair? (cdr options)))
+                          (cadr options)
+                          #f)))
+        (ensure-started! f)
+        ;; Every worker outcome is wrapped in a procedure. A private #f
+        ;; sentinel distinguishes timeout even if the user's fallback or
+        ;; successful result is itself a procedure or #f.
+        (let ((outcome (thread-join! (future-worker f) timeout #f)))
+          (if outcome (outcome) fallback))))
 
     ;;> Evaluate one expression asynchronously and return a future.
     ;;> Accepts an optional scheduling expression, evaluated by the caller.
@@ -94,8 +125,10 @@
         ((_ expression scheduling) (spawn (lambda () expression) scheduling))))
     ;;> Alias of \code{spawn}; accepts a thunk and optional scheduling policy.
     (define make-future spawn)
-    ;;> Alias of \code{await}.
+    ;;> Alias of \code{await}, including its optional timeout arguments.
     (define touch await)
+    ;;> Gauche-style alias of \code{await}.
+    (define future-get await)
 
     ;;> Start all lazy futures in a proper list, then collect the results in
     ;;> list order. Each future must yield one value. A failed future raises

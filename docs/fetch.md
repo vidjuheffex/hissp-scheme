@@ -183,7 +183,8 @@ behaviors, including credential removal when the origin changes.
 The call and subsequent port reads are synchronous. With `(concurrency futures)`,
 `(async (response-json (fetch url)))` runs both on a new SRFI 18 thread.
 Use `await` to retrieve the result; polling with `future-ready?` is optional
-and useful in frame callbacks or GUI event loops.
+and useful in frame callbacks or GUI event loops. `future-get` is a Gauche-style
+alias of `await`, and `future-done?` is an alias of `future-ready?`.
 
 ```scheme
 (import (scheme base) (net fetch) (concurrency futures))
@@ -191,13 +192,22 @@ and useful in frame callbacks or GUI event loops.
 (define job (future (response-json (fetch url))))
 (define data (await job))
 
+;; Optionally limit how long to wait for a result:
+(define loading (future (response-json (fetch url))))
+(define status (await loading 0.1 'pending))
+
 ;; Defer the request until its result is needed:
 (define deferred (future (response-json (fetch url)) 'lazy))
 (define deferred-data (await deferred))
 ```
 
+A timeout returns the supplied fallback (default `#f`) without cancelling
+an HTTP request. A later wait can still retrieve the result. The timeout
+can be a relative number of seconds, an absolute SRFI 18 time object, or
+`#f` to wait indefinitely. Use an abort controller to cancel the request.
+
 Futures are eager by default. A lazy future does not initiate the request until
-`await`, `touch`, or `await-all` demands it. Both scheduling policies inherit
+`await`, `touch`, `future-get`, or `await-all` demands it. Both scheduling policies inherit
 parameter bindings at creation time, so per-request settings can surround the
 creation of the future.
 
