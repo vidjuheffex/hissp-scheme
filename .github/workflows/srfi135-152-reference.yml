@@ -59,7 +59,6 @@ jobs:
           import hashlib
           from urllib.request import urlopen
           from ocotillo.lang.module import Session
-          from ocotillo.runtime import srfi64_runtime as rt
           url = "https://raw.githubusercontent.com/scheme-requests-for-implementation/srfi-152/3462b35128183398d7615865790ef9e99b44f9f0/chibi-test.scm"
           with urlopen(url, timeout=30) as response:
               source = response.read()
