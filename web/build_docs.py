@@ -98,8 +98,6 @@ def render_reference(library, specs, parse, coverage, notes):
     lines = [
         f"# {code(label)}", "",
         block(f"(import {label})"),
-        "Generated from Ocotillo's bundled exports on the desktop. Exported "
-        "does not imply complete conformance or browser support.", "",
         f"[Library source]({BLOB}{library['source']}) · "
         "[Implementation limitations](../r7rs.md) · [Library guide](../libraries.md)", "",
     ]
