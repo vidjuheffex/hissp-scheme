@@ -9,6 +9,8 @@ minor number and anything else raises the patch number.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-11
+
 ### Documentation
 
 - Correct the R7RS-large progress table to track the published edition
@@ -365,7 +367,8 @@ First release.
 - The feature identifiers `ocotillo` and `ocotillo-0.1.0`, and
   `scheme-repl --version`.
 
-[Unreleased]: https://github.com/vidjuheffex/ocotillo/compare/v0.5.12...HEAD
+[Unreleased]: https://github.com/vidjuheffex/ocotillo/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/vidjuheffex/ocotillo/compare/v0.5.12...v0.6.0
 [0.5.12]: https://github.com/vidjuheffex/ocotillo/compare/v0.5.11...v0.5.12
 [0.5.11]: https://github.com/vidjuheffex/ocotillo/compare/v0.5.10...v0.5.11
 [0.5.10]: https://github.com/vidjuheffex/ocotillo/compare/v0.5.9...v0.5.10
