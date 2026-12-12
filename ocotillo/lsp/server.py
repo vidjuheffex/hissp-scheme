@@ -14,7 +14,9 @@ from urllib.parse import urlsplit
 from urllib.request import url2pathname
 
 from ocotillo import __version__
+from ocotillo.lang.source_cache import file_stamp
 from ocotillo.lsp.protocol import ProtocolError, read_message, write_message
+from ocotillo.lsp.worker_client import WorkerClient
 
 MAX_DOCUMENT = 2_000_000
 MAX_OPEN_TEXT = 6_000_000
@@ -76,12 +78,7 @@ class Snapshot:
 
     def fresh(self):
         for path, stamp in self.data["stamps"].items():
-            try:
-                info = Path(path).stat()
-                current = [info.st_mtime_ns, info.st_size]
-            except OSError:
-                current = None
-            if stamp != current:
+            if stamp != file_stamp(Path(path)):
                 return False
         return True
 
@@ -187,11 +184,23 @@ class Server:
         self.timeout = timeout
         self.documents = {}
         self.snapshots = OrderedDict()
+        self.worker = WorkerClient(timeout)
         self.initialized = False
         self.shutdown_requested = False
 
-    def invalidate(self):
-        self.snapshots.clear()
+    def invalidate(self, path=None):
+        if path is None:
+            self.snapshots.clear()
+        else:
+            # Incomplete snapshots might have an unresolved dependency, so
+            # do not assume their known file set is exhaustive.
+            for key, snapshot in tuple(self.snapshots.items()):
+                if key == path or not snapshot.data["complete"] or path in snapshot.data["stamps"]:
+                    del self.snapshots[key]
+
+    def close(self):
+        self.worker.close()
+        self.invalidate()
 
     def put(self, path, uri, text, version):
         if not isinstance(text, str) or len(text) > MAX_DOCUMENT:
@@ -201,8 +210,12 @@ class Server:
         total = sum(len(doc.text) for key, doc in self.documents.items() if key != path)
         if total + len(text) > MAX_OPEN_TEXT:
             raise ValueError("open document text exceeds size limit")
+        previous = self.documents.get(path)
         self.documents[path] = Document(uri, text, version)
-        self.invalidate()
+        if previous is None:
+            self.invalidate()
+        elif previous.text != text:
+            self.invalidate(path)
 
     def snapshot(self, path):
         cached = self.snapshots.get(path)
@@ -219,17 +232,9 @@ class Server:
         encoded = json.dumps(request, ensure_ascii=False).encode("utf-8")
         if len(encoded) > 8 * 1024 * 1024:
             raise ValueError("analysis request exceeds size limit")
-        # Use the interpreter that runs the server, not a Python executable
-        # discovered in the workspace. -I excludes PYTHONPATH and cwd imports;
-        # the user-selected installed environment itself must be trusted.
-        result = subprocess.run(
-            [sys.executable, "-I", "-B", "-m", "ocotillo.lsp.worker"],
-            input=encoded, capture_output=True, timeout=self.timeout,
-        )
-        if result.returncode:
-            raise RuntimeError("analysis worker failed: " +
-                               result.stderr.decode("utf-8", errors="replace")[-1000:])
-        snapshot = Snapshot(json.loads(result.stdout))
+        snapshot = Snapshot(self.worker.analyze(request))
+        if not snapshot.fresh():
+            raise RuntimeError("a source file changed during analysis; retry the request")
         self.snapshots[path] = snapshot
         while len(self.snapshots) > MAX_SNAPSHOTS:
             self.snapshots.popitem(last=False)
@@ -286,7 +291,7 @@ class Server:
             raise RPCError(-32002, "server not initialized")
         if method == "shutdown":
             self.shutdown_requested = True
-            self.invalidate()
+            self.close()
             return None
         if self.shutdown_requested:
             raise RPCError(-32600, "server has shut down")
@@ -301,6 +306,12 @@ class Server:
         raise RPCError(-32601, f"method not supported: {method}")
 
     def serve(self, incoming, outgoing):
+        try:
+            return self._serve(incoming, outgoing)
+        finally:
+            self.close()
+
+    def _serve(self, incoming, outgoing):
         while True:
             try:
                 message = read_message(incoming)

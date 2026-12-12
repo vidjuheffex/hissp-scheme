@@ -15,7 +15,7 @@ class ProtocolError(ValueError):
     pass
 
 
-def read_message(stream):
+def read_message(stream, *, max_message=MAX_MESSAGE):
     headers = {}
     size = 0
     while True:
@@ -40,7 +40,7 @@ def read_message(stream):
     if not length.isdigit() or len(length) > 10:
         raise ProtocolError("missing or invalid Content-Length")
     length = int(length)
-    if not 0 < length <= MAX_MESSAGE:
+    if not 0 < length <= max_message:
         raise ProtocolError("message exceeds size limit")
     body = stream.read(length)
     if len(body) != length:

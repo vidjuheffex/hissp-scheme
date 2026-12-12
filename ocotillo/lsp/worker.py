@@ -9,9 +9,12 @@ from __future__ import annotations
 
 import json
 import sys
+from functools import lru_cache
 from pathlib import Path
 
 from ocotillo.lang.analysis import ProjectAnalysis
+from ocotillo.lang.source_cache import SourceCache
+from ocotillo.lsp.protocol import read_message, write_message
 
 MAX_INPUT = 8 * 1024 * 1024
 MAX_OUTPUT = 16 * 1024 * 1024
@@ -54,6 +57,21 @@ def index_snapshot(project):
         })
 
     sources = project.sources | project.python.sources
+    ascii_files = {path: source.text.isascii() for path, source in sources.items()}
+
+    @lru_cache(maxsize=8192)
+    def position(file, offset):
+        source = sources[file]
+        line, _ = source.position(offset)
+        start = source.starts[line - 1]
+        character = offset - start
+        if not ascii_files[file]:
+            character = len(source.text[start:offset].encode("utf-16-le")) // 2
+        return {"line": line - 1, "character": character}
+
+    @lru_cache(maxsize=256)
+    def uri(file):
+        return Path(file).as_uri()
 
     def range_to_lsp(span):
         if span is None:
@@ -65,13 +83,9 @@ def index_snapshot(project):
         if not 0 <= start <= end <= len(source.text):
             return None
 
-        def position(offset):
-            line, _ = source.position(offset)
-            prefix = source.text[source.starts[line - 1]:offset]
-            return {"line": line - 1, "character": len(prefix.encode("utf-16-le")) // 2}
-
-        return {"uri": Path(span["file"]).as_uri(),
-                "range": {"start": position(start), "end": position(end)}}
+        file = span["file"]
+        return {"uri": uri(file),
+                "range": {"start": position(file, start), "end": position(file, end)}}
 
     def describe(binding):
         binding["definition"] = range_to_lsp(binding["definition"])
@@ -98,31 +112,46 @@ def index_snapshot(project):
             "location": location,
         })
 
-    # These are the disk files actually examined. The server invalidates a
-    # cached snapshot on buffer changes and on changes to these dependencies.
-    stamps = {}
-    for file in sources:
-        try:
-            stat = Path(file).stat()
-            stamps[file] = [stat.st_mtime_ns, stat.st_size]
-        except OSError:
-            stamps[file] = None
+    # Use stamps from the actual reads, not from the end of expansion:
+    # otherwise an edit racing analysis could certify stale source as fresh.
     return {"bindings": bindings, "occurrences": occurrences,
             "complete": project.complete, "diagnostics": diagnostics,
-            "stamps": stamps}
+            "stamps": project.stamps | project.python.stamps}
+
+
+def analyze(request, cache=None):
+    project = ProjectAnalysis(
+        request["path"], text=request.get("text"), overlays=request.get("overlays"),
+        library_path=request.get("library_path", ()), source_cache=cache,
+    )
+    return index_snapshot(project)
+
+
+def serve():
+    cache = SourceCache()
+    while (request := read_message(sys.stdin.buffer, max_message=MAX_INPUT)) is not None:
+        try:
+            response = {"snapshot": analyze(request, cache)}
+            # Enforce the response budget before attempting a pipe write.
+            if len(json.dumps(response, ensure_ascii=False,
+                              separators=(",", ":")).encode("utf-8")) > MAX_OUTPUT:
+                raise ValueError("analysis snapshot exceeds the size limit")
+        except Exception as error:
+            write_message(sys.stdout.buffer, {"error": str(error)[:1000]})
+            return 1
+        write_message(sys.stdout.buffer, response)
+    return 0
 
 
 def main():
     limits()
+    if sys.argv[1:] == ["--serve"]:
+        return serve()
     data = sys.stdin.buffer.read(MAX_INPUT + 1)
     if len(data) > MAX_INPUT:
         raise ValueError("analysis request exceeds the size limit")
     request = json.loads(data)
-    project = ProjectAnalysis(
-        request["path"], text=request.get("text"), overlays=request.get("overlays"),
-        library_path=request.get("library_path", ()),
-    )
-    output = json.dumps(index_snapshot(project), ensure_ascii=False).encode("utf-8")
+    output = json.dumps(analyze(request), ensure_ascii=False).encode("utf-8")
     if len(output) > MAX_OUTPUT:
         raise ValueError("analysis snapshot exceeds the size limit")
     sys.stdout.buffer.write(output)
