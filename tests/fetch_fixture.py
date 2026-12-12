@@ -7,6 +7,73 @@ from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
+def _raw_response(fields, body=b"", *, version=b"HTTP/1.1", status=b"200 OK"):
+    return version + b" " + status + b"\r\n" + fields + b"\r\n" + body
+
+
+# Deliberately malformed responses must bypass BaseHTTPRequestHandler's
+# header serializer. These endpoints are available only on the local fixture.
+FRAMING_RESPONSES = {
+    "length-list": _raw_response(
+        b"Content-Length: 3, 003\r\nContent-Length: 3\r\n", b"abc"),
+    "length-empty-members": _raw_response(b"Content-Length: ,3,,03,\r\n", b"abc"),
+    "length-empty-member-short": _raw_response(b"Content-Length: ,3,,03,\r\n", b"a"),
+    "length-negative": _raw_response(b"Content-Length: -1\r\n", b"abc"),
+    "length-signed": _raw_response(b"Content-Length: +3\r\n", b"abc"),
+    "length-nondigit": _raw_response(b"Content-Length: 3x\r\n", b"abc"),
+    "length-underscore": _raw_response(b"Content-Length: 0_3\r\n", b"abc"),
+    "length-empty": _raw_response(b"Content-Length: \t\r\n", b"abc"),
+    "length-empty-list": _raw_response(b"Content-Length: ,,\r\n", b"abc"),
+    "length-conflict": _raw_response(b"Content-Length: 3\r\nContent-Length: 4\r\n", b"abc"),
+    "length-conflict-list": _raw_response(b"Content-Length: 3,4\r\n", b"abc"),
+    "length-transfer": _raw_response(
+        b"Content-Length: 3\r\nTransfer-Encoding: chunked\r\n", b"3\r\nabc\r\n0\r\n\r\n"),
+    "transfer-chain": _raw_response(b"Transfer-Encoding: gzip, chunked\r\n", b"0\r\n\r\n"),
+    "transfer-nonfinal-chunked": _raw_response(b"Transfer-Encoding: chunked, gzip\r\n", b"0\r\n\r\n"),
+    "transfer-repeated": _raw_response(
+        b"Transfer-Encoding: chunked\r\nTransfer-Encoding: chunked\r\n", b"0\r\n\r\n"),
+    "transfer-empty": _raw_response(b"Transfer-Encoding: \r\n", b""),
+    "transfer-parameter": _raw_response(b"Transfer-Encoding: chunked; x=y\r\n", b"0\r\n\r\n"),
+    "transfer-http10": _raw_response(
+        b"Transfer-Encoding: chunked\r\n", b"0\r\n\r\n", version=b"HTTP/1.0"),
+    "chunk-valid": _raw_response(
+        b"Transfer-Encoding: \tChUnKeD \t\r\n",
+        b'3 ; meta="a\\\"b"; flag\r\nabc\r\n'
+        b"2;foo=bar\r\nde\r\n0;end\r\nX-Trailer: hidden\r\n\r\n"),
+    "chunk-empty": _raw_response(b"Transfer-Encoding: chunked\r\n", b"00\r\n\r\n"),
+    "chunk-bad-size": _raw_response(b"Transfer-Encoding: chunked\r\n", b"0x3\r\nabc\r\n0\r\n\r\n"),
+    "chunk-signed-size": _raw_response(b"Transfer-Encoding: chunked\r\n", b"+3\r\nabc\r\n0\r\n\r\n"),
+    "chunk-bare-lf": _raw_response(b"Transfer-Encoding: chunked\r\n", b"3\nabc\r\n0\r\n\r\n"),
+    "chunk-bad-extension": _raw_response(
+        b"Transfer-Encoding: chunked\r\n", b'3;x="unterminated\r\nabc\r\n0\r\n\r\n'),
+    "chunk-bad-delimiter": _raw_response(b"Transfer-Encoding: chunked\r\n", b"3\r\nabcXX0\r\n\r\n"),
+    "chunk-short-data": _raw_response(b"Transfer-Encoding: chunked\r\n", b"3\r\nab"),
+    "chunk-missing-last": _raw_response(b"Transfer-Encoding: chunked\r\n", b"3\r\nabc\r\n"),
+    "chunk-missing-trailer-end": _raw_response(b"Transfer-Encoding: chunked\r\n", b"0\r\nX-Trailer: v\r\n"),
+    "chunk-missing-empty-trailer": _raw_response(b"Transfer-Encoding: chunked\r\n", b"0\r\n"),
+    "chunk-trailer-bare-lf": _raw_response(b"Transfer-Encoding: chunked\r\n", b"0\r\n\n"),
+    "chunk-malformed-trailer": _raw_response(b"Transfer-Encoding: chunked\r\n", b"0\r\nNoColon\r\n\r\n"),
+    "headers-ows": _raw_response(
+        b"Content-Length:\t3 \t\r\nX-Item: \tfirst \t\r\n"
+        b"x-item: second\t\r\nX-Folded: one \t\r\n\t two \t\r\nX-Octet: \xff\r\n"
+        b"Set-Cookie: a=1 \r\nSet-Cookie: b=2\t\r\n", b"abc"),
+    "headers-invalid-name": _raw_response(b"Content-Length : 3\r\n", b"abc"),
+    "headers-control": _raw_response(b"X-Value: a\x00b\r\n", b""),
+    "headers-fold-without-field": _raw_response(b" folded\r\n", b""),
+    "headers-incomplete": b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\n",
+    "headers-lf": b"HTTP/1.1 200 OK\nContent-Length: 3\n\nabc",
+    "headers-long": _raw_response(b"X-Long: " + b"a" * 65536 + b"\r\n"),
+    "headers-too-many": _raw_response(b"X-Field: value\r\n" * 101),
+    "http10": _raw_response(b"Content-Length: 3\r\n", b"abc", version=b"HTTP/1.0"),
+    "http-unknown-version": _raw_response(b"", version=b"HTTP/2.0"),
+    "head-metadata": _raw_response(b"Content-Length: 123\r\n"),
+    "not-modified": _raw_response(b"Transfer-Encoding: gzip, chunked\r\n", status=b"304 Not Modified"),
+    "close-delimited": _raw_response(b"Connection: close\r\n", b"abc"),
+    "redirect-ows": _raw_response(
+        b"Content-Length: 0\r\nLocation: \t/target/trimmed \t\r\n", status=b"302 Found"),
+}
+
+
 class _Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
@@ -38,6 +105,11 @@ class _Handler(BaseHTTPRequestHandler):
         else:
             body = self.rfile.read(int(self.headers.get("Content-Length", "0")))
 
+        if path.startswith("/framing/"):
+            name = path.removeprefix("/framing/").partition("?")[0]
+            self.wfile.write(FRAMING_RESPONSES[name])
+            self.close_connection = True
+            return
         if path == "/level":
             data = b'\xef\xbb\xbf{"level":4,"tiles":[1,2]} \n'
             headers = [("X-Item", "one"), ("X-Item", "two")]

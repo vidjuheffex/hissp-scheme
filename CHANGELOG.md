@@ -9,6 +9,13 @@ minor number and anything else raises the patch number.
 
 ## [Unreleased]
 
+### Fixed
+
+- Validate native Fetch HTTP/1.1 response framing, including identical
+  repeated Content-Length values, invalid lengths and transfer codings,
+  chunk delimiters and complete trailers. Normalize received header values.
+  Extend the portable Fetch suite with raw HTTP framing regressions.
+
 ## [0.6.0] - 2026-12-11
 
 ### Documentation

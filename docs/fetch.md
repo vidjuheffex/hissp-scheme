@@ -255,6 +255,15 @@ Malformed or incomplete compressed streams raise a Fetch error. Received
 Content-Length and Content-Encoding headers are not rewritten. Interim
 HTTP statuses are skipped, and protocol upgrades are unsupported.
 
+Native HTTP/1.1 validates message framing before exposing the response.
+Identical Content-Length values are accepted (including a combined list);
+invalid or conflicting lengths, simultaneous Content-Length and
+Transfer-Encoding, and unsupported transfer codings for a response body
+raise a Fetch error. Chunked bodies require valid chunk sizes, extensions,
+CRLF delimiters and a complete trailer section. Trailers are discarded,
+not merged into response headers. Received header values have surrounding
+spaces and tabs removed, and obsolete folded lines are unfolded.
+
 ```scheme
 (define (download-asset url max-bytes)
   (parameterize ((fetch-max-response-bytes max-bytes))

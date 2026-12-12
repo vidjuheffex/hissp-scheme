@@ -2,6 +2,7 @@
 
 import gc
 import gzip
+import http.client
 import io
 import os
 import shutil
@@ -9,6 +10,7 @@ import ssl
 import subprocess
 import tempfile
 import threading
+import sys
 import unittest
 import weakref
 from pathlib import Path
@@ -18,13 +20,101 @@ from unittest.mock import Mock, patch
 
 import urllib3
 
-from fetch_fixture import _origin, fetch_server
+from fetch_fixture import FRAMING_RESPONSES, _origin, fetch_server
 from ocotillo.runtime import fetch_abort, fetch_form, fetch_runtime, fetch_http, ports
 from ocotillo.runtime.fetch_body import BodyPort, FetchError
 from ocotillo.runtime.fetch_url import parse_http_url, resolve_http_url
 
 
 class FetchTransportTests(unittest.TestCase):
+    def test_framing_and_received_headers_on_all_native_transports(self):
+        valid = {
+            "length-list": b"abc", "length-empty-members": b"abc",
+            "chunk-valid": b"abcde", "chunk-empty": b"",
+            "headers-ows": b"abc", "headers-lf": b"abc",
+            "http10": b"abc", "close-delimited": b"abc",
+            "redirect-ows": b"/target/trimmed",
+        }
+        null_body = {"head-metadata": "HEAD", "not-modified": "GET"}
+        body_failures = {
+            "length-empty-member-short", "chunk-bad-size", "chunk-signed-size",
+            "chunk-bare-lf", "chunk-bad-extension", "chunk-bad-delimiter",
+            "chunk-short-data", "chunk-missing-last", "chunk-missing-trailer-end",
+            "chunk-missing-empty-trailer", "chunk-trailer-bare-lf", "chunk-malformed-trailer",
+        }
+
+        with fetch_server() as (origin, _, _):
+            for transport in ("pooled", "direct", "abortable"):
+                def request(name, method="GET"):
+                    suffix = "?raw=%2f" if transport == "direct" else ""
+                    signal = fetch_abort.AbortSignal() if transport == "abortable" else False
+                    result = fetch_runtime.send(
+                        parse_http_url(origin + "/framing/" + name + suffix),
+                        method, urllib3.HTTPHeaderDict(), False, signal,
+                        lambda *args: args,
+                    )
+                    return result
+
+                for name, expected in valid.items():
+                    with self.subTest(transport=transport, case=name):
+                        r = request(name)
+                        self.assertEqual(r[-1].consume(), expected)
+                        if name == "headers-ows":
+                            headers = r[-2]
+                            self.assertEqual(headers.getlist("x-item"), ["first", "second"])
+                            self.assertEqual(headers["x-folded"], "one two")
+                            self.assertEqual(headers["x-octet"], "\xff")
+                            self.assertEqual(headers.getlist("set-cookie"), ["a=1", "b=2"])
+                        if name == "length-list":
+                            self.assertEqual(r[-2].getlist("content-length"), ["3, 003", "3"])
+                        if name == "chunk-valid":
+                            self.assertNotIn("x-trailer", r[-2])
+                for name, method in null_body.items():
+                    with self.subTest(transport=transport, case=name):
+                        self.assertIs(request(name, method)[-1], False)
+
+                for name in FRAMING_RESPONSES.keys() - valid.keys() - null_body.keys():
+                    with self.subTest(transport=transport, case=name):
+                        if name in body_failures:
+                            r = request(name)
+                            self.assertEqual(r[1], 200)
+                            with self.assertRaises(FetchError):
+                                r[-1].consume()
+                            self.assertTrue(r[-1].closed)
+                        else:
+                            with self.assertRaises(FetchError):
+                                request(name)
+
+                # After all malformed responses, the same client's next request
+                # still succeeds (no invalid connection is returned to the pool).
+                self.assertEqual(request("length-list")[-1].consume(), b"abc")
+
+    def test_framing_uses_one_validated_length_and_bounded_numeric_parsing(self):
+        sock = Mock()
+        sock.makefile.return_value = io.BytesIO(FRAMING_RESPONSES["length-list"])
+        response = fetch_http._FinalResponse(sock, method="GET")
+        with response:
+            response.begin()
+            response.begin()
+            self.assertEqual(response.length, 3)
+            self.assertFalse(response.will_close)
+            self.assertEqual(response.read1(3), b"abc")
+            self.assertEqual(response.read1(0), b"")
+        # A zero-length read must not be mistaken for premature EOF.
+        sock.makefile.return_value = io.BytesIO(FRAMING_RESPONSES["length-list"])
+        with fetch_http._FinalResponse(sock, method="GET") as response:
+            response.begin()
+            self.assertEqual(response.read1(0), b"")
+            self.assertEqual(response.read1(1), b"a")
+        old_limit = sys.get_int_max_str_digits()
+        try:
+            sys.set_int_max_str_digits(640)
+            with self.assertRaisesRegex(http.client.HTTPException, "parser limits"):
+                fetch_http._content_length(["9" * 641])
+            self.assertEqual(fetch_http._content_length(["0" * 5000 + "3"]), 3)
+        finally:
+            sys.set_int_max_str_digits(old_limit)
+
     @unittest.skipUnless(shutil.which("openssl"), "requires openssl for loopback TLS certificate")
     def test_https_verifies_chain_and_hostname_on_both_transports(self):
         with tempfile.TemporaryDirectory() as directory:
