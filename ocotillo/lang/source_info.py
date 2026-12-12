@@ -8,6 +8,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 
+_PYTHON_NAME = re.compile(r"(?:async\s+)?(?:def|class)\s+([^\s(:\[]+)")
+
+
 @dataclass(frozen=True, slots=True)
 class Span:
     file: str
@@ -60,8 +63,9 @@ class Source:
         """Chibi-style documentation immediately before a written form."""
         line, _ = self.position(node.start)
         result = []
-        for previous in reversed(self.text[:self.starts[line - 1]].splitlines()):
-            text = previous.lstrip()
+        for index in range(line - 2, -1, -1):
+            previous = self.text[self.starts[index]:self.starts[index + 1]]
+            text = previous.rstrip("\r\n").lstrip()
             if not text.startswith(";;>"):
                 break
             result.append(text[3:].removeprefix(" "))
@@ -76,10 +80,9 @@ class Source:
     def python_location(self, node, name=None):
         start = self.python_offset(node.lineno, node.col_offset)
         if name is not None:
-            match = re.match(r"(?:async\s+)?(?:def|class)\s+([^\s(:\[]+)",
-                             self.text[start:])
+            match = _PYTHON_NAME.match(self.text, start)
             if match:
-                return self.span(start + match.start(1), start + match.end(1))
+                return self.span(match.start(1), match.end(1))
         end = self.python_offset(node.end_lineno, node.end_col_offset)
         return self.span(start, end)
 

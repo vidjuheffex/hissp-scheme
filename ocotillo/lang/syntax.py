@@ -90,7 +90,8 @@ class WrittenIdentifier:
 
 
 def plain_identifier_q(datum):
-    return type(datum) in (Symbol, WrittenIdentifier)
+    kind = type(datum)
+    return kind is Symbol or kind is WrittenIdentifier
 
 
 def identifier_span(identifier):
@@ -106,7 +107,7 @@ def occurrence_key(identifier):
     The caches retain the Alias and its input for their entire lifetime, so
     the identity cannot be reused while the entry is live.
     """
-    if identifier_span(identifier) is not None:
+    if type(identifier) is not Symbol and identifier_span(identifier) is not None:
         return (WrittenIdentifier, id(identifier))
     return identifier
 
@@ -137,7 +138,9 @@ class Alias:
     def __init__(self, symbol, mark):
         self.symbol = symbol
         self.mark = mark
-        key = symbol.binding_key if symbol.__class__ is Alias else root(symbol)
+        kind = type(symbol)
+        key = (symbol.binding_key if kind is Alias else
+               symbol.symbol if kind is WrittenIdentifier else symbol)
         self.binding_key = key if mark.color is None else (key, mark.color)
         self._hash = hash(self.binding_key)
 

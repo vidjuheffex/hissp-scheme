@@ -19,6 +19,7 @@ from ocotillo import libraries, names
 from ocotillo.lang import derived, expand, ir, module
 from ocotillo.lang.python_sources import PythonSources
 from ocotillo.lang.read import SyntaxSourceReader
+from ocotillo.lang.source_cache import file_stamp
 from ocotillo.lang.source_info import Binding as Info, Source
 from ocotillo.lang.syntax import (
     MISSING, Global, ModuleEnv, SourceSpan, identifier_span, module_of,
@@ -70,13 +71,11 @@ class AnalysisExpander(expand.Expander):
     """The compiler's expander, with explicit non-executing effect boundaries."""
 
     def __init__(self, project, env, path, positions):
-        super().__init__(env, filename=str(path), positions=positions)
+        super().__init__(env, filename=str(path), positions=positions,
+                         observer=project.observe)
         self.project = project
         self.imports = {}
         self.macros = {}
-
-    def observe(self, identifier, binding, role, env):
-        self.project.observe(identifier, binding, role, env)
 
     def toplevel(self, form):
         try:
@@ -148,7 +147,7 @@ class AnalysisExpander(expand.Expander):
             macro = expand.SyntaxParameter(macro.name, macro)
         declaration = ir.DefineSyntax(name, parameter=parameter)
         self.macros[declaration] = macro
-        self.observe(identifier, macro, "definition", self.module)
+        self.observer(identifier, macro, "definition", self.module)
         return declaration
 
 
@@ -159,10 +158,13 @@ class ProjectAnalysis:
     discard/rebuild them when the document or an imported source changes.
     """
 
-    def __init__(self, path, *, text=None, library_path=(), work_limit=250_000, overlays=None):
+    def __init__(self, path, *, text=None, library_path=(), work_limit=250_000,
+                 overlays=None, source_cache=None):
         self.path = Path(path).resolve()
         self.configuration = libraries.source_settings(self.path, library_path=library_path)
-        self.python = PythonSources(self.path)
+        self.source_cache = source_cache
+        self.python = PythonSources(self.path, source_cache=source_cache)
+        self.stamps = {}
         self.remaining = work_limit
         self.sources = {}
         self.overlays = {str(Path(file).resolve()): source
@@ -193,6 +195,7 @@ class ProjectAnalysis:
             if len(text) > 2_000_000:
                 raise AnalysisLimit("entry text exceeds the analysis size limit")
             self.sources[str(self.path)] = Source(self.path, text)
+            self.stamps[str(self.path)] = file_stamp(self.path)
         try:
             forms, positions = self.read_forms(self.path)
             declared = self.declared_library(forms)
@@ -202,8 +205,8 @@ class ProjectAnalysis:
         except AnalysisLimit as error:
             self.diagnose(str(self.path), str(error))
 
-    def step(self):
-        self.remaining -= 1
+    def step(self, count=1):
+        self.remaining -= count
         if self.remaining < 0:
             raise AnalysisLimit("source analysis work limit reached")
 
@@ -237,29 +240,47 @@ class ProjectAnalysis:
         if str(path) not in self.sources:
             if len(self.sources) >= 128:
                 raise AnalysisLimit("too many source files in one snapshot")
+            before = file_stamp(path)
             if str(path) in self.overlays:
                 text = self.overlays[str(path)]
                 if len(text) > 2_000_000:
                     raise AnalysisGap(f"source file too large: {path}")
             else:
-                if not path.is_file() or path.stat().st_size > 2_000_000:
+                if not path.is_file() or before is None or before[-1] > 2_000_000:
                     raise AnalysisGap(f"source file unavailable or too large: {path}")
-                text = path.read_text(encoding="utf-8")
+                with path.open(encoding="utf-8") as stream:
+                    text = stream.read(2_000_001)
+                if len(text) > 2_000_000 or file_stamp(path) != before:
+                    raise AnalysisGap(f"source changed or too large while reading: {path}")
+            self.stamps[str(path)] = before
             self.sources[str(path)] = Source(path, text)
         source = self.sources[str(path)]
-        reader = SyntaxSourceReader(source.text, str(path), fold_case=fold_case,
-                                    keep_case=keep_case)
-        forms = []
-        try:
-            for form in reader:
-                self.step()
-                forms.append(form)
-        except (SyntaxError, RecursionError) as error:
-            # Preserve the complete prefix of an unfinished buffer.
-            self.diagnose(str(path), str(error))
-        self.ranges.update(reader.ranges)
-        self.documents[key] = tuple(forms), dict(reader.positions)
-        return tuple(forms), dict(reader.positions)
+        cache = self.source_cache
+        # Only cache complete dependency reads, not the buffer being edited.
+        cache_key = ("scheme", *key)
+        use_cache = cache is not None and path != self.path and str(path) not in self.overlays
+        if use_cache and (cached := cache.get(cache_key, source.text)) is not None:
+            forms, positions, ranges = cached
+            self.step(len(forms))
+        else:
+            reader = SyntaxSourceReader(source.text, str(path), fold_case=fold_case,
+                                        keep_case=keep_case)
+            forms = []
+            complete = True
+            try:
+                for form in reader:
+                    self.step()
+                    forms.append(form)
+            except (SyntaxError, RecursionError) as error:
+                # Preserve the complete prefix of an unfinished buffer.
+                complete = False
+                self.diagnose(str(path), str(error))
+            forms, positions, ranges = tuple(forms), dict(reader.positions), dict(reader.ranges)
+            if use_cache and complete:
+                cache.put(cache_key, source.text, (forms, positions, ranges))
+        self.ranges.update(ranges)
+        self.documents[key] = forms, positions
+        return forms, dict(positions)
 
     def declared_library(self, forms):
         # Source discovery only. The expander handles actual declarations,

@@ -458,7 +458,7 @@ class SyntaxRules:
         renames = {}
 
         def alias(identifier):
-            key = occurrence_key(identifier)
+            key = identifier if type(identifier) is Symbol else occurrence_key(identifier)
             renamed = renames.get(key)
             if renamed is None:
                 renamed = renames[key] = Alias(identifier, mark)
@@ -604,7 +604,7 @@ class _Seal:
         if self.low_level and datum.__class__ is Alias:
             return Alias(datum, self.mark)
         if plain_identifier_q(datum):
-            key = occurrence_key(datum)
+            key = datum if type(datum) is Symbol else occurrence_key(datum)
             alias = self.sealed.get(key)
             if alias is None:
                 alias = self.sealed[key] = Alias(datum, self.mark)
@@ -924,7 +924,7 @@ class Transformer:
         def rename(datum):
             kind = datum.__class__
             if plain_identifier_q(datum):
-                key = occurrence_key(datum)
+                key = datum if type(datum) is Symbol else occurrence_key(datum)
                 renamed = renames.get(key)
                 if renamed is None:
                     renamed = renames[key] = Alias(datum, mark)
@@ -1090,20 +1090,20 @@ class Expander:
     each pair the reader made to its offset in the source text.
     """
 
-    def __init__(self, module, *, filename=None, positions=None, evaluate=None):
+    def __init__(self, module, *, filename=None, positions=None, evaluate=None, observer=None):
         self.module = module
         self.filename = filename
         self.positions = {} if positions is None else positions
         self.evaluate = evaluate
+        # Only source analysis installs an observer; ordinary compilation
+        # skips event construction and callback dispatch.
+        self.observer = observer
         # The offset of the innermost form with a known position, for errors.
         self.offset = None
         # The ids of the forms being expanded, each inside the one before.
         self.open = set()
 
     # -- Top level ----------------------------------------------------------
-
-    def observe(self, identifier, binding, role, env):
-        """Optional consumer of the compiler's actual binding decisions."""
 
     def invoke_macro(self, binding, form, env, *, assignment=False):
         """Expansion effect boundary; source analysis may restrict this."""
@@ -1268,10 +1268,11 @@ class Expander:
         kind = head.__class__
         if identifier_q(head):
             binding = self.access(head) or lookup(head, env)
-            if binding.__class__ is Special or binding.__class__ in _MACROS:
-                self.observe(head, binding, "syntax-use", env)
-            elif binding.__class__ is tuple and binding[0] == "method":
-                self.observe(head, binding, "reference", env)
+            if self.observer is not None:
+                if binding.__class__ is Special or binding.__class__ in _MACROS:
+                    self.observer(head, binding, "syntax-use", env)
+                elif binding.__class__ is tuple and binding[0] == "method":
+                    self.observer(head, binding, "reference", env)
             return binding
         if kind is Special or kind in _MACROS:
             return head
@@ -1290,7 +1291,7 @@ class Expander:
                 base, *attributes = list_items(identifier.cdr)
                 return ("form", base, attributes)
             return None
-        symbol = root(identifier)
+        symbol = identifier if type(identifier) is Symbol else root(identifier)
         if symbol.__class__ is not Symbol or "." not in symbol:
             return None
         how = interop(symbol)
@@ -1352,8 +1353,8 @@ class Expander:
                     return form, None
             else:
                 return form, None
-            if identifier_q(form):
-                self.observe(form, binding, "syntax-use", env)
+            if self.observer is not None and identifier_q(form):
+                self.observer(form, binding, "syntax-use", env)
             form = self.invoke_macro(binding, form, env)
 
     def _keyword(self, identifier, env):
@@ -1433,27 +1434,32 @@ class Expander:
     def _reference(self, identifier, env, tail=False, loop=None):
         how = self.access(identifier)
         if how is not None:
-            self.observe(identifier, how, "reference", env)
+            if self.observer is not None:
+                self.observer(identifier, how, "reference", env)
             return self._python(identifier, how, env)
         binding = lookup(identifier, env)
         kind = binding.__class__
         if kind is ir.Variable:
             self._check_local_scope(identifier, binding, env)
             binding.references += 1
-            self.observe(identifier, binding, "reference", env)
+            if self.observer is not None:
+                self.observer(identifier, binding, "reference", env)
             return ir.LocalRef(binding)
         if kind is Global:
-            self.observe(identifier, binding, "reference", env)
+            if self.observer is not None:
+                self.observer(identifier, binding, "reference", env)
             return self._global(identifier, binding, env)
         # A syntax keyword where a variable is expected. A module can have a
         # variable of the same name.
         if self._variable_instead(identifier, binding, env):
-            self.observe(identifier, Global(self.module, _python_name(identifier)),
-                         "reference", env)
-            return ir.GlobalRef(_python_name(identifier))
+            name = _python_name(identifier)
+            if self.observer is not None:
+                self.observer(identifier, Global(self.module, name), "reference", env)
+            return ir.GlobalRef(name)
         if kind in _MACROS:
             # The keyword alone is a macro use.
-            self.observe(identifier, binding, "syntax-use", env)
+            if self.observer is not None:
+                self.observer(identifier, binding, "syntax-use", env)
             return self.expand(self.invoke_macro(binding, identifier, env), env, tail, loop)
         raise SyntaxError(f"{source(identifier)}: syntax keyword used as a variable")
 
@@ -1626,7 +1632,8 @@ class Expander:
                         )
                     variable = ir.Variable(root(identifier))
                     frame.bind(identifier, variable)
-                    self.observe(identifier, variable, "definition", frame)
+                    if self.observer is not None:
+                        self.observer(identifier, variable, "definition", frame)
                     variables.append(variable)
                     items.append((form, variable, value, False, None))
             elif binding is DEFINE_SYNTAX or binding is DEFINE_SYNTAX_PARAMETER:
@@ -1635,7 +1642,8 @@ class Expander:
                 if binding is DEFINE_SYNTAX_PARAMETER:
                     macro = SyntaxParameter(macro.name, macro)
                 frame.define_macro(identifier, macro, spec, True)
-                self.observe(identifier, macro, "definition", frame)
+                if self.observer is not None:
+                    self.observer(identifier, macro, "definition", frame)
             else:
                 expressions = True
                 items.append(
@@ -1729,7 +1737,8 @@ class Expander:
                 module.upcoming[name] = remaining - 1
             else:
                 del module.upcoming[name]
-        self.observe(identifier, Global(module, name), "definition", module)
+        if self.observer is not None:
+            self.observer(identifier, Global(module, name), "definition", module)
         return name, options
 
     def _syntax_definition(self, form, keyword):
@@ -1826,7 +1835,8 @@ class Expander:
             raise SyntaxError(f"duplicate binding: {source(identifier)}")
         variable = ir.Variable(root(identifier))
         frame.bind(identifier, variable)
-        self.observe(identifier, variable, "definition", frame)
+        if self.observer is not None:
+            self.observer(identifier, variable, "definition", frame)
         return variable
 
     def _bind_keyword(self, identifier, frame):
@@ -2233,15 +2243,18 @@ def _set(x, form, env, tail, loop):
     if how is None and not identifier_q(target):
         raise SyntaxError(f"set! requires a variable, got {source(target)}")
     if how is not None:
-        x.observe(target, how, "write", env)
+        if x.observer is not None:
+            x.observer(target, how, "write", env)
         return x._set_python(target, how, x.expand(value, env), env)
     binding = lookup(target, env)
     kind = binding.__class__
     if kind in _MACROS:
         # The keyword of a variable transformer: the macro says what's assigned.
-        x.observe(target, binding, "write", env)
+        if x.observer is not None:
+            x.observer(target, binding, "write", env)
         return x.expand(x.invoke_macro(binding, form, env, assignment=True), env, tail, loop)
-    x.observe(target, binding, "write", env)
+    if x.observer is not None:
+        x.observer(target, binding, "write", env)
     value = x.expand(value, env)
     if kind is ir.Variable:
         x._check_local_scope(target, binding, env)
@@ -2478,7 +2491,8 @@ def _local_syntax(recursive):
             )
         for binding, (identifier, macro) in zip(bindings, macros):
             frame.define_macro(identifier, macro, binding.cdr.car, recursive)
-            x.observe(identifier, macro, "definition", frame)
+            if x.observer is not None:
+                x.observer(identifier, macro, "definition", frame)
         return x.body(list_items(parts.cdr, f"{name} body"), frame, tail, loop)
 
     return handler

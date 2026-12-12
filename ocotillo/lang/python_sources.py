@@ -12,6 +12,7 @@ import tokenize
 from pathlib import Path
 
 from ocotillo import package_dir
+from ocotillo.lang.source_cache import file_stamp
 from ocotillo.lang.source_info import Binding, Source
 
 # These modules are already used by the interpreter. Never import a project
@@ -78,7 +79,8 @@ def module_source(module, roots):
 
 
 class PythonSources:
-    def __init__(self, entry):
+    def __init__(self, entry, *, source_cache=None):
+        self.source_cache = source_cache
         self.roots = tuple(dict.fromkeys(
             [Path(entry).resolve().parent, *(Path(path or ".").resolve() for path in sys.path)]
         ))
@@ -86,6 +88,7 @@ class PythonSources:
         self.methods = {}
         # Snapshot text, including encoding, for source locations in editors.
         self.sources = {}
+        self.stamps = {}
 
     def method(self, value, name):
         key = type(value), name
@@ -100,10 +103,17 @@ class PythonSources:
         return self.cache[module]
 
     def _read_module(self, module):
+        cache = self.source_cache
         if module in _NATIVE:
+            key = ("native", module)
+            if cache is not None and (record := cache.get(key, "")) is not None:
+                return record
             table = {name: native_binding(name, module, value)
                      for name, value in _NATIVE[module].items()}
-            return table, tuple(name for name in table if not name.startswith("_"))
+            record = table, tuple(name for name in table if not name.startswith("_"))
+            if cache is not None:
+                cache.put(key, "", record)
+            return record
         # os.path is a standard, platform-dependent module alias.
         # Editable installations can expose Ocotillo via a meta-path finder
         # rather than a directory on sys.path. Its package is already loaded;
@@ -113,13 +123,21 @@ class PythonSources:
         path = module_source(os.path.__name__ if module == "os.path" else module, roots)
         if path is None:
             return None
+        before = file_stamp(path)
+        if before is None or before[-1] > 2_000_000:
+            return None
         try:
-            if path.stat().st_size > 2_000_000:
-                return None
             with tokenize.open(path) as stream:
-                source = Source(path, stream.read(2_000_001))
-            if len(source.text) > 2_000_000:
+                text = stream.read(2_000_001)
+            if len(text) > 2_000_000 or file_stamp(path) != before:
                 return None
+            key = ("python", module, str(path))
+            self.stamps[str(path)] = before
+            if cache is not None and (record := cache.get(key, text)) is not None:
+                source, table, public = record
+                self.sources[str(path)] = source
+                return table, public
+            source = Source(path, text)
             tree = ast.parse(source.text, filename=str(path))
         except (OSError, SyntaxError, UnicodeError):
             return None
@@ -180,6 +198,8 @@ class PythonSources:
                     add(alias.asname or alias.name.split(".")[0], "module", alias)
         if public is None:
             public = tuple(name for name in table if not name.startswith("_"))
+        if cache is not None:
+            cache.put(key, text, (source, table, public))
         return table, public
 
     def attribute(self, module, name):
