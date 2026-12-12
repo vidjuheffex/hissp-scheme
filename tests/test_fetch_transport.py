@@ -91,7 +91,8 @@ class FetchTransportTests(unittest.TestCase):
 
     def test_framing_uses_one_validated_length_and_bounded_numeric_parsing(self):
         sock = Mock()
-        sock.makefile.return_value = io.BytesIO(FRAMING_RESPONSES["length-list"])
+        wire = FRAMING_RESPONSES["length-list"].replace(b"Connection: close\r\n", b"")
+        sock.makefile.return_value = io.BytesIO(wire)
         response = fetch_http._FinalResponse(sock, method="GET")
         with response:
             response.begin()

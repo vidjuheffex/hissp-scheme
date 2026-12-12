@@ -8,7 +8,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
 def _raw_response(fields, body=b"", *, version=b"HTTP/1.1", status=b"200 OK"):
-    return version + b" " + status + b"\r\n" + fields + b"\r\n" + body
+    return version + b" " + status + b"\r\nConnection: close\r\n" + fields + b"\r\n" + body
 
 
 # Deliberately malformed responses must bypass BaseHTTPRequestHandler's
@@ -61,14 +61,14 @@ FRAMING_RESPONSES = {
     "headers-control": _raw_response(b"X-Value: a\x00b\r\n", b""),
     "headers-fold-without-field": _raw_response(b" folded\r\n", b""),
     "headers-incomplete": b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\n",
-    "headers-lf": b"HTTP/1.1 200 OK\nContent-Length: 3\n\nabc",
+    "headers-lf": b"HTTP/1.1 200 OK\nConnection: close\nContent-Length: 3\n\nabc",
     "headers-long": _raw_response(b"X-Long: " + b"a" * 65536 + b"\r\n"),
     "headers-too-many": _raw_response(b"X-Field: value\r\n" * 101),
     "http10": _raw_response(b"Content-Length: 3\r\n", b"abc", version=b"HTTP/1.0"),
     "http-unknown-version": _raw_response(b"", version=b"HTTP/2.0"),
     "head-metadata": _raw_response(b"Content-Length: 123\r\n"),
     "not-modified": _raw_response(b"Transfer-Encoding: gzip, chunked\r\n", status=b"304 Not Modified"),
-    "close-delimited": _raw_response(b"Connection: close\r\n", b"abc"),
+    "close-delimited": _raw_response(b"", b"abc"),
     "redirect-ows": _raw_response(
         b"Content-Length: 0\r\nLocation: \t/target/trimmed \t\r\n", status=b"302 Found"),
 }
