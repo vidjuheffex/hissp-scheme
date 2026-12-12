@@ -159,12 +159,14 @@ class ProjectAnalysis:
     discard/rebuild them when the document or an imported source changes.
     """
 
-    def __init__(self, path, *, text=None, library_path=(), work_limit=250_000):
+    def __init__(self, path, *, text=None, library_path=(), work_limit=250_000, overlays=None):
         self.path = Path(path).resolve()
         self.configuration = libraries.source_settings(self.path, library_path=library_path)
         self.python = PythonSources(self.path)
         self.remaining = work_limit
         self.sources = {}
+        self.overlays = {str(Path(file).resolve()): source
+                         for file, source in (overlays or {}).items()}
         self.ranges = {}
         self.documents = {}
         self.providers = {}
@@ -235,9 +237,15 @@ class ProjectAnalysis:
         if str(path) not in self.sources:
             if len(self.sources) >= 128:
                 raise AnalysisLimit("too many source files in one snapshot")
-            if not path.is_file() or path.stat().st_size > 2_000_000:
-                raise AnalysisGap(f"source file unavailable or too large: {path}")
-            self.sources[str(path)] = Source(path, path.read_text(encoding="utf-8"))
+            if str(path) in self.overlays:
+                text = self.overlays[str(path)]
+                if len(text) > 2_000_000:
+                    raise AnalysisGap(f"source file too large: {path}")
+            else:
+                if not path.is_file() or path.stat().st_size > 2_000_000:
+                    raise AnalysisGap(f"source file unavailable or too large: {path}")
+                text = path.read_text(encoding="utf-8")
+            self.sources[str(path)] = Source(path, text)
         source = self.sources[str(path)]
         reader = SyntaxSourceReader(source.text, str(path), fold_case=fold_case,
                                     keep_case=keep_case)

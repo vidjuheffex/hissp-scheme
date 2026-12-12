@@ -1,0 +1,356 @@
+"""Ocotillo's experimental language server (LSP over stdio)."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import subprocess
+import sys
+from collections import OrderedDict, defaultdict
+from dataclasses import dataclass
+from pathlib import Path
+from urllib.parse import urlsplit
+from urllib.request import url2pathname
+
+from ocotillo import __version__
+from ocotillo.lsp.protocol import ProtocolError, read_message, write_message
+
+MAX_DOCUMENT = 2_000_000
+MAX_OPEN_TEXT = 6_000_000
+MAX_DOCUMENTS = 128
+MAX_SNAPSHOTS = 4
+
+
+def path_from_uri(uri):
+    parsed = urlsplit(uri)
+    if parsed.scheme != "file" or parsed.netloc not in ("", "localhost"):
+        raise ValueError("only local file URIs are supported")
+    return str(Path(url2pathname(parsed.path)).resolve())
+
+
+def point(position):
+    line, character = position["line"], position["character"]
+    if type(line) is not int or type(character) is not int or line < 0 or character < 0:
+        raise ValueError("invalid position")
+    return line, character
+
+
+def contains(range_, position):
+    return point(range_["start"]) <= point(position) < point(range_["end"])
+
+
+def unique(items):
+    seen = set()
+    result = []
+    for item in items:
+        key = json.dumps(item, sort_keys=True)
+        if key not in seen:
+            seen.add(key)
+            result.append(item)
+    return result
+
+
+def binding_locations(binding):
+    return binding["definitions"] or (
+        [binding["definition"]] if binding["definition"] is not None else []
+    )
+
+
+class Snapshot:
+    def __init__(self, data):
+        self.data = data
+        self.lines = defaultdict(list)
+        self.references = defaultdict(list)
+        for event in data["occurrences"]:
+            range_ = event["range"]
+            for line in range(range_["start"]["line"], range_["end"]["line"] + 1):
+                self.lines[line].append(event)
+            self.references[event["binding"]].append(event)
+
+    def fresh(self):
+        for path, stamp in self.data["stamps"].items():
+            try:
+                info = Path(path).stat()
+                current = [info.st_mtime_ns, info.st_size]
+            except OSError:
+                current = None
+            if stamp != current:
+                return False
+        return True
+
+    def selected(self, position):
+        return [event for event in self.lines[point(position)[0]]
+                if contains(event["range"], position)]
+
+    def query(self, method, uri, position, params):
+        selected = self.selected(position)
+        indices = list(dict.fromkeys(event["binding"] for event in selected))
+        if method == "hover":
+            if not selected:
+                return None
+            sections = []
+            for index in indices:
+                binding = self.data["bindings"][index]
+                events = [event for event in selected if event["binding"] == index]
+                signature = binding["signature"] or binding["name"]
+                language = binding["language"]
+                # Escape any fence characters written by the workspace.
+                fence = "~~~"
+                while fence in signature:
+                    fence += "~"
+                section = f"{fence}{language}\n{signature}\n{fence}\n\n"
+                section += f"{binding['kind']} · {binding['origin']}"
+                sites = list(dict.fromkeys(event["import"]["library"] for event in events
+                                           if event["import"] is not None))
+                if sites:
+                    section += "\n\nImported from " + ", ".join(sites)
+                if binding["status"] != "resolved":
+                    section += f"\n\nSource analysis: {binding['status']}."
+                if binding["documentation"]:
+                    # Workspace-controlled strings are plain documentation,
+                    # not raw HTML or executable editor commands.
+                    text = binding["documentation"].replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+                    section += "\n\n" + text
+                if "implementation" in binding:
+                    target = binding["implementation"]
+                    section += f"\n\nImplementation: {target['origin']} · {target['name']}"
+                sections.append(section)
+            if not self.data["complete"]:
+                sections.append("Partial analysis; some bindings may be unavailable.")
+            return {"contents": {"kind": "markdown", "value": "\n\n---\n\n".join(sections)},
+                    "range": selected[0]["range"]}
+        if method in ("definition", "implementation"):
+            locations = []
+            for index in indices:
+                binding = self.data["bindings"][index]
+                if method == "implementation":
+                    binding = binding.get("implementation")
+                    while binding is not None:
+                        locations.extend(binding_locations(binding))
+                        binding = binding.get("implementation")
+                else:
+                    locations.extend(binding_locations(binding))
+            return unique(locations)
+        if method == "references":
+            include = params.get("context", {}).get("includeDeclaration", False)
+            locations = []
+            for index in indices:
+                locations.extend(
+                    {"uri": uri, "range": event["range"]}
+                    for event in self.references[index]
+                    if event["role"] != "definition" or include
+                )
+                if include:
+                    locations.extend(binding_locations(self.data["bindings"][index]))
+            return unique(locations)
+        if method == "documentHighlight":
+            # Keep genuine references separate from the import's larger span.
+            # The latter is an intentional visual cue, not a declaration or
+            # reference location returned by textDocument/references.
+            highlights = []
+            for index in indices:
+                for event in self.references[index]:
+                    kind = 3 if event["role"] in ("definition", "write") else 2
+                    highlights.append({"range": event["range"], "kind": kind})
+            for event in selected:
+                site = event["import"]
+                if site and site["range"] and site["range"]["uri"] == uri:
+                    highlights.append({"range": site["range"]["range"], "kind": 1})
+            # If the same range is both read and write (macro duplication),
+            # retain the strongest kind rather than duplicate highlights.
+            by_range = {}
+            for item in highlights:
+                key = json.dumps(item["range"], sort_keys=True)
+                if key not in by_range or by_range[key]["kind"] < item["kind"]:
+                    by_range[key] = item
+            return list(by_range.values())
+        raise KeyError(method)
+
+
+@dataclass
+class Document:
+    uri: str
+    text: str
+    version: int | None
+
+
+class Server:
+    def __init__(self, *, library_path=(), timeout=5.0):
+        self.library_path = [str(Path(path).resolve()) for path in library_path]
+        self.timeout = timeout
+        self.documents = {}
+        self.snapshots = OrderedDict()
+        self.initialized = False
+        self.shutdown_requested = False
+
+    def invalidate(self):
+        self.snapshots.clear()
+
+    def put(self, path, uri, text, version):
+        if not isinstance(text, str) or len(text) > MAX_DOCUMENT:
+            raise ValueError("document exceeds size limit")
+        if path not in self.documents and len(self.documents) >= MAX_DOCUMENTS:
+            raise ValueError("too many open documents")
+        total = sum(len(doc.text) for key, doc in self.documents.items() if key != path)
+        if total + len(text) > MAX_OPEN_TEXT:
+            raise ValueError("open document text exceeds size limit")
+        self.documents[path] = Document(uri, text, version)
+        self.invalidate()
+
+    def snapshot(self, path):
+        cached = self.snapshots.get(path)
+        if cached is not None and cached.fresh():
+            self.snapshots.move_to_end(path)
+            return cached
+        self.snapshots.pop(path, None)
+        doc = self.documents.get(path)
+        request = {
+            "path": path, "text": doc.text if doc is not None else None,
+            "overlays": {name: value.text for name, value in self.documents.items() if name != path},
+            "library_path": self.library_path,
+        }
+        encoded = json.dumps(request, ensure_ascii=False).encode("utf-8")
+        if len(encoded) > 8 * 1024 * 1024:
+            raise ValueError("analysis request exceeds size limit")
+        # Use the interpreter that runs the server, not a Python executable
+        # discovered in the workspace. -I excludes PYTHONPATH and cwd imports;
+        # the user-selected installed environment itself must be trusted.
+        result = subprocess.run(
+            [sys.executable, "-I", "-B", "-m", "ocotillo.lsp.worker"],
+            input=encoded, capture_output=True, timeout=self.timeout,
+        )
+        if result.returncode:
+            raise RuntimeError("analysis worker failed: " +
+                               result.stderr.decode("utf-8", errors="replace")[-1000:])
+        snapshot = Snapshot(json.loads(result.stdout))
+        self.snapshots[path] = snapshot
+        while len(self.snapshots) > MAX_SNAPSHOTS:
+            self.snapshots.popitem(last=False)
+        return snapshot
+
+    def initialize(self):
+        if self.initialized:
+            raise ValueError("server already initialized")
+        self.initialized = True
+        return {
+            "serverInfo": {"name": "Ocotillo (experimental)", "version": __version__},
+            "capabilities": {
+                "positionEncoding": "utf-16",
+                "textDocumentSync": {"openClose": True, "change": 1, "save": {"includeText": False}},
+                "hoverProvider": True,
+                "definitionProvider": True,
+                "implementationProvider": True,
+                "referencesProvider": True,
+                "documentHighlightProvider": True,
+            },
+        }
+
+    def notification(self, method, params):
+        if method == "initialized":
+            return
+        if method == "textDocument/didOpen":
+            doc = params["textDocument"]
+            self.put(path_from_uri(doc["uri"]), doc["uri"], doc["text"], doc.get("version"))
+        elif method == "textDocument/didChange":
+            doc = params["textDocument"]
+            path = path_from_uri(doc["uri"])
+            changes = params["contentChanges"]
+            if len(changes) != 1 or "range" in changes[0]:
+                raise ValueError("only full document synchronization is supported")
+            current = self.documents.get(path)
+            version = doc.get("version")
+            if current and version is not None and current.version is not None and version <= current.version:
+                return
+            self.put(path, doc["uri"], changes[0]["text"], version)
+        elif method == "textDocument/didClose":
+            self.documents.pop(path_from_uri(params["textDocument"]["uri"]), None)
+            self.invalidate()
+        elif method in ("textDocument/didSave", "workspace/didChangeWatchedFiles",
+                        "workspace/didChangeConfiguration", "workspace/didChangeWorkspaceFolders"):
+            self.invalidate()
+        # Ignore notifications for unimplemented features and cancellation.
+        # This initial synchronous server bounds request time, but does not
+        # implement concurrent cancellation or unsolicited diagnostics.
+
+    def request(self, method, params):
+        if method == "initialize":
+            return self.initialize()
+        if not self.initialized:
+            raise RPCError(-32002, "server not initialized")
+        if method == "shutdown":
+            self.shutdown_requested = True
+            self.invalidate()
+            return None
+        if self.shutdown_requested:
+            raise RPCError(-32600, "server has shut down")
+        if method in ("textDocument/hover", "textDocument/definition",
+                      "textDocument/implementation", "textDocument/references",
+                      "textDocument/documentHighlight"):
+            uri = params["textDocument"]["uri"]
+            path = path_from_uri(uri)
+            position = params["position"]
+            point(position)
+            return self.snapshot(path).query(method.split("/")[-1], uri, position, params)
+        raise RPCError(-32601, f"method not supported: {method}")
+
+    def serve(self, incoming, outgoing):
+        while True:
+            try:
+                message = read_message(incoming)
+            except ProtocolError as error:
+                print(f"Ocotillo LSP protocol error: {error}", file=sys.stderr)
+                return 1
+            if message is None:
+                return 0 if self.shutdown_requested else 1
+            if not isinstance(message, dict):
+                write_message(outgoing, {"jsonrpc": "2.0", "id": None,
+                                        "error": {"code": -32600, "message": "invalid request"}})
+                continue
+            method = message.get("method")
+            params = message.get("params") or {}
+            if method == "exit" and "id" not in message:
+                return 0 if self.shutdown_requested else 1
+            if "id" not in message:
+                try:
+                    if self.initialized and not self.shutdown_requested:
+                        self.notification(method, params)
+                except (KeyError, TypeError, ValueError, OSError) as error:
+                    print(f"Ocotillo LSP notification: {error}", file=sys.stderr)
+                continue
+            reply = {"jsonrpc": "2.0", "id": message["id"]}
+            try:
+                if message.get("jsonrpc") != "2.0" or not isinstance(method, str):
+                    raise RPCError(-32600, "invalid request")
+                reply["result"] = self.request(method, params)
+            except RPCError as error:
+                reply["error"] = {"code": error.code, "message": str(error)}
+            except (KeyError, TypeError, ValueError) as error:
+                reply["error"] = {"code": -32602, "message": str(error)}
+            except subprocess.TimeoutExpired:
+                reply["error"] = {"code": -32803, "message": "source analysis timed out"}
+            except Exception as error:
+                print(f"Ocotillo LSP request: {error}", file=sys.stderr)
+                reply["error"] = {"code": -32603, "message": "source analysis failed"}
+            write_message(outgoing, reply)
+
+
+class RPCError(Exception):
+    def __init__(self, code, message):
+        super().__init__(message)
+        self.code = code
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog="ocotillo lsp", description=__doc__)
+    parser.add_argument("--library-path", action="append", default=[], type=Path)
+    parser.add_argument("--analysis-timeout", type=float, default=5.0, metavar="SECONDS")
+    args = parser.parse_args(argv)
+    if not 0 < args.analysis_timeout <= 60:
+        parser.error("--analysis-timeout must be between 0 and 60 seconds")
+    return Server(library_path=args.library_path, timeout=args.analysis_timeout).serve(
+        sys.stdin.buffer, sys.stdout.buffer
+    )
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

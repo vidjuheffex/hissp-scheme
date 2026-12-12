@@ -84,6 +84,8 @@ class PythonSources:
         ))
         self.cache = {}
         self.methods = {}
+        # Snapshot text, including encoding, for source locations in editors.
+        self.sources = {}
 
     def method(self, value, name):
         key = type(value), name
@@ -121,6 +123,7 @@ class PythonSources:
             tree = ast.parse(source.text, filename=str(path))
         except (OSError, SyntaxError, UnicodeError):
             return None
+        self.sources[str(path)] = source
         table = {}
         public = None
         package = module if path.name.startswith("__init__.") else module.rpartition(".")[0]
