@@ -12,6 +12,7 @@ The environment is outside the checkout and can't be written, so this fails
 if a run needs anything from the repository or writes beside the package.
 """
 
+import json
 import os
 import subprocess
 import sys
@@ -106,6 +107,19 @@ def main():
             any(file.name == "LICENSE" for file in files("ocotillo-scheme")),
             "the wheel has no LICENSE file",
         )
+
+        # Source inspection must work from the wheel without running a program
+        # or creating a Scheme compilation cache.
+        inspect_program = write("plain/inspect.scm", """(import (scheme base) (concurrency futures))
+(touch 42)
+""")
+        inspected = json.loads(run("ocotillo", "inspect", inspect_program, "2", "2"))
+        check(inspected["imported_from"] == "(concurrency futures)", "inspect import origin")
+        check(inspected["binding"]["name"] == "touch", "inspect binding")
+        check(Path(inspected["binding"]["definition"]["file"]).is_relative_to(package),
+              "inspect did not use installed source")
+        check(not compiled(home), "source inspection created the user's cache")
+        check(not (root / "plain/.scheme-build").exists(), "inspection wrote a project cache")
 
         output = run("ocotillo", input="(+ 1 2)\n")
         check("scm> 3\n" in output, f"the REPL printed:\n{output}")

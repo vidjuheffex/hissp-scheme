@@ -316,6 +316,7 @@ def prepare(directory):
             {"Using libraries": "libraries.md"}, {"Fetch": "fetch.md"}, {"R7RS status": "r7rs.md"},
             {"API reference": [{"Library index": "reference/index.md"},
                                *[{title: entries} for title, entries in pages.items() if entries]]},
+            {"Binding inspection": "inspection.md"},
             {"Internals": "internals.md"}, {"Benchmarks": "benchmarks.md"},
             {"Development": "development.md"}, {"Coverage": "coverage.md"},
             {"Credits": "credits.md"},

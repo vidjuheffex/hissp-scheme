@@ -32,12 +32,13 @@ from __future__ import annotations
 import re
 import weakref
 from bisect import bisect_right
+from dataclasses import dataclass
 
 from ocotillo import HOMOGENEOUS_VECTOR_TAGS
 from ocotillo.runtime.numeric_syntax import string_to_number
 from ocotillo.runtime.pairs import Pair
 from ocotillo.runtime.ports import EOF, _input, _push_back, _read
-from ocotillo.runtime.symbols import string_to_symbol
+from ocotillo.runtime.symbols import Symbol, string_to_symbol
 from ocotillo.runtime.text import MutableString, parse_character
 
 _DELIMITERS = frozenset(' \t\n\r\f\v()";|')
@@ -330,28 +331,31 @@ class _Reader:
             if char == ";":
                 self.skip_line_comment()
                 continue
-            if char == "#":
-                result = self.hash_syntax()
-                if result is not None:
-                    return result
-                continue
-            if char == "(":
-                return self.list_tail()
-            if char == ")":
-                return _CLOSE
-            if char == '"':
-                text = self.escaped_text('"', "string")
-                return MutableString(text) if self.mutable_strings else text
-            if char == "|":
-                return string_to_symbol(self.escaped_text("|", "|symbol|"))
-            if char in "'`,":
-                start = self.source.offset()
-                if char == "," and self.peek() == "@":
-                    self.next()
-                    char = ",@"
-                datum = self.required_datum(char)
-                return self.located(Pair(_ABBREVIATIONS[char], Pair(datum, ())), start)
-            return self.atom(self.token(char))
+            result = self._item(char)
+            if result is not None:
+                return result
+
+    def _item(self, char):
+        """Read from the first non-atmosphere character of an item."""
+        if char == "#":
+            return self.hash_syntax()
+        if char == "(":
+            return self.list_tail()
+        if char == ")":
+            return _CLOSE
+        if char == '"':
+            text = self.escaped_text('"', "string")
+            return MutableString(text) if self.mutable_strings else text
+        if char == "|":
+            return string_to_symbol(self.escaped_text("|", "|symbol|"))
+        if char in "'`,":
+            start = self.source.offset()
+            if char == "," and self.peek() == "@":
+                self.next()
+                char = ",@"
+            datum = self.required_datum(char)
+            return self.located(Pair(_ABBREVIATIONS[char], Pair(datum, ())), start)
+        return self.atom(self.token(char))
 
     def located(self, pair, start):
         if self.positions is not None and start is not None:
@@ -570,6 +574,76 @@ def read(port=None):
 _INTERPRETER_LINE = re.compile(r"#![ /][^\n]*")
 
 
+@dataclass(frozen=True, slots=True, eq=False)
+class Occurrence:
+    """One written datum, with half-open character offsets.
+
+    The datum still uses the ordinary reader's representation. In particular
+    all occurrences of a symbol still have the same interned Symbol object.
+    Children are written occurrences, not edges of the possibly cyclic datum
+    graph. An abbreviation has its written operand, not a fabricated keyword.
+    """
+
+    datum: object
+    start: int
+    end: int
+    opening: str
+    children: tuple[Occurrence, ...] = ()
+    complete: bool = True
+
+    @property
+    def symbol(self):
+        if self.opening != "#" and not self.children and isinstance(self.datum, Symbol):
+            return self.datum.name
+        return None
+
+    @property
+    def items(self):
+        if self.opening != "(":
+            return ()
+        result = []
+        for child in self.children:
+            if child.datum is _DOT or child.datum is _CLOSE:
+                break
+            result.append(child)
+        return tuple(result)
+
+    @property
+    def tail(self):
+        for i, child in enumerate(self.children[:-1]):
+            if child.datum is _DOT:
+                tail = self.children[i + 1]
+                return None if tail.datum is _CLOSE else tail
+        return None
+
+
+class _LocatedReader(_Reader):
+    """Collect written occurrences without changing any Scheme values."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.occurrences = []
+
+    def _item(self, char):
+        start = self.source.offset() - 1
+        outer = self.occurrences
+        children = self.occurrences = []
+        try:
+            datum = super()._item(char)
+        except IncompleteInput:
+            if char == "(":
+                outer.append(Occurrence(None, start, self.source.offset(), char,
+                                        tuple(children), complete=False))
+            raise
+        finally:
+            self.occurrences = outer
+        # Commented datums and directives never become written expressions.
+        if datum is not None:
+            outer.append(Occurrence(datum, start, self.source.offset(), char,
+                                    tuple(children)))
+        return datum
+
+
 class SourceReader:
     """Iterate over the data of a source text, one read per step.
 
@@ -578,6 +652,8 @@ class SourceReader:
     them once a form has been compiled.
     """
 
+    _reader_type = _Reader
+
     def __init__(self, text, filename=None, *, fold_case=False, keep_case=None):
         # A leading interpreter line isn't Scheme. Blank it, keeping line numbers.
         if match := _INTERPRETER_LINE.match(text):
@@ -585,7 +661,9 @@ class SourceReader:
         self.filename = filename
         self.positions = {}
         self._source = _TextSource(text, filename, fold_case)
-        self._reader = _Reader(self._source, mutable_strings=False, positions=self.positions)
+        self._reader = self._reader_type(
+            self._source, mutable_strings=False, positions=self.positions
+        )
         self._reader.keep_case = keep_case
 
     def __iter__(self):
@@ -612,6 +690,25 @@ class SourceReader:
 
     def forget(self):
         self.positions.clear()
+
+
+class LocatedSourceReader(SourceReader):
+    """Yield written occurrences instead of bare datums, for source tools.
+
+    On IncompleteInput, partial is the unfinished list, if any, containing
+    the complete occurrences already read. The error still propagates.
+    """
+
+    _reader_type = _LocatedReader
+
+    @property
+    def partial(self):
+        return next((node for node in self._reader.occurrences if not node.complete), None)
+
+    def __next__(self):
+        self._reader.occurrences.clear()
+        super().__next__()
+        return self._reader.occurrences[-1]
 
 
 def read_source(text, filename=None, *, fold_case=False, keep_case=None):

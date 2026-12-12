@@ -194,13 +194,15 @@ def _import_bindings(spec, only, module, origins):
     return values, macros, library
 
 
-def _import_plan(spec, module=None, *, origins=False):
+def _import_plan(spec, module=None, *, origins=False, loader=None):
     """The values and macros of one import set, keyed by local variable name, and the module.
 
-    The values are as `_import_tables` has them.
+    The values are as `_import_tables` has them. A source-only tool can
+    supply a loader of metadata instead of importing and executing libraries.
     """
+    load = _import_bindings if loader is None else loader
     if isinstance(spec, str) or _library_module_name(spec) is not None:
-        return _import_bindings(spec, None, module, origins)
+        return load(spec, None, module, origins)
 
     if not isinstance(spec, tuple) or not spec:
         raise SyntaxError("import spec must be a module name or import set")
@@ -214,9 +216,11 @@ def _import_plan(spec, module=None, *, origins=False):
         raise SyntaxError(f"import set {names.demunge(operator)} requires a nested import set")
 
     if operator == "only" and isinstance(spec[1], str):
-        value_exports, macro_exports, module = _import_bindings(spec[1], spec[2:], module, origins)
+        value_exports, macro_exports, module = load(spec[1], spec[2:], module, origins)
     else:
-        value_exports, macro_exports, module = _import_plan(spec[1], module, origins=origins)
+        value_exports, macro_exports, module = _import_plan(
+            spec[1], module, origins=origins, loader=load
+        )
 
     def exported_name(identifier):
         if not isinstance(identifier, str):
