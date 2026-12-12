@@ -342,6 +342,30 @@ class FetchTransportTests(unittest.TestCase):
             with self.assertRaises(TypeError):
                 op(42)
 
+    def test_urlencoded_forms_percent_decode_before_utf8(self):
+        media_type = ["application/x-www-form-urlencoded"]
+        cases = (
+            (b"\xc3%A9=%C3\xa9", [("é", "é")]),
+            (b"%E2\x82%AC=%F0\x9f%92\xa9", [("€", "💩")]),
+            (b"\xef%BB%BF=%EF\xbb%BF", [("\ufeff", "\ufeff")]),
+            (b"bad=%FF&bad=%C3&bad=\xff%41", [("bad", "�"), ("bad", "�"), ("bad", "�A")]),
+            (b"&&empty&=blank&&a=b=c&x=%26%3D%2B+%25&semi=a;b", [
+                ("empty", ""), ("", "blank"), ("a", "b=c"),
+                ("x", "&=+ %"), ("semi", "a;b"),
+            ]),
+            (b"%GG=%2&%=%%41&plus+key=+%2B", [
+                ("%GG", "%2"), ("%", "%A"), ("plus key", " +"),
+            ]),
+            (b"%00=%00", [("\x00", "\x00")]),
+            (b"&&", []),
+            (b"", []),
+        )
+        for data, expected in cases:
+            for kind in (bytes, bytearray):
+                with self.subTest(data=data, kind=kind):
+                    form = fetch_form.decode_form(kind(data), media_type)
+                    self.assertEqual(form.entries, expected)
+
     def test_mime_extraction_and_boundary_validation(self):
         headers = ["invalid", 'text/plain; x="a,b", application/x-www-form-urlencoded',
                    "*/*", "invalid/"]

@@ -9,6 +9,12 @@ minor number and anything else raises the patch number.
 
 ## [Unreleased]
 
+### Fixed
+
+- Decode URL-encoded form fields from bytes in WHATWG order: split fields,
+  replace plus signs, percent-decode, then decode UTF-8. Preserve characters
+  split between literal and escaped bytes, including a literal BOM.
+
 ## [0.6.1] - 2026-12-11
 
 ### Fixed

@@ -316,6 +316,15 @@
         (form-data->alist (response-form-data
           (fetch (request "/echo" "POST" '(("content-type" . "application/x-www-form-urlencoded"))
                           "a=x+y&a=&%CE%BB=%2B")))))
+      (let* ((data (bytevector 195 37 65 57 61 37 67 51 169))
+             (r (request "/echo" "POST"
+                         '(("content-type" . "application/x-www-form-urlencoded"))
+                         data))
+             (expected '(("é" . "é"))))
+        (test-equal "urlencoded request mixes literal and escaped UTF-8 bytes"
+          expected (form-data->alist (request-form-data (request-clone r))))
+        (test-equal "urlencoded response mixes literal and escaped UTF-8 bytes"
+          expected (form-data->alist (response-form-data (fetch r)))))
       (test-equal "empty multipart form" '()
         (form-data->alist (request-form-data (request "/echo" "POST" '() (make-form-data)))))
       (test-assert "unsupported form content type is a fetch error"
