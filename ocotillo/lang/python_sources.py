@@ -11,6 +11,7 @@ import sys
 import tokenize
 from pathlib import Path
 
+from ocotillo import package_dir
 from ocotillo.lang.source_info import Binding, Source
 
 # These modules are already used by the interpreter. Never import a project
@@ -102,7 +103,12 @@ class PythonSources:
                      for name, value in _NATIVE[module].items()}
             return table, tuple(name for name in table if not name.startswith("_"))
         # os.path is a standard, platform-dependent module alias.
-        path = module_source(os.path.__name__ if module == "os.path" else module, self.roots)
+        # Editable installations can expose Ocotillo via a meta-path finder
+        # rather than a directory on sys.path. Its package is already loaded;
+        # use the actual installed source tree, not a workspace lookalike.
+        roots = ((package_dir().resolve().parent,) if
+                 module == "ocotillo" or module.startswith("ocotillo.") else self.roots)
+        path = module_source(os.path.__name__ if module == "os.path" else module, roots)
         if path is None:
             return None
         try:
