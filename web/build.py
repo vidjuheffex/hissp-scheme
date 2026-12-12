@@ -79,10 +79,11 @@ def build(*, catalog_dir=WEB / "akku", dist=DIST, documentation=True):
         for source in sorted(package.rglob("*")):
             if source.suffix in {".py", ".sld", ".scm"}:
                 archive.write(source, source.relative_to(package.parent))
-        dependency = distribution("urllib3")
-        for entry in dependency.files:
-            if ".." not in entry.parts and "__pycache__" not in entry.parts:
-                archive.write(dependency.locate_file(entry), str(entry))
+        for name in ("urllib3", "pywhatwgurl", "idna"):
+            dependency = distribution(name)
+            for entry in dependency.files:
+                if ".." not in entry.parts and "__pycache__" not in entry.parts:
+                    archive.write(dependency.locate_file(entry), str(entry))
 
     font = WEB / "node_modules" / "@fontsource-variable" / "lexend-deca"
     copyfile(font / "files" / "lexend-deca-latin-wght-normal.woff2", dist / "lexend-deca.woff2")

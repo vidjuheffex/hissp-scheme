@@ -71,36 +71,32 @@ as the comparison baseline.
 
 ## URL syntax and origins
 
-Fetch uses the same RFC 3986/3987 parser and relative-reference resolution as
-[SRFI 275](https://srfi.schemers.org/srfi-275/). The public API still takes URL
-strings; a request snapshots an immutable parsed target. The original request,
-redirects, response URL metadata, connection host and port, and credential
-forwarding use that target rather than independently parsing a URL in urllib3.
+Fetch follows the [WHATWG URL Standard, December 8, 2026 revision](https://github.com/whatwg/url/blob/a08ef586d5425254f5555838ab91ef80445b5843/url.bs)
+for parsing, serialization, international hostnames, origins and relative
+redirect references. It uses the pure-Python `pywhatwgurl` parser.
+SRFI 275 remains a separate, RFC-based library and is unchanged.
 
-The HTTP profile requires an absolute HTTP or HTTPS identifier with a
-nonempty DNS or IP host, no userinfo (including empty userinfo), and, if
-specified, a port from 1 through 65535. It rejects malformed UTF-8 percent
-escapes, raw spaces, controls, backslashes, IPvFuture and IPv6 zone identifiers,
-and ambiguous legacy IPv4 spellings. DNS host labels use ASCII letters,
-digits and hyphens; international DNS names may be provided as ASCII IDNA
-A-labels, or as Unicode labels that round-trip through Python's standard
-IDNA codec without a lossy mapping (e.g. use an explicit A-label for a name
-containing sharp s). Host percent escapes are decoded only within the host
-component and validated as hostname characters, never reparsed as authority
-delimiters. No new runtime dependency is required.
+Initial requests require a URL parseable without a base, with an HTTP or
+HTTPS scheme and no nonempty username or password. A validation error
+that WHATWG treats as recoverable is not a parse failure. Legacy IPv4
+spellings are canonicalized, spaces in paths are escaped, and already
+escaped octets need not represent UTF-8. Encoded dot segments participate
+in path normalization. IDNA hostnames are converted according to WHATWG URL.
+Default ports are omitted; port zero is preserved in metadata but fails
+when attempting a network request.
 
-Scheme and DNS host case are canonicalized; IPv6 literals use their compressed
-spelling. Unicode path and query characters are UTF-8 escaped. Literal dot
-segments are removed, but percent-encoded unreserved characters, escaped
-delimiters, repeated slashes, and an explicitly empty query are retained.
-Fragments are discarded. An empty path sends /, even if the URL string has
-no trailing slash. Explicit default ports remain in the URL string but
-compare equal to omitted default ports for origin checks. Origin changes
-strip Authorization, Cookie and Proxy-Authorization.
+`request-url` includes the serialized fragment. The request target and
+`response-url` exclude it. An empty path is serialized as `/`; an
+explicit empty query remains distinguishable from an absent query.
+Redirects inherit fragments as specified by Fetch. Origins compare
+the canonical scheme, host and effective port. Cross-origin redirects
+remove Authorization, Cookie and Proxy-Authorization.
 
-This is a strict RFC-based server-side profile, not the WHATWG URL parser's
-error-recovery or form-encoding rules. In the browser, the page still controls
-the actual network request, URL handling, and redirects as described above.
+The immutable parsed HTTP target is the single source for URL metadata,
+origin checks, and connection selection. Pooled connections are used only
+when urllib3's encoding step leaves the serialized request target unchanged;
+otherwise a direct connection avoids its additional normalization.
+Browser networking remains subject to the page's restrictions described above.
 
 ## Consuming a body
 
@@ -191,8 +187,9 @@ as UTF-8. File fields preserve their bytes.
 
 The adapter uses urllib3 with TLS certificate verification, streaming
 gzip/deflate decoding, and explicit handling of redirects and connection
-cleanup. Pooled and abortable connections are selected from SRFI 275-backed
-HTTP targets, with the validated origin-form request target supplied directly. Three Scheme parameters apply to each new fetch:
+cleanup. Connections are selected from immutable WHATWG HTTP targets,
+without silently rewriting their origin-form request target. Three Scheme
+parameters apply to each new fetch:
 
 | Parameter | Default | Values |
 | --- | --- | --- |

@@ -37,10 +37,11 @@ minor number and anything else raises the patch number.
 
 ### Changed
 
-- Use SRFI 275 for Fetch URL parsing, redirect resolution and origin checks,
-  and pass the same validated HTTP target to pooled and abortable transports.
-  **Breaking:** reject malformed URLs previously repaired by urllib3, legacy
-  numeric host spellings, invalid HTTP ports and non-DNS reg-names.
+- Use WHATWG URL for Fetch parsing, serialization, redirect resolution and
+  origin checks. Preserve the canonical request target across native transports.
+  **Breaking:** request URLs follow WHATWG serialization, including fragments,
+  omitted default ports, numeric IPv4 and encoded dot-segment normalization.
+  Public SRFI 275 behavior is unchanged.
 
 - Restore the ordinary `**` keyword in SRFI 177. **Breaking:** replace
   `(call/kw proc arg ... (** options))` with

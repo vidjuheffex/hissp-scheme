@@ -6,8 +6,10 @@ import io
 import re
 import sys
 from contextlib import ExitStack
+from http.client import HTTPException
 
 import urllib3
+from urllib3.util.url import _encode_target
 from ocotillo.runtime.pairs import Pair, list_to_py, py_to_list
 
 from ocotillo.runtime import fetch_abort, fetch_form, ports
@@ -206,24 +208,44 @@ def send(url, method, fields, body, signal, received):
             streamed = not isinstance(upload, bytes)
         redirects = 0
         while True:
+            # Port zero is valid URL metadata, but never substitute a default port.
+            if url.port == 0:
+                raise FetchError("cannot connect to HTTP port zero")
             with ExitStack() as transport:
                 if signal is None:
                     try:
-                        pool = _pool.connection_from_host(
-                            url.host, port=url.port, scheme=url.scheme
-                        )
-                        raw = pool.urlopen(
-                            method,
-                            url.request_target,
-                            body=upload,
-                            headers=fields,
-                            redirect=False,
-                            retries=False,
-                            preload_content=False,
-                        )
-                    except (urllib3.exceptions.HTTPError, OSError) as error:
+                        # The pool API rewrites some valid WHATWG targets.
+                        # Retain pooling only when its encoding step is a no-op.
+                        if _encode_target(url.request_target) == url.request_target:
+                            pool = _pool.connection_from_host(
+                                url.host, port=url.port, scheme=url.scheme
+                            )
+                            raw = pool.urlopen(
+                                method,
+                                url.request_target,
+                                body=upload,
+                                headers=fields,
+                                redirect=False,
+                                retries=False,
+                                preload_content=False,
+                            )
+                            transport.callback(raw.release_conn)
+                        else:
+                            # Use the same lower-level connection API as cancellation.
+                            cls = (urllib3.connection.HTTPSConnection
+                                   if url.scheme == "https"
+                                   else urllib3.connection.HTTPConnection)
+                            connection = cls(url.connection_host, url.port, timeout=None)
+                            transport.callback(connection.close)
+                            # urllib3 injects its browser connection classes in Pyodide.
+                            target = (url.response_url if sys.platform == "emscripten"
+                                      else url.request_target)
+                            connection.request(
+                                method, target, upload, fields, preload_content=False
+                            )
+                            raw = connection.getresponse()
+                    except (HTTPException, urllib3.exceptions.HTTPError, OSError) as error:
                         raise FetchError(f"request failed: {error}") from error
-                    transport.callback(raw.release_conn)
                     transport.callback(raw.close)
                 else:
                     raw = fetch_abort.open_response(
@@ -240,7 +262,7 @@ def send(url, method, fields, body, signal, received):
                         )
                         transport.callback(port.close)
                     response = received(
-                        url.url, raw.status, raw.reason, redirects > 0, raw.headers, port
+                        url.response_url, raw.status, raw.reason, redirects > 0, raw.headers, port
                     )
                     if port is not False:
                         transport.pop_all()  # The Scheme response now owns the port.

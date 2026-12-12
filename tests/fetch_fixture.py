@@ -86,7 +86,7 @@ class _Handler(BaseHTTPRequestHandler):
         elif path == "/query-redirect?" or path.startswith("/target"):
             data = self.requestline.split()[1].encode("ascii")
         elif path == "/bad-redirect":
-            status, headers = 302, [("Location", "http:relative")]
+            status, headers = 302, [("Location", "http://[v1.a]/")]
         elif path.startswith("/r/"):
             status, headers = int(path[3:]), [("Location", "../echo")]
         elif path == "/loop":

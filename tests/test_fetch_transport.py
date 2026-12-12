@@ -26,12 +26,12 @@ class FetchTransportTests(unittest.TestCase):
     def test_canonical_target_and_origin(self):
         cases = (
             ("HTTPS://EXAMPLE.test:443/a/../b?x=#drop",
-             "https://example.test:443/b?x=", "/b?x=", ("https", "example.test", 443)),
-            ("http://example.test", "http://example.test", "/", ("http", "example.test", 80)),
-            ("http://example.test?", "http://example.test?", "/?", ("http", "example.test", 80)),
+             "https://example.test/b?x=#drop", "/b?x=", ("https", "example.test", 443)),
+            ("http://example.test", "http://example.test/", "/", ("http", "example.test", 80)),
+            ("http://example.test?", "http://example.test/?", "/?", ("http", "example.test", 80)),
             ("http://%65xample.test/a/%2e%2e/%61%2f//?",
-             "http://example.test/a/%2E%2E/%61%2F//?",
-             "/a/%2E%2E/%61%2F//?", ("http", "example.test", 80)),
+             "http://example.test/%61%2f//?",
+             "/%61%2f//?", ("http", "example.test", 80)),
             ("https://Bücher.example/café?λ",
              "https://xn--bcher-kva.example/caf%C3%A9?%CE%BB",
              "/caf%C3%A9?%CE%BB", ("https", "xn--bcher-kva.example", 443)),
@@ -39,30 +39,30 @@ class FetchTransportTests(unittest.TestCase):
              "http://[2001:db8::1]:8080/", "/", ("http", "[2001:db8::1]", 8080)),
             ("http://127.0.0.1./", "http://127.0.0.1/", "/", ("http", "127.0.0.1", 80)),
             ("http://example.test./", "http://example.test./", "/", ("http", "example.test.", 80)),
+            ("http://127.1/", "http://127.0.0.1/", "/", ("http", "127.0.0.1", 80)),
+            ("http://faß.example/", "http://xn--fa-hia.example/", "/", ("http", "xn--fa-hia.example", 80)),
+            ("http://example.test:0/", "http://example.test:0/", "/", ("http", "example.test", 0)),
+            ("http://@example.test:", "http://example.test/", "/", ("http", "example.test", 80)),
+            ("http://example.test/%FF%GG", "http://example.test/%FF%GG", "/%FF%GG",
+             ("http", "example.test", 80)),
         )
         for source, canonical, target, origin in cases:
             with self.subTest(source=source):
                 result = parse_http_url(source)
                 self.assertEqual((result.url, result.request_target, result.origin),
                                  (canonical, target, origin))
+                self.assertEqual(result.response_url, canonical.partition("#")[0])
                 self.assertEqual(parse_http_url(result.url), result)
 
     def test_invalid_http_targets(self):
         invalid = (
-            "relative/path", "http:relative", "file:///tmp/x", "http:///path",
-            "http://user@example.test/", "http://@example.test/",
-            "http://example.test:0/", "http://example.test:65536/",
-            "http://example.test:bad/", "http://example.test/with space",
-            "http://example.test/a\r\nb", "http://example.test\\@other.test/",
-            "http://example.test/%GG", "http://example.test/%FF",
-            "http://example.test/%F0%9F", "http://[v1.a]/",
-            "http://[::1%25zone]/", "http://%5B::1%5D/",
+            "relative/path", "http://", "file:///tmp/x",
+            "http://user@example.test/", "http://:secret@example.test/",
+            "http://example.test:65536/", "http://example.test:bad/",
+            "http://[v1.a]/", "http://[::1%25zone]/", "http://%5B::1%5D/",
             "http://%40example.test/", "http://example%2F.test/",
-            "http://%00example.test/", "http://-example.test/",
-            "http://example..test/", "http://127.1/", "http://2130706433/",
-            "http://0x7f000001/", "http://0177.0.0.1/", "http://example.1/",
-            "http://faß.example/", "http://ＦＯＯ.example/",
-            "http://" + ".".join(["a" * 63] * 5) + "/",
+            "http://%00example.test/", "http://example.1/",
+            "http://example.test/\ud800",
         )
         for source in invalid:
             with self.subTest(source=source), self.assertRaises(ValueError):
@@ -72,26 +72,68 @@ class FetchTransportTests(unittest.TestCase):
         base = parse_http_url("https://example.test/a//b?old")
         for reference, expected in (
             ("../c", "https://example.test/a/c"),
-            ("c//d%2f?new=", "https://example.test/a//c//d%2F?new="),
+            ("c//d%2f?new=", "https://example.test/a//c//d%2f?new="),
             ("?", "https://example.test/a//b?"),
-            ("#fragment", base.url),
+            ("#fragment", base.url + "#fragment"),
             ("", base.url),
             ("//OTHER.test/a", "https://other.test/a"),
-            ("/a/%2E%2E/b", "https://example.test/a/%2E%2E/b"),
+            ("/a/%2E%2E/b", "https://example.test/b"),
             ("/a/../b", "https://example.test/b"),
             ("./c:part", "https://example.test/a//c:part"),
-            ("https://example.test:443/?", "https://example.test:443/?"),
+            ("https://example.test:443/?", "https://example.test/?"),
         ):
             with self.subTest(reference=reference):
                 self.assertEqual(resolve_http_url(base, reference).url, expected)
         self.assertEqual(resolve_http_url(base, "//EXAMPLE.test:443/x").origin, base.origin)
         self.assertNotEqual(resolve_http_url(base, "//example.test:444/x").origin, base.origin)
         self.assertNotEqual(resolve_http_url(base, "http://example.test/x").origin, base.origin)
+        with_fragment = parse_http_url(base.url + "#original")
+        self.assertEqual(resolve_http_url(with_fragment, "/next").url,
+                         "https://example.test/next#original")
+        self.assertEqual(resolve_http_url(with_fragment, "/next#").url,
+                         "https://example.test/next#")
+
+    def test_port_zero_never_reaches_transport(self):
+        for signal in (False, fetch_abort.AbortSignal()):
+            with (
+                self.subTest(signal=signal),
+                patch.object(fetch_runtime._pool, "connection_from_host") as select,
+                patch.object(fetch_abort, "open_response") as abortable,
+                self.assertRaisesRegex(FetchError, "port zero"),
+            ):
+                fetch_runtime.send(parse_http_url("http://example.test:0/"), "GET",
+                                   urllib3.HTTPHeaderDict(), False, signal, Mock())
+            select.assert_not_called()
+            abortable.assert_not_called()
+
+    def test_exact_target_uses_direct_connection_when_pool_would_rewrite(self):
+        for platform in ("linux", "emscripten"):
+            for scheme, cls in (("http", "HTTPConnection"), ("https", "HTTPSConnection")):
+                with self.subTest(platform=platform, scheme=scheme):
+                    target = parse_http_url(f"{scheme}://example.test/a%2f%GG?")
+                    conn = Mock()
+                    raw = conn.getresponse.return_value
+                    raw.status = 204
+                    raw.headers = urllib3.HTTPHeaderDict()
+                    with (
+                        patch.object(fetch_runtime.sys, "platform", platform),
+                        patch.object(urllib3.connection, cls, return_value=conn) as connect,
+                        patch.object(fetch_runtime._pool, "connection_from_host") as pool,
+                    ):
+                        fetch_runtime.send(target, "GET", urllib3.HTTPHeaderDict(),
+                                           False, False, Mock())
+                    connect.assert_called_once_with(target.connection_host, target.port, timeout=None)
+                    wire = target.response_url if platform == "emscripten" else target.request_target
+                    self.assertEqual(conn.request.call_args.args[:3], ("GET", wire, None))
+                    self.assertFalse(conn.request.call_args.kwargs["preload_content"])
+                    raw.close.assert_called_once()
+                    conn.close.assert_called_once()
+                    pool.assert_not_called()
 
     def test_invalid_redirect_is_not_sent(self):
-        for location in ("http:relative", "//@other.test/", "//other.test:0/",
-                         "//other.test%2F.example/", "/%GG", "file:///tmp/x",
-                         "/bad path", "http://example.test\\@other.test/"):
+        for location in ("http://", "//user@other.test/", "//other.test:65536/",
+                         "//other.test%2F.example/", "file:///tmp/x",
+                         "https://[v1.a]/", "http://%00example.test/"):
             with self.subTest(location=location):
                 raw = Mock(status=302, headers=urllib3.HTTPHeaderDict({"Location": location}))
                 pool = Mock()

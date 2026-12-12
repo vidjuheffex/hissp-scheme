@@ -126,15 +126,24 @@
       (lambda (signal)
         (let ((r (fetch (url "/url/redirect") signal)))
           (test-equal "relative redirects preserve empty query and escaped separators"
-            "/target//a%2Fb?" (response-text r))
+            "/target//a%2fb?" (response-text r))
           (test-equal "response URL uses the wire target"
-            (url "/target//a%2Fb?") (response-url r)))
+            (url "/target//a%2fb?") (response-url r)))
         (test-equal "query-only redirect replaces rather than inherits the query"
           "/query-redirect?" (response-text (fetch (url "/query-redirect?old") signal)))
-        (test-equal "Unicode and encoded dot segments are preserved on the wire"
-          "/target/caf%C3%A9/%2E%2E/%61?"
-          (response-text (fetch (url "/target/café/%2e%2e/%61?") signal)))
-        (test-assert "scheme without an authority is rejected before following"
+        (test-equal "Unicode is encoded and encoded dot segments are resolved"
+          "/target/caf%C3%A9/%61?"
+          (response-text (fetch (url "/target/café/a/%2e%2e/%61?") signal)))
+        (for-each
+          (lambda (path)
+            (let ((r (fetch (url (string-append path "#fragment")) signal)))
+              (test-equal "WHATWG target is transmitted without rewriting"
+                path (response-text r))
+              (test-equal "response URL excludes the fragment"
+                (url path) (response-url r))))
+          '("/target/%FF" "/target/%GG" "/target/a%2fb?" "/target/x|y"
+            "/target/a[1]" "/target/%2f?raw=%GG"))
+        (test-assert "invalid host is rejected before following"
           (raises-fetch-error? (lambda () (fetch (url "/bad-redirect") signal))))
         (let ((same (fetch (request "/same-reference" "GET"
                             '(("authorization" . "private") ("cookie" . "a=b")) #f) signal))
@@ -166,7 +175,7 @@
       (test-error "invalid header entry" #t (make-headers '(1)))
       (test-error "invalid URL type" #t (make-request 22))
       (test-equal "URL normalization is visible on requests"
-        "https://example.test:443/b?" (request-url (make-request "HTTPS://EXAMPLE.test:443/a/../b?#x")))
+        "https://example.test/b?#x" (request-url (make-request "HTTPS://EXAMPLE.test:443/a/../b?#x")))
       (test-equal "request clone shares an immutable URL snapshot"
         "https://example.test/a" (request-url (request-clone (make-request "https://example.test/a"))))
       (let ((source (string-copy "https://example.test/a")))
@@ -174,9 +183,15 @@
           (string-set! source 8 #\x)
           (test-equal "request URL is independent of the input string"
             "https://example.test/a" (request-url r))))
-      (test-error "embedded empty userinfo" #t (make-request "https://@example.test/"))
-      (test-error "port zero is not sent to a default port" #t (make-request "https://example.test:0/"))
-      (test-error "raw backslash is not a URL separator" #t (make-request "https://example.test\\evil.test/"))
+      (test-equal "empty userinfo is discarded by WHATWG"
+        "https://example.test/" (request-url (make-request "https://@example.test/")))
+      (test-error "nonempty embedded credentials" #t (make-request "https://user@example.test/"))
+      (test-equal "port zero is preserved in URL metadata"
+        "https://example.test:0/" (request-url (make-request "https://example.test:0/")))
+      (test-assert "port zero fails before transmission"
+        (raises-fetch-error? (lambda () (fetch "https://example.test:0/"))))
+      (test-equal "backslash is a WHATWG special-scheme separator"
+        "https://example.test/evil.test/" (request-url (make-request "https://example.test\\evil.test/")))
       (test-error "invalid method token" #t (make-request (url "/") "bad method"))
       (test-error "forbidden method" #t (make-request (url "/") "tRaCe"))
       (test-error "text input port upload" #t (request "/echo" "PUT" '() (open-input-string "x")))
