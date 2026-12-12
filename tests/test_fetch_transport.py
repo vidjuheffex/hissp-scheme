@@ -9,12 +9,60 @@ from unittest.mock import Mock, patch
 
 import urllib3
 
-from ocotillo.runtime import fetch_abort, fetch_runtime, fetch_http, ports
+from ocotillo.runtime import fetch_abort, fetch_form, fetch_runtime, fetch_http, ports
 from ocotillo.runtime.fetch_body import BodyPort, FetchError
 from ocotillo.runtime.fetch_url import parse_http_url, resolve_http_url
 
 
 class FetchTransportTests(unittest.TestCase):
+    def test_multipart_boundary_collision_and_media_types(self):
+        form = fetch_form.FormData()
+        file = fetch_form.FormFile("x.bin", bytearray(b"\r\n--collision\r\nx"),
+                                  'application/octet-stream; name="a,b"')
+        form.append("field", file)
+        with patch.object(fetch_form, "choose_boundary", side_effect=["collision", "safe"]):
+            data, content_type = form.encode()
+        self.assertEqual(content_type, "multipart/form-data; boundary=safe")
+        parsed = fetch_form.decode_form(data, [content_type])
+        self.assertEqual(parsed.get("field").data, file.data)
+        self.assertEqual(parsed.get("field").content_type, file.content_type)
+        for media_type in ("not a media type", "text/", "text/plain; a",
+                           "text/plain; a=", "text/plain; a=\"unterminated", "text /plain"):
+            with self.subTest(media_type=media_type), self.assertRaises(ValueError):
+                fetch_form.FormFile("x", bytearray(), media_type)
+        self.assertEqual(fetch_form.FormFile("x", bytearray(), "text/plain;").content_type,
+                         "text/plain;")
+        for op in (form.delete, form.get, form.values):
+            with self.assertRaises(TypeError):
+                op(42)
+
+    def test_mime_extraction_and_boundary_validation(self):
+        headers = ["invalid", 'text/plain; x="a,b", application/x-www-form-urlencoded',
+                   "*/*", "invalid/"]
+        form = fetch_form.decode_form(b"x=1&x=&%CE%BB=%2B", headers)
+        self.assertEqual(form.entries, [("x", "1"), ("x", ""), ("λ", "+")])
+        for header in ("multipart/form-data", 'multipart/form-data; boundary=""',
+                       'multipart/form-data; boundary="bad@"',
+                       'multipart/form-data; boundary="end "',
+                       'multipart/form-data; boundary=' + "x" * 71):
+            with self.subTest(header=header), self.assertRaises(ValueError):
+                fetch_form.decode_form(b"--a--\r\n", [header])
+        data = b'--a,b\r\nContent-Disposition: form-data; name="f"; filename=""\r\n\r\nx\r\n--a,b--\r\n'
+        form = fetch_form.decode_form(data, ['multipart/form-data; boundary="a,b"'])
+        self.assertEqual(form.get("f").name, "")
+        self.assertEqual(form.get("f").content_type, "text/plain")
+        self.assertEqual(form.get("f").data, b"x")
+
+    def test_mime_quoted_values_and_invalid_parameters(self):
+        self.assertEqual(fetch_form._mime_type('Text/Plain ; bad; x="a\\\"b"; x=c; y=;z=ok'),
+                         ("text/plain", {"x": 'a"b', "z": "ok"}))
+        with self.assertRaises(ValueError):
+            fetch_form.decode_form(b"", [])
+        data = (b'--a\r\nContent-Disposition: form-data; name="x"; filename="f"\r\n'
+                b'Content-Type: text/plain\r\nContent-Type: image/png\r\n\r\nx\r\n--a--\r\n')
+        with self.assertRaises(ValueError):
+            fetch_form.decode_form(data, ["multipart/form-data; boundary=a"])
+
     def test_default_origin_ports(self):
         for scheme, port in (("http", 80), ("https", 443)):
             with self.subTest(scheme=scheme):

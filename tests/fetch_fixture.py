@@ -103,6 +103,8 @@ class _Handler(BaseHTTPRequestHandler):
                 ("X-Type", self.headers.get("Content-Type", "")),
                 ("X-Auth", self.headers.get("Authorization", "")),
                 ("X-Cookie", self.headers.get("Cookie", "")),
+                ("X-Proxy-Auth", self.headers.get("Proxy-Authorization", "")),
+                ("X-Accept-Encoding", self.headers.get("Accept-Encoding", "")),
             ]
         elif path == "/cross":
             status, headers = 302, [("Location", self.server.other_origin + "/echo")]
@@ -171,7 +173,8 @@ def _origin():
             thread.join()
 
 
-def call_with_fetch_server(proc):
+@contextmanager
+def fetch_server():
     with _origin() as (server, url), _origin() as (_, other_url):
         server.other_origin = other_url
         server.release_body = threading.Event()
@@ -185,8 +188,23 @@ def call_with_fetch_server(proc):
             return server.gates[path][0].wait(5)
 
         try:
-            return proc(url, server.release_body.set, wait_for_request)
+            yield url, server.release_body.set, wait_for_request
         finally:
             server.release_body.set()
             for _, release in server.gates.values():
                 release.set()
+
+def call_with_fetch_server(proc):
+    with fetch_server() as args:
+        return proc(*args)
+
+
+if __name__ == "__main__":
+    # Standalone fixture service for any Scheme implementing the draft.
+    with fetch_server() as (origin, release_body, _):
+        release_body()
+        print(origin, flush=True)
+        try:
+            threading.Event().wait()
+        except KeyboardInterrupt:
+            pass

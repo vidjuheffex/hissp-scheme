@@ -323,7 +323,7 @@ def clone_body(port):
 def body_form(port, fields):
     data = body_bytevector(port)
     try:
-        return fetch_form.decode_form(data, fields.get("content-type"))
+        return fetch_form.decode_form(data, fields.getlist("content-type"))
     except (TypeError, ValueError) as error:
         raise FetchError(f"invalid form body: {error}") from error
 

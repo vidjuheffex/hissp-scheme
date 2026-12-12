@@ -17,6 +17,10 @@ minor number and anything else raises the patch number.
 
 ### Added
 
+- Complete the server-side Fetch streaming contract: non-consuming readiness,
+  interim response handling, bounded gzip/deflate decoding, and validation of
+  multipart media types and boundaries. Add a standalone portable test suite.
+
 - Add Fetch deadline and combined cancellation signals
   (`abort-signal-timeout`, `abort-signal-any`, `timeout-error?`).
   Preserve cancellation causes across redirects, clones and body reads.

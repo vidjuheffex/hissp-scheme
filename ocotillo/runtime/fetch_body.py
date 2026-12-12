@@ -161,7 +161,11 @@ class BodyPort(io.BufferedIOBase):
         # The generic Scheme port layer may return a peeked byte without
         # calling read(). Cancellation must also govern those reads.
         if self.signal is not None and not self.at_eof:
-            self.signal.check()
+            try:
+                self.signal.check()
+            except BaseException:
+                self.close()
+                raise
 
     def _require_unused(self):
         if self.closed or self.used:

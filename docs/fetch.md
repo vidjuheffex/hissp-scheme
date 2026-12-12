@@ -220,13 +220,18 @@ value or `#f`. `form-data-values` returns all values for a name and
 `form-data->alist` returns all entries in order.
 
 `(make-form-file filename bytevector [media-type])` snapshots the bytes.
-Its media type defaults to `application/octet-stream`. Read files with
+Its media type defaults to `application/octet-stream`; a supplied media type
+must have valid HTTP syntax and printable ASCII characters. Read files with
 `form-file-name`, `form-file-type`, and `form-file-bytevector`. Use
 `form-file?` and `form-data?` to distinguish these values.
 
 `response-form-data` and `request-form-data` consume the body and use its
 Content-Type to parse multipart or URL-encoded forms. Text fields decode
-as UTF-8. File fields preserve their bytes.
+as UTF-8. File fields preserve their bytes. Generated boundaries are checked against
+the parts. As with HTML multipart encoding, literal percent sequences
+`%22`, `%0D` and `%0A` in names and filenames are ambiguous with
+escaped quotes and line endings. The decoder interprets these as escapes;
+use manually encoded bytes when exact handling of such names is needed.
 
 ## Transport and concurrency
 

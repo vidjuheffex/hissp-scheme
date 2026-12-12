@@ -318,7 +318,8 @@
                           "a=x+y&a=&%CE%BB=%2B")))))
       (test-equal "empty multipart form" '()
         (form-data->alist (request-form-data (request "/echo" "POST" '() (make-form-data)))))
-      (test-error "unsupported form content type" #t (response-form-data (get "/text")))
+      (test-assert "unsupported form content type is a fetch error"
+        (raises-fetch-error? (lambda () (response-form-data (get "/text")))))
       (test-error "multipart without closing delimiter" #t
         (request-form-data (request "/echo" "POST" '(("content-type" . "multipart/form-data; boundary=a"))
                                      "--a\r\ninvalid")))
