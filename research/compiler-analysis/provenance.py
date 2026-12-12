@@ -1,123 +1,59 @@
 """Research source provenance through the *existing* syntax-rules expander.
 
-Controlled inputs only. This uses fresh Symbol instances as compiler-only
-occurrence carriers and patches the places where the probe needs canonical
-symbols or retained macro objects. It is not a proposed runtime representation,
-a security sandbox, or an implementation of a second scope engine.
+Controlled inputs only. The opt-in WrittenIdentifier representation and the
+occurrence-sensitive alias caches are compiler code on this research branch.
+The remaining instrumentation observes bindings and retains macro objects.
+This is not a security sandbox or an implementation of a second scope engine.
 """
 
 from __future__ import annotations
 
 import unittest
-from collections import defaultdict
 from dataclasses import dataclass
 from types import ModuleType
 from unittest.mock import patch
 
-from ocotillo.lang import derived, expand, ir, read, syntax
-from ocotillo.lang.syntax import Alias, Env, Global, Mark, ModuleEnv, identifier_q
-from ocotillo.runtime.base_runtime import eq_q
+from ocotillo import names
+from ocotillo.lang import expand, ir, module, read, syntax
+from ocotillo.lang.syntax import Alias, Env, Global, Mark, ModuleEnv, SourceSpan, WrittenIdentifier
 from ocotillo.runtime.pairs import Pair
-from ocotillo.runtime.symbols import Symbol, intern, string_to_symbol
+from ocotillo.runtime.symbols import Symbol, string_to_symbol, symbol_q
 
 from probe import Declarations, MACROS
 
 
 @dataclass(frozen=True, slots=True)
-class Span:
-    file: str
-    start: int
-    end: int
-    line: int
-    column: int
-
-
-@dataclass(frozen=True, slots=True)
 class Event:
-    span: Span
+    span: SourceSpan
     role: str
     binding: object
 
 
-class OccurrenceReader(read._Reader):
-    """Read ordinary data, but give each written symbol an occurrence carrier.
-
-    The analysis owns the carriers. Normal SourceReader and Scheme read still
-    return interned symbols. Datum labels and fabricated abbreviation heads
-    need additional provenance policy; we do not claim coverage of them here.
-    """
-
-    def _item(self, char):
-        start = self.source.offset() - 1
-        datum = super()._item(char)
-        if type(datum) is Symbol and char != "#":
-            datum = Symbol(str(datum))
-            line, column = self.source.location(start)
-            span = Span(self.source.filename, start, self.source.offset(), line, column)
-            self.provenance[id(datum)] = (datum, span)
-        return datum
-
-
-class OccurrenceSource(read.SourceReader):
-    _reader_type = OccurrenceReader
-
-    def __init__(self, text, filename, provenance):
-        super().__init__(text, filename)
-        self._reader.provenance = provenance
-
-
-_original_root = syntax.root
-
-
-def canonical_root(identifier):
-    root = _original_root(identifier)
-    return intern(str(root)) if type(root) is Symbol else root
-
-
-def data_without_occurrences(datum):
-    """At a syntax-to-data boundary, restore the original interned symbols.
-
-    Use the compiler's graph copier for this experiment. The ordinary reader
-    and data representation are not changed. Copying every graph is not a
-    production performance recommendation.
-    """
-    def leaf(part):
-        return canonical_root(part) if identifier_q(part) else part
-
-    if type(datum) in (Pair, list):
-        return syntax.copy_graph(datum, leaf)
-    return leaf(datum)
-
-
-def transcribe_with_occurrences(macro, template, bindings):
-    """Keep the real transcriber and its hygiene mark; don't coalesce leaves.
-
-    The only difference from SyntaxRules._transcribe is the alias allocation
-    policy. Equal aliases with one mark still denote the same identifier.
-    """
+def transcribe_with_coalesced_aliases(macro, template, bindings):
+    """Negative control: the compiler's original alias-cache policy."""
     mark = Mark(macro.env)
-    try:
-        return macro._instantiate(template, bindings,
-                                  lambda identifier: Alias(identifier, mark))
-    except SyntaxError as error:
-        raise SyntaxError(f"{macro.name}: {error.msg}") from None
+    renames = {}
+
+    def alias(identifier):
+        renamed = renames.get(identifier)
+        if renamed is None:
+            renamed = renames[identifier] = Alias(identifier, mark)
+        return renamed
+
+    return macro._instantiate(template, bindings, alias)
 
 
 class Provenance(Declarations):
     def __init__(self, *, distinct_aliases=True):
         super().__init__()
         self.distinct_aliases = distinct_aliases
-        self.provenance = {}
         self.events = []
         self.macros_by_rules = {}
         self.sources = {}
         self.syntax_definitions = {}
 
     def span(self, identifier):
-        while type(identifier) is Alias:
-            identifier = identifier.symbol
-        record = self.provenance.get(id(identifier))
-        return record[1] if record is not None and record[0] is identifier else None
+        return syntax.identifier_span(identifier)
 
     def key(self, binding):
         # Resolve Global identity just as the existing compiler compares
@@ -138,9 +74,6 @@ class Provenance(Declarations):
         add = lambda owner, name, value: self.stack.enter_context(
             patch.object(owner, name, value)
         )
-        for owner in (syntax, expand, derived):
-            add(owner, "root", canonical_root)
-            add(owner, "strip", data_without_occurrences)
         # Saving the actual SyntaxRules object avoids losing its source
         # locations at the compiler's execution-oriented serialization step.
         encoded = expand.SyntaxRules.encoded
@@ -151,8 +84,8 @@ class Provenance(Declarations):
             return data
 
         add(expand.SyntaxRules, "encoded", keep_rules)
-        if self.distinct_aliases:
-            add(expand.SyntaxRules, "_transcribe", transcribe_with_occurrences)
+        if not self.distinct_aliases:
+            add(expand.SyntaxRules, "_transcribe", transcribe_with_coalesced_aliases)
 
         bind = Env.bind
         define = expand.Expander._define_global
@@ -218,7 +151,7 @@ class Provenance(Declarations):
         filename = filename or target.__name__ + ".scm"
         self.sources[filename] = source
         env = ModuleEnv.of(vars(target))
-        reader = OccurrenceSource(source, filename, self.provenance)
+        reader = read.SyntaxSourceReader(source, filename)
         forms = list(reader)
         env.upcoming = expand.written_definitions(forms, {})
         expander = expand.Expander(env, filename=filename, positions=reader.positions)
@@ -290,14 +223,19 @@ class ProvenanceTests(unittest.TestCase):
         self.assertIs(datum.car, datum.cdr.car)
         self.assertIs(datum.car, string_to_symbol("x"))
 
-    def test_fresh_occurrences_are_not_runtime_symbols(self):
-        # This is why the carriers must not escape the compiler boundary.
-        x = Symbol(str(string_to_symbol("x")))
-        y = Symbol(str(string_to_symbol("x")))
+    def test_written_identifiers_are_not_runtime_symbols(self):
+        datum, = read.SyntaxSourceReader("(x x)", "example.scm")
+        x, y = datum.car, datum.cdr.car
+        self.assertIs(type(x), WrittenIdentifier)
         self.assertEqual(x, y)
+        self.assertEqual(x, string_to_symbol("x"))
+        self.assertEqual(string_to_symbol("x"), x)
+        self.assertEqual(hash(x), hash(string_to_symbol("x")))
         self.assertIsNot(x, y)
-        self.assertFalse(eq_q(x, y))
-        self.assertIs(canonical_root(x), canonical_root(y))
+        self.assertNotEqual(x.span, y.span)
+        self.assertFalse(symbol_q(x))
+        self.assertIs(syntax.root(x), syntax.root(y))
+        self.assertIs(syntax.strip(x), string_to_symbol("x"))
 
     def test_occurrences_resolve_to_actual_scopes(self):
         with Provenance() as driver:
@@ -431,21 +369,24 @@ class ProvenanceTests(unittest.TestCase):
         self.assertIs(cycle.car, quoted.car)
         self.assertFalse(driver.at("probe_consumer.scm", "'(x x)", "x"))
 
-    def test_procedural_macro_sealing_has_its_own_coalescing_boundary(self):
-        # _Seal itself is internal syntax manipulation, not user execution.
-        # Demonstrate the independent provenance problem without running a
-        # transformer. Procedural macro analysis is intentionally blocked.
-        with Provenance() as driver:
-            source = OccurrenceSource("(keyword x x)", "seal.scm", driver.provenance)
-            form = next(source)
-            env = ModuleEnv.of({"__name__": "probe"})
-            seal = expand._Seal(form.car, env)
-            sealed = seal.seal(form)
-            first = sealed.cdr.car
-            second = sealed.cdr.cdr.car
-            self.assertIs(first, second)
-            self.assertEqual(driver.span(first), driver.span(second))
-            self.assertNotEqual(driver.span(form.cdr.car), driver.span(form.cdr.cdr.car))
+    def test_sealing_and_opening_preserve_distinct_written_identifiers(self):
+        # This exercises the compiler's syntax manipulation only, not an
+        # arbitrary procedural transformer. Mark equality is independent
+        # of occurrence identity in both explicit-renaming and low-level cases.
+        for low_level in (False, True):
+            with self.subTest(low_level=low_level):
+                form, = read.SyntaxSourceReader("(keyword x x)", "seal.scm")
+                env = ModuleEnv.of({"__name__": "probe"})
+                seal = expand._Seal(form.car, env, low_level=low_level)
+                sealed = seal.seal(form)
+                first, second = sealed.cdr.car, sealed.cdr.cdr.car
+                self.assertIsNot(first, second)
+                self.assertEqual(first, second)
+                self.assertNotEqual(syntax.identifier_span(first),
+                                    syntax.identifier_span(second))
+                opened = seal.open(sealed)
+                self.assertIs(opened.cdr.car, form.cdr.car)
+                self.assertIs(opened.cdr.cdr.car, form.cdr.cdr.car)
 
     def test_python_reference_spans_and_lexical_imports(self):
         with Provenance() as driver:
@@ -464,6 +405,46 @@ class ProvenanceTests(unittest.TestCase):
         self.assertEqual(driver.binding_at(file, '(.upper "hello")', ".upper"),
                          ("python-method", "upper"))
         self.assertIsInstance(nodes[-2].function, ir.PyRef)
+
+
+class ExecutionCompatibilityTests(unittest.TestCase):
+    def test_compiler_and_emitter_accept_annotated_input(self):
+        # This is a trusted, fixed execution fixture, unlike the analysis
+        # harness. Compare actual Scheme results using the ordinary compiler
+        # and Python emitter with both readers; don't enable it by default.
+        text = """
+(import (scheme base))
+(define x 100)
+(define-syntax with-value
+  (syntax-rules ()
+    ((_ var val body) (let ((var val)) body))))
+(define answer (with-value x 42 (+ x 1)))
+(define quoted '(x x))
+(define circular '#0=(x . #0#))
+(define from-case (case 'x ((x) 'correct) (else 'wrong)))
+(define quasi (let ((x 7)) `(x ,x)))
+(define hygienic
+  (let-syntax ((with-tmp (syntax-rules ()
+                          ((_ expr) (let ((tmp 10)) (+ tmp expr))))))
+    (let ((tmp 99)) (with-tmp tmp))))
+"""
+        results = []
+        for reader in (read.SourceReader, read.SyntaxSourceReader):
+            session = module.Session(qualname="provenance_execution_fixture")
+            with patch.object(module, "SourceReader", reader):
+                session.run(text, filename="<provenance-execution>")
+            env = session.env
+            self.assertEqual(env["answer"], 43)
+            self.assertEqual(env["hygienic"], 109)
+            self.assertEqual(env[names.munge("from-case")], string_to_symbol("correct"))
+            self.assertIs(env["quoted"].car, string_to_symbol("x"))
+            self.assertIs(env["quoted"].cdr.car, env["quoted"].car)
+            self.assertIs(env["circular"].cdr, env["circular"])
+            self.assertIs(env["circular"].car, env["quoted"].car)
+            self.assertIs(env["quasi"].car, env["quoted"].car)
+            self.assertEqual(env["quasi"].cdr.car, 7)
+            results.append(env["answer"])
+        self.assertEqual(results, [43, 43])
 
 
 if __name__ == "__main__":

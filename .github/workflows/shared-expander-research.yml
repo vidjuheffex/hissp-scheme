@@ -25,3 +25,8 @@ jobs:
 
       - name: Test source occurrence provenance through macro expansion
         run: uv run --locked python research/compiler-analysis/provenance.py
+
+      - name: Run existing Scheme and Python regression suites (default reader)
+        run: make test
+        env:
+          UV_LOCKED: 'true'

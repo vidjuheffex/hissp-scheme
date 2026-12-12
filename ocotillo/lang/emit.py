@@ -48,7 +48,7 @@ import re
 
 from ocotillo import names
 from ocotillo.lang import ir
-from ocotillo.lang.syntax import Alias, FreshEnv, ModuleEnv, shared_parts
+from ocotillo.lang.syntax import Alias, FreshEnv, ModuleEnv, plain_identifier_q, shared_parts
 from ocotillo.runtime.pairs import Pair
 from ocotillo.runtime.symbols import Symbol
 from ocotillo.runtime.text import Character, MutableString
@@ -618,7 +618,7 @@ class Emitter:
                              ast.Constant(introduced), self._syntax_env(self.module))
             return _call(self._runtime("ocotillo.lang.syntax", "Alias"),
                          self._literal(value.symbol), self._syntax_mark(value.mark))
-        if kind is Symbol:
+        if plain_identifier_q(value):
             spelling = str(value)
             return self._constant(
                 _constant_name("symbol", spelling),

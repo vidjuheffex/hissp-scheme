@@ -51,6 +51,8 @@ from ocotillo.lang.syntax import (
     module_level,
     module_of,
     null_q,
+    occurrence_key,
+    plain_identifier_q,
     part_of_itself_q,
     root,
     same_binding,
@@ -218,7 +220,7 @@ class SyntaxRules:
 
     def _ellipsis_q(self, datum):
         kind = datum.__class__
-        if kind is not Symbol and kind is not Alias:
+        if not identifier_q(datum):
             return False
         # A literal that's spelled like the ellipsis is a literal.
         if datum in self.literals:
@@ -258,7 +260,7 @@ class SyntaxRules:
 
     def _collect_variables(self, pattern, found):
         kind = pattern.__class__
-        if kind is Symbol or kind is Alias:
+        if identifier_q(pattern):
             if (
                 pattern not in self.literals
                 and not self._ellipsis_q(pattern)
@@ -288,7 +290,7 @@ class SyntaxRules:
                 pattern = rest
                 form = form.cdr
                 continue
-            if kind is Symbol or kind is Alias:
+            if identifier_q(pattern):
                 if pattern in self.literals:
                     return identifier_q(form) and same_binding(
                         form, use_env, pattern, self.env
@@ -334,12 +336,12 @@ class SyntaxRules:
 
     def _instantiate(self, template, bindings, alias):
         kind = template.__class__
-        if kind is Symbol or kind is Alias:
+        if identifier_q(template):
             value = bindings.get(template, MISSING)
             if value is MISSING:
                 if self._ellipsis_q(template):
                     raise SyntaxError("misplaced ellipsis in syntax template")
-                if "." in (template if kind is Symbol else root(template)):
+                if "." in root(template):
                     attribute = self._attribute(template, bindings)
                     if attribute is not None:
                         return attribute
@@ -394,7 +396,7 @@ class SyntaxRules:
             return scheme_list(items, self._escaped(template, bindings, alias))
         if kind is list:
             return [self._escaped(item, bindings, alias) for item in template]
-        if (kind is Symbol or kind is Alias) and self._ellipsis_q(template):
+        if identifier_q(template) and self._ellipsis_q(template):
             return alias(template)
         return self._instantiate(template, bindings, alias)
 
@@ -445,9 +447,10 @@ class SyntaxRules:
         renames = {}
 
         def alias(identifier):
-            renamed = renames.get(identifier)
+            key = occurrence_key(identifier)
+            renamed = renames.get(key)
             if renamed is None:
-                renamed = renames[identifier] = Alias(identifier, mark)
+                renamed = renames[key] = Alias(identifier, mark)
             return renamed
 
         try:
@@ -589,17 +592,18 @@ class _Seal:
     def _seal_leaf(self, datum):
         if self.low_level and datum.__class__ is Alias:
             return Alias(datum, self.mark)
-        if datum.__class__ is Symbol:
-            alias = self.sealed.get(datum)
+        if plain_identifier_q(datum):
+            key = occurrence_key(datum)
+            alias = self.sealed.get(key)
             if alias is None:
-                alias = self.sealed[datum] = Alias(datum, self.mark)
+                alias = self.sealed[key] = Alias(datum, self.mark)
             return alias
         return datum
 
     def _seal(self, datum, seen):
         """`seal` for a form that no pair or vector is in twice, which `seen` tells."""
         kind = datum.__class__
-        if kind is Symbol or kind is Alias:
+        if identifier_q(datum):
             return self._seal_leaf(datum)
         if kind is Pair:
             pairs = []
@@ -647,7 +651,7 @@ class _Seal:
 
     def _open_leaf(self, datum):
         kind = datum.__class__
-        if kind is Symbol:
+        if plain_identifier_q(datum):
             if self.low_level:
                 raise SyntaxError(f"a low-level transformer returned a raw symbol: {source(datum)}")
             return self.inject(datum)
@@ -670,7 +674,7 @@ class _Seal:
     def _open(self, datum, seen):
         """`open` for output that no pair or vector is in twice, which `seen` tells."""
         kind = datum.__class__
-        if kind is Symbol or kind is Alias:
+        if identifier_q(datum):
             return self._open_leaf(datum)
         if kind is Pair:
             pairs = []
@@ -802,7 +806,7 @@ def syntax_identifier_q(value):
 
 def unwrap_syntax(value):
     """Ocotillo represents compound syntax as ordinary pairs and vectors."""
-    if value.__class__ is Symbol:
+    if plain_identifier_q(value):
         raise TypeError("unwrap-syntax expected a syntax object")
     return value
 
@@ -908,10 +912,11 @@ class Transformer:
 
         def rename(datum):
             kind = datum.__class__
-            if kind is Symbol:
-                renamed = renames.get(datum)
+            if plain_identifier_q(datum):
+                key = occurrence_key(datum)
+                renamed = renames.get(key)
                 if renamed is None:
-                    renamed = renames[datum] = Alias(datum, mark)
+                    renamed = renames[key] = Alias(datum, mark)
                 return renamed
             if kind is Pair or kind is list:
                 return copy_graph(datum, rename)
@@ -921,9 +926,9 @@ class Transformer:
         def compare(first, second):
             if not (identifier_q(first) and identifier_q(second)):
                 return False
-            if first.__class__ is Symbol:
+            if plain_identifier_q(first):
                 first = seal.inject(first)
-            if second.__class__ is Symbol:
+            if plain_identifier_q(second):
                 second = seal.inject(second)
             return same_binding(first, use_env, second, use_env)
 
@@ -1039,7 +1044,7 @@ def unbound_identifier(name):
 def _means_q(datum, keyword, env):
     """Whether `datum` is an identifier that means the syntax `keyword` in `env`."""
     kind = datum.__class__
-    return (kind is Symbol or kind is Alias) and lookup(datum, env) is keyword
+    return identifier_q(datum) and lookup(datum, env) is keyword
 
 
 def _unquote_q(datum, keyword, symbol, env):
@@ -1050,7 +1055,7 @@ def _unquote_q(datum, keyword, symbol, env):
     needs no import beyond `quasiquote`.
     """
     kind = datum.__class__
-    if kind is not Symbol and kind is not Alias:
+    if not identifier_q(datum):
         return False
     binding = lookup(datum, env)
     if binding is keyword:
@@ -1220,7 +1225,7 @@ class Expander:
         """What the head of the pair `form` means, if it's syntax."""
         head = form.car
         kind = head.__class__
-        if kind is Symbol or kind is Alias:
+        if identifier_q(head):
             return self.access(head) or lookup(head, env)
         if kind is Special or kind in _MACROS:
             return head
@@ -1239,9 +1244,7 @@ class Expander:
                 base, *attributes = list_items(identifier.cdr)
                 return ("form", base, attributes)
             return None
-        symbol = identifier
-        while symbol.__class__ is Alias:
-            symbol = symbol.symbol
+        symbol = root(identifier)
         if symbol.__class__ is not Symbol or "." not in symbol:
             return None
         how = interop(symbol)
@@ -1297,7 +1300,7 @@ class Expander:
                 binding = self.head_binding(form, env)
                 if binding.__class__ not in _MACROS:
                     return form, binding
-            elif kind is Symbol or kind is Alias:
+            elif identifier_q(form):
                 binding = self._keyword(form, env)
                 if binding is None:
                     return form, None
@@ -1325,7 +1328,7 @@ class Expander:
             binding = binding.current(env)
         return (
             (binding.__class__ is Special or binding.__class__ is SyntaxRules)
-            and identifier.__class__ is Symbol
+            and plain_identifier_q(identifier)
             and _python_name(identifier) in self.module.globals
         )
 
@@ -1361,7 +1364,7 @@ class Expander:
                 if key is not None:
                     open_.discard(key)
             kind = form.__class__
-        if kind is Symbol or kind is Alias:
+        if identifier_q(form):
             return self._reference(form, env, tail, loop)
         if isinstance(form, ir.Node):
             return form
@@ -1879,14 +1882,14 @@ def written_definitions(forms, found):
 def _written_definitions(forms, found, inside):
     """`written_definitions`, where `inside` has the ids of the `begin`s that `forms` are in."""
     for form in forms:
-        while form.__class__ is Pair and form.car.__class__ is Symbol:
+        while form.__class__ is Pair and plain_identifier_q(form.car):
             head = form.car.name
             rest = form.cdr
             if head == "define" and rest.__class__ is Pair:
                 target = rest.car
                 if target.__class__ is Pair:
                     target = target.car
-                if target.__class__ is Symbol:
+                if plain_identifier_q(target):
                     name = names.rename_keyword(str(target))
                     found[name] = found.get(name, 0) + 1
             elif head == "begin":
@@ -1895,7 +1898,7 @@ def _written_definitions(forms, found, inside):
                 for declaration in _written_items(rest.cdr):
                     if (
                         declaration.__class__ is Pair
-                        and declaration.car.__class__ is Symbol
+                        and plain_identifier_q(declaration.car)
                         and declaration.car.name == "begin"
                     ):
                         _written_definitions_in(declaration, declaration.cdr, found, inside)

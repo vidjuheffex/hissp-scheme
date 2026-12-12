@@ -34,6 +34,7 @@ import itertools
 import math
 import sys
 import weakref
+from dataclasses import dataclass
 from types import SimpleNamespace
 
 from ocotillo import names
@@ -46,6 +47,68 @@ MISSING = object()
 # ---------------------------------------------------------------------------
 # Identifiers
 # ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class SourceSpan:
+    """A written identifier's half-open range, in Unicode code points."""
+
+    file: str | None
+    start: int
+    end: int
+    line: int
+    column: int
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class WrittenIdentifier:
+    """Optional compiler-only syntax, never a Scheme runtime Symbol.
+
+    Equality and hashing match the interned spelling, not the source span.
+    Hygiene still belongs to Alias and Mark; this object adds no scope rules.
+    """
+
+    symbol: Symbol
+    span: SourceSpan
+
+    @property
+    def name(self):
+        return self.symbol.name
+
+    def __str__(self):
+        return str(self.symbol)
+
+    def __hash__(self):
+        return hash(self.symbol)
+
+    def __eq__(self, other):
+        if type(other) is WrittenIdentifier:
+            other = other.symbol
+        if isinstance(other, str):
+            return self.symbol == other
+        return NotImplemented
+
+
+def plain_identifier_q(datum):
+    return type(datum) in (Symbol, WrittenIdentifier)
+
+
+def identifier_span(identifier):
+    """The written occurrence under any hygienic aliases, if retained."""
+    while type(identifier) is Alias:
+        identifier = identifier.symbol
+    return identifier.span if type(identifier) is WrittenIdentifier else None
+
+
+def occurrence_key(identifier):
+    """Cache by occurrence when annotated; otherwise use the old binding key.
+
+    The caches retain the Alias and its input for their entire lifetime, so
+    the identity cannot be reused while the entry is live.
+    """
+    if identifier_span(identifier) is not None:
+        return (WrittenIdentifier, id(identifier))
+    return identifier
 
 
 class Mark:
@@ -74,7 +137,7 @@ class Alias:
     def __init__(self, symbol, mark):
         self.symbol = symbol
         self.mark = mark
-        key = symbol.binding_key if symbol.__class__ is Alias else symbol
+        key = symbol.binding_key if symbol.__class__ is Alias else root(symbol)
         self.binding_key = key if mark.color is None else (key, mark.color)
         self._hash = hash(self.binding_key)
 
@@ -90,14 +153,14 @@ class Alias:
 
 def identifier_q(datum):
     kind = datum.__class__
-    return kind is Symbol or kind is Alias
+    return kind is Symbol or kind is Alias or kind is WrittenIdentifier
 
 
 def root(identifier):
     """The symbol an identifier was written as."""
     while identifier.__class__ is Alias:
         identifier = identifier.symbol
-    return identifier
+    return identifier.symbol if type(identifier) is WrittenIdentifier else identifier
 
 
 class Shared(Exception):
@@ -242,9 +305,9 @@ def part_of_itself_q(datum):
 
 
 def strip(datum):
-    """`datum` as data: every alias in it replaced by its symbol."""
+    """`datum` as data: remove lexical context and written source spans."""
     kind = datum.__class__
-    if kind is Alias:
+    if kind is Alias or kind is WrittenIdentifier:
         return root(datum)
     if kind is Pair or kind is list:
         try:
@@ -255,13 +318,13 @@ def strip(datum):
 
 
 def _strip_leaf(datum):
-    return root(datum) if datum.__class__ is Alias else datum
+    return root(datum) if identifier_q(datum) else datum
 
 
 def _strip(datum, seen):
     """`strip` for a datum that no pair or vector is in twice, which `seen` tells."""
     kind = datum.__class__
-    if kind is Alias:
+    if kind is Alias or kind is WrittenIdentifier:
         return root(datum)
     if kind is Pair:
         items = []
@@ -726,7 +789,7 @@ def encode(datum, module):
     result will be decoded.
     """
     kind = datum.__class__
-    if kind is Symbol:
+    if plain_identifier_q(datum):
         return str(datum)
     if kind is Pair:
         items = []

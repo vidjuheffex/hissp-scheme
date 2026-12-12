@@ -692,6 +692,28 @@ class SourceReader:
         self.positions.clear()
 
 
+class _SyntaxReader(_Reader):
+    """Read compiler syntax with individual identifier occurrences."""
+
+    def _item(self, char):
+        start = self.source.offset() - 1
+        datum = super()._item(char)
+        if type(datum) is Symbol and char != "#":
+            from ocotillo.lang.syntax import SourceSpan, WrittenIdentifier
+
+            line, column = self.source.location(start)
+            return WrittenIdentifier(datum, SourceSpan(
+                self.source.filename, start, self.source.offset(), line, column
+            ))
+        return datum
+
+
+class SyntaxSourceReader(SourceReader):
+    """Opt-in compiler input; not an alternative Scheme datum reader."""
+
+    _reader_type = _SyntaxReader
+
+
 class LocatedSourceReader(SourceReader):
     """Yield written occurrences instead of bare datums, for source tools.
 
