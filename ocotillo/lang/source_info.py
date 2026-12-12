@@ -101,3 +101,4 @@ class Binding:
     target: Binding | None = None
     python_target: tuple[str, str] | None = None
     status: str = "resolved"
+    scope: str = "module"

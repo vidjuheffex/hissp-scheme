@@ -3,6 +3,7 @@
     ocotillo                          start the REPL
     ocotillo FILE [ARG ...]           run a program
     ocotillo build ENTRY ... -o DIR   compile ahead what programs import
+    ocotillo inspect FILE LINE COL    inspect a written identifier
 """
 
 from __future__ import annotations
@@ -80,9 +81,11 @@ def main(argv=None):
     argv = sys.argv[1:] if argv is None else list(argv)
     if argv[:1] == ["build"]:
         return _build(argv[1:])
+    if argv[:1] == ["inspect"]:
+        return _inspect(argv[1:])
     parser = argparse.ArgumentParser(
         prog="ocotillo",
-        usage="%(prog)s [options] [FILE [ARG ...]]\n       %(prog)s build ENTRY ... -o DIR",
+        usage="%(prog)s [options] [FILE [ARG ...]]\n       %(prog)s build ENTRY ... -o DIR\n       %(prog)s inspect FILE LINE COLUMN",
         description="Run a Scheme program, or start the REPL without one.",
         epilog="`ocotillo build --help` describes compiling a program's libraries ahead.",
     )
@@ -145,3 +148,29 @@ def _build(argv):
         parser.error(str(error))
     return 0
 
+
+
+def _inspect(argv):
+    import json
+
+    from ocotillo.lang.inspection import inspect_source
+
+    parser = argparse.ArgumentParser(
+        prog="ocotillo inspect",
+        description="Inspect a written Scheme identifier without executing the program.",
+    )
+    parser.add_argument("file", type=Path, metavar="FILE")
+    parser.add_argument("line", type=int, help="one-based source line")
+    parser.add_argument("column", type=int, help="one-based Unicode code-point column")
+    parser.add_argument("--stdin", action="store_true", help="read an unsaved buffer from stdin")
+    parser.add_argument("--library-path", action="append", type=Path, default=[], metavar="DIR")
+    args = parser.parse_args(argv)
+    try:
+        result = inspect_source(
+            args.file, args.line, args.column,
+            text=sys.stdin.read() if args.stdin else None, library_path=args.library_path,
+        )
+    except (OSError, ValueError, UnicodeError, SyntaxError, libraries.Error) as error:
+        parser.error(str(error))
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return 0

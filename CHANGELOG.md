@@ -9,6 +9,10 @@ minor number and anything else raises the patch number.
 
 ## [Unreleased]
 
+### Added
+
+- Experimental source-only binding inspection via `ocotillo inspect FILE LINE COLUMN`, with identifier ranges, import origins, lexical references, Scheme documentation and static Python definitions. No application code is evaluated.
+
 ## [0.6.2] - 2026-12-11
 
 ### Fixed

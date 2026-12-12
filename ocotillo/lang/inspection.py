@@ -149,7 +149,8 @@ class Inspector:
         binding = self.definitions.get(key)
         if binding is None:
             binding = Binding(node.symbol, kind, scope.origin,
-                              definition=source.location(node), **metadata)
+                              definition=source.location(node),
+                              scope="local" if scope.parent is not None else "module", **metadata)
             self.definitions[key] = binding
         scope.bindings[node.symbol] = visible = Visible(binding)
         self.mark(source, node, visible, "definition")
@@ -538,7 +539,7 @@ class Inspector:
                 "origin": binding.origin, "language": binding.language,
                 "definition": asdict(binding.definition) if binding.definition else None,
                 "signature": binding.signature, "documentation": binding.documentation,
-                "status": binding.status,
+                "status": binding.status, "scope": binding.scope,
             })
             binding = (binding.target or
                        (self.python.attribute(*binding.python_target) if binding.python_target else None))
@@ -570,6 +571,7 @@ class Inspector:
             return dict(result, status="unresolved", reason=hit.reason)
         binding = hit.visible.binding
         return dict(result, status=binding.status, binding=self.details(binding),
+                    scope="import" if hit.visible.imported_from else binding.scope,
                     imported_from=hit.visible.imported_from,
                     import_site=asdict(hit.visible.import_site) if hit.visible.import_site else None,
                     references=[{"range": asdict(ref.span), "role": ref.role}
