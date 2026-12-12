@@ -360,6 +360,14 @@ def import_items(project, probe, spec, marker, range_):
 def complete_import(project, probe, range_):
     if not probe.import_specs:
         return None
+    # A bare file may not have imported the quote binding yet. The compiler
+    # then treats the reader's quote expansion as an unresolved call. An
+    # editor should not suggest imports inside a written quote abbreviation
+    # even in that incomplete program. Preserve the reader's written intent.
+    source = project.sources.get(probe.file)
+    if source is not None and any(
+            node.opening == "'" for node in chain_at(source.text, probe.start)):
+        return {"isIncomplete": False, "items": []}
     from ocotillo.runtime.symbols import string_to_symbol
 
     marker = str(string_to_symbol(probe.marker))

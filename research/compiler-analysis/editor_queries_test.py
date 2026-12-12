@@ -84,6 +84,8 @@ class EditorQueries(unittest.TestCase):
         self.assertIn("widget", self.candidates("(import (demo wi¦"))
         self.assertFalse(self.candidates(self.prefix + "(+ 15¦ 1)"))
         self.assertFalse(self.candidates("'(import (scheme ba¦))"))
+        self.assertFalse(self.candidates(self.prefix + "'(import (scheme ba¦))"))
+        self.assertFalse(self.candidates("'(import (scheme ba¦"))
 
     def test_import_export_completion_and_nested_transforms(self):
         self.assertIn("string-length", self.candidates(
