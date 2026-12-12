@@ -38,3 +38,9 @@ Run from the checkout:
 ```sh
 uv run --locked python research/compiler-analysis/probe.py
 ```
+
+## Provenance experiment
+
+The research branch reuses the reader-only changes from draft #21; the existing scope and macro expansion implementation remains unchanged. `provenance.py` tests fresh compiler-only occurrence carriers and an identity side table. A research-only transcriber allocates separate but equal aliases with the same hygiene mark. The normal runtime reader and symbols are not replaced. It intercepts syntax-to-data conversion to restore interned symbols and retains parsed macro objects instead of round-tripping through the execution cache's encoding. This is deliberately a proof of concept, not a proposed production representation.
+
+The experiment explicitly tests ambiguous source-to-binding relationships, including macro duplication. It also demonstrates provenance losses at the existing template alias cache and procedural transformer seal. A source span is not a binding identity, and the editor index cannot be a one-to-one map. Procedural macros, incomplete buffers, full expansion traces, and arbitrary source files remain outside this controlled spike.

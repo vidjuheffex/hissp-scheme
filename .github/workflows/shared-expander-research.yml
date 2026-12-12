@@ -22,3 +22,6 @@ jobs:
           python-version: '3.12'
       - name: Test expansion with declaration metadata only
         run: uv run --locked python research/compiler-analysis/probe.py
+
+      - name: Test source occurrence provenance through macro expansion
+        run: uv run --locked python research/compiler-analysis/provenance.py
