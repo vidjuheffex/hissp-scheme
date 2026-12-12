@@ -172,6 +172,17 @@
       (check "file name" "test.bin" (form-file-name f))
       (check "file bytes" (bytevector 0 255) (form-file-bytevector f)))))
 
+;; URL-encoded parsing combines literal and escaped bytes before UTF-8 decoding.
+(let* ((data (bytevector 195 37 65 57 61 37 67 51 169))
+       (r (make-request (url "/echo") `((method . "POST")
+                  (headers . (("content-type" . "application/x-www-form-urlencoded")))
+                  (body . ,data))))
+       (expected '(("é" . "é"))))
+  (check "form request decodes percent escapes before UTF-8" expected
+         (form-data->alist (request-form-data (request-clone r))))
+  (check "form response decodes percent escapes before UTF-8" expected
+         (form-data->alist (response-form-data (fetch r)))))
+
 ;; Compression, interim response handling, and decoded size limits.
 (check "interim responses skipped" "final" (response-text (get "/informational")))
 (check "upgrade rejected" #t (fails? fetch-error? (lambda () (get "/upgrade"))))

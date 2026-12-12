@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from email import policy
 from email.parser import BytesHeaderParser
-from urllib.parse import parse_qsl
+from urllib.parse import unquote_to_bytes
 
 from ocotillo.runtime.text import string_q, string_text
 from ocotillo.runtime.pairs import Pair, py_to_list
@@ -189,14 +189,26 @@ def _field_parameter(part, key):
     return re.sub(r"%(0d|0a|22)", lambda m: chr(int(m[1], 16)), value, flags=re.I)
 
 
+def _urlencoded_component(data):
+    # WHATWG URL decodes UTF-8 without BOM handling after percent-decoding.
+    return unquote_to_bytes(data.replace(b"+", b" ")).decode("utf-8", "replace")
+
+
+def _urlencoded_entries(data):
+    """Parse URL-encoded form tuples directly from the original bytes."""
+    for field in bytes(data).split(b"&"):
+        if not field:
+            continue
+        name, _, value = field.partition(b"=")
+        yield _urlencoded_component(name), _urlencoded_component(value)
+
+
 def decode_form(data, content_types):
     """Parse a consumed body using the effective HTTP media type."""
     result = FormData()
     mime, params = _effective_type(content_types)
     if mime == "application/x-www-form-urlencoded":
-        result.entries = parse_qsl(
-            data.decode("utf-8", "replace"), keep_blank_values=True
-        )
+        result.entries = list(_urlencoded_entries(data))
         return result
     boundary = params.get("boundary", "")
     if mime != "multipart/form-data" or not _BOUNDARY.fullmatch(boundary):

@@ -227,7 +227,10 @@ must have valid HTTP syntax and printable ASCII characters. Read files with
 
 `response-form-data` and `request-form-data` consume the body and use its
 Content-Type to parse multipart or URL-encoded forms. Text fields decode
-as UTF-8. File fields preserve their bytes. Generated boundaries are checked against
+as UTF-8. URL-encoded forms split the original bytes into fields, replace
+plus signs with spaces, and percent-decode names and values before UTF-8
+decoding with replacement (without stripping a BOM), as required by WHATWG
+URL. File fields preserve their bytes. Generated boundaries are checked against
 the parts. As with HTML multipart encoding, literal percent sequences
 `%22`, `%0D` and `%0A` in names and filenames are ambiguous with
 escaped quotes and line endings. The decoder interprets these as escapes;
