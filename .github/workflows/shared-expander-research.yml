@@ -29,6 +29,9 @@ jobs:
       - name: Analyze real Scheme and Python project dependencies
         run: uv run --locked python research/compiler-analysis/project.py
 
+      - name: Check source cache equivalence and invalidation
+        run: uv run --locked python research/compiler-analysis/cache_test.py
+
       - name: Exercise LSP through stdio JSON-RPC
         run: uv run --locked python research/compiler-analysis/lsp_test.py
 

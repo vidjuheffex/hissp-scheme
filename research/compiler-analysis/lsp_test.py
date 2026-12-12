@@ -247,29 +247,111 @@ def add_one(value: int) -> int:
 
 
 class CacheTests(unittest.TestCase):
-    def test_repeated_query_reuses_worker_and_changes_invalidate(self):
+    def make_server(self):
+        server = Server()
+        self.addCleanup(server.close)
+        return server
+
+    def test_repeated_query_reuses_snapshot_and_worker_survives_edits(self):
         with TemporaryDirectory() as directory:
             path = str(Path(directory).resolve() / "main.scm")
             uri = Path(path).as_uri()
-            server = Server()
+            server = self.make_server()
             server.put(path, uri, "(import (scheme base))\n(define x 1)\nx\n", 1)
-            original = subprocess.run
-            with patch("ocotillo.lsp.server.subprocess.run", wraps=original) as run:
-                a = server.snapshot(path)
-                b = server.snapshot(path)
-                self.assertIs(a, b)
-                self.assertEqual(run.call_count, 1)
-                server.put(path, uri, "(import (scheme base))\n(define x 2)\nx\n", 2)
-                self.assertIsNot(server.snapshot(path), a)
-                self.assertEqual(run.call_count, 2)
+            a = server.snapshot(path)
+            process = server.worker.process
+            self.assertIs(a, server.snapshot(path))
+            self.assertEqual(server.worker.requests, 1)
+            server.put(path, uri, "(import (scheme base))\n(define x 2)\nx\n", 2)
+            self.assertIsNot(server.snapshot(path), a)
+            self.assertEqual(server.worker.requests, 2)
+            self.assertIs(server.worker.process, process)
+            server.close()
+            self.assertIsNotNone(process.poll())
 
-    def test_worker_timeout_does_not_cache_a_broken_snapshot(self):
-        server = Server()
-        with patch("ocotillo.lsp.server.subprocess.run",
-                   side_effect=subprocess.TimeoutExpired(["worker"], 5)):
-            with self.assertRaises(subprocess.TimeoutExpired):
-                server.snapshot("/tmp/never-executed.scm")
-        self.assertFalse(server.snapshots)
+    def test_unrelated_edit_keeps_cached_document_but_dependency_edit_does_not(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            path = str(root / "main.scm")
+            dependency = root / "helper.sld"
+            other = str(root / "other.scm")
+            source = """(define-library (helper)
+  (export answer)
+  (import (scheme base))
+  (begin (define answer 42)))
+"""
+            dependency.write_text(source, encoding="utf-8")
+            server = self.make_server()
+            server.put(path, Path(path).as_uri(), "(import (scheme base) (helper))\nanswer\n", 1)
+            server.put(other, Path(other).as_uri(), "(import (scheme base))\n42\n", 1)
+            server.put(str(dependency), dependency.as_uri(), source, 1)
+            a = server.snapshot(path)
+            server.put(other, Path(other).as_uri(), "(import (scheme base))\n43\n", 2)
+            self.assertIs(server.snapshot(path), a)
+            server.put(str(dependency), dependency.as_uri(), source.replace("42", "43"), 2)
+            self.assertIsNot(server.snapshot(path), a)
+
+    def test_worker_timeout_terminates_process_and_next_query_recovers(self):
+        from ocotillo.lsp.worker_client import WorkerClient
+
+        worker = WorkerClient(0.1)
+        self.addCleanup(worker.close)
+        # A deliberately stalled test subprocess, not evaluated Scheme.
+        process = subprocess.Popen(
+            [sys.executable, "-I", "-c", "import time; time.sleep(10)"],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        )
+        self.addCleanup(process.stderr.close)
+        worker.process = process
+        with self.assertRaises(subprocess.TimeoutExpired):
+            worker.analyze({"text": "x"})
+        self.assertIsNone(worker.process)
+        self.assertIsNotNone(process.poll())
+        worker.timeout = 5.0
+        with TemporaryDirectory() as directory:
+            path = str(Path(directory).resolve() / "main.scm")
+            result = worker.analyze({"path": path, "text": "(import (scheme base))\n(define x 1)\nx\n"})
+            self.assertTrue(result["complete"], result["diagnostics"])
+            self.assertIsNot(worker.process, process)
+
+    def test_worker_recycles_and_discards_state(self):
+        with TemporaryDirectory() as directory:
+            path = str(Path(directory).resolve() / "main.scm")
+            server = self.make_server()
+            server.put(path, Path(path).as_uri(), "(import (scheme base))\n(define x 1)\nx\n", 1)
+            server.snapshot(path)
+            old = server.worker.process
+            with patch("ocotillo.lsp.worker_client.MAX_REQUESTS", 1):
+                server.put(path, Path(path).as_uri(), "(import (scheme base))\n(define x 2)\nx\n", 2)
+                server.snapshot(path)
+            self.assertIsNot(server.worker.process, old)
+            self.assertIsNotNone(old.poll())
+
+    def test_same_size_dependency_edit_with_restored_mtime_invalidates(self):
+        import os
+
+        with TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            path = str(root / "main.scm")
+            dependency = root / "helper.sld"
+            source = """(define-library (helper)
+  (export answer)
+  (import (scheme base))
+  (begin
+    ;;> AAA
+    (define answer 42)))
+"""
+            dependency.write_text(source, encoding="utf-8")
+            server = self.make_server()
+            server.put(path, Path(path).as_uri(), "(import (scheme base) (helper))\nanswer\n", 1)
+            snapshot = server.snapshot(path)
+            old = dependency.stat()
+            dependency.write_text(source.replace("AAA", "BBB"), encoding="utf-8")
+            os.utime(dependency, ns=(old.st_atime_ns, old.st_mtime_ns))
+            current = server.snapshot(path)
+            self.assertIsNot(current, snapshot)
+            hover = current.query("hover", Path(path).as_uri(), {"line": 1, "character": 0}, {})
+            self.assertIn("BBB", hover["contents"]["value"])
 
 
 if __name__ == "__main__":
