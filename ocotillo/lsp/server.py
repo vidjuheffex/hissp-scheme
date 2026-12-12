@@ -184,11 +184,14 @@ class Server:
         self.timeout = timeout
         self.documents = {}
         self.snapshots = OrderedDict()
+        self.completions = OrderedDict()
         self.worker = WorkerClient(timeout)
         self.initialized = False
         self.shutdown_requested = False
 
     def invalidate(self, path=None):
+        # Completion probes are separate from real document snapshots.
+        self.completions.clear()
         if path is None:
             self.snapshots.clear()
         else:
@@ -217,18 +220,21 @@ class Server:
         elif previous.text != text:
             self.invalidate(path)
 
+    def analysis_request(self, path):
+        doc = self.documents.get(path)
+        return {
+            "path": path, "text": doc.text if doc is not None else None,
+            "overlays": {name: value.text for name, value in self.documents.items() if name != path},
+            "library_path": self.library_path,
+        }
+
     def snapshot(self, path):
         cached = self.snapshots.get(path)
         if cached is not None and cached.fresh():
             self.snapshots.move_to_end(path)
             return cached
         self.snapshots.pop(path, None)
-        doc = self.documents.get(path)
-        request = {
-            "path": path, "text": doc.text if doc is not None else None,
-            "overlays": {name: value.text for name, value in self.documents.items() if name != path},
-            "library_path": self.library_path,
-        }
+        request = self.analysis_request(path)
         encoded = json.dumps(request, ensure_ascii=False).encode("utf-8")
         if len(encoded) > 8 * 1024 * 1024:
             raise ValueError("analysis request exceeds size limit")
@@ -240,6 +246,29 @@ class Server:
             self.snapshots.popitem(last=False)
         return snapshot
 
+    def completion(self, path, position):
+        key = path, point(position)
+        cached = self.completions.get(key)
+        if cached is not None and all(
+                stamp == file_stamp(Path(file))
+                for file, stamp in cached["stamps"].items()):
+            self.completions.move_to_end(key)
+            return cached["completion"]
+        request = self.analysis_request(path)
+        request["completion"] = position
+        encoded = json.dumps(request, ensure_ascii=False).encode("utf-8")
+        if len(encoded) > 8 * 1024 * 1024:
+            raise ValueError("analysis request exceeds size limit")
+        result = self.worker.analyze(request)
+        if any(stamp != file_stamp(Path(file))
+               for file, stamp in result["stamps"].items()):
+            raise RuntimeError("a source file changed during completion; retry the request")
+        self.completions[key] = result
+        self.completions.move_to_end(key)
+        while len(self.completions) > MAX_SNAPSHOTS:
+            self.completions.popitem(last=False)
+        return result["completion"]
+
     def initialize(self):
         if self.initialized:
             raise ValueError("server already initialized")
@@ -250,6 +279,7 @@ class Server:
                 "positionEncoding": "utf-16",
                 "textDocumentSync": {"openClose": True, "change": 1, "save": {"includeText": False}},
                 "hoverProvider": True,
+                "completionProvider": {"resolveProvider": False, "triggerCharacters": ["."]},
                 "definitionProvider": True,
                 "implementationProvider": True,
                 "referencesProvider": True,
@@ -297,11 +327,13 @@ class Server:
             raise RPCError(-32600, "server has shut down")
         if method in ("textDocument/hover", "textDocument/definition",
                       "textDocument/implementation", "textDocument/references",
-                      "textDocument/documentHighlight"):
+                      "textDocument/documentHighlight", "textDocument/completion"):
             uri = params["textDocument"]["uri"]
             path = path_from_uri(uri)
             position = params["position"]
             point(position)
+            if method == "textDocument/completion":
+                return self.completion(path, position)
             return self.snapshot(path).query(method.split("/")[-1], uri, position, params)
         raise RPCError(-32601, f"method not supported: {method}")
 

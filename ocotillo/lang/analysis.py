@@ -159,8 +159,9 @@ class ProjectAnalysis:
     """
 
     def __init__(self, path, *, text=None, library_path=(), work_limit=250_000,
-                 overlays=None, source_cache=None):
+                 overlays=None, source_cache=None, completion=None):
         self.path = Path(path).resolve()
+        self.completion = completion
         self.configuration = libraries.source_settings(self.path, library_path=library_path)
         self.source_cache = source_cache
         self.python = PythonSources(self.path, source_cache=source_cache)
@@ -263,8 +264,10 @@ class ProjectAnalysis:
             forms, positions, ranges = cached
             self.step(len(forms))
         else:
-            reader = SyntaxSourceReader(source.text, str(path), fold_case=fold_case,
-                                        keep_case=keep_case)
+            reader = SyntaxSourceReader(
+                source.text, str(path), fold_case=fold_case, keep_case=keep_case,
+                close_lists=64 if self.completion is not None and path == self.path else 0,
+            )
             forms = []
             complete = True
             try:
@@ -430,6 +433,10 @@ class ProjectAnalysis:
     def observe(self, identifier, binding, role, env):
         span = identifier_span(identifier)
         if span is None:
+            return
+        if self.completion is not None and self.completion.matches(identifier, span):
+            # The synthetic occurrence never enters the real document index.
+            self.completion.observe(self, identifier, role, env)
             return
         key = self.key_for(binding)
         name = root(identifier).name

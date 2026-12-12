@@ -120,6 +120,10 @@ def index_snapshot(project):
 
 
 def analyze(request, cache=None):
+    if "completion" in request:
+        from ocotillo.lang.completion import complete
+
+        return complete(request, source_cache=cache)
     project = ProjectAnalysis(
         request["path"], text=request.get("text"), overlays=request.get("overlays"),
         library_path=request.get("library_path", ()), source_cache=cache,

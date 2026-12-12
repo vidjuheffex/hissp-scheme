@@ -372,6 +372,10 @@ class _Reader:
             token = token.casefold()
         return string_to_symbol(token)
 
+    def close_incomplete_list(self):
+        # Normal read/compile behavior is unchanged.
+        return False
+
     def list_tail(self):
         start = self.source.offset()
         items = []
@@ -379,6 +383,8 @@ class _Reader:
         while True:
             item = self.item()
             if item is EOF:
+                if self.close_incomplete_list():
+                    break
                 raise self.end_of_file("list")
             if item is _CLOSE:
                 break
@@ -698,6 +704,13 @@ class _SyntaxReader(_Reader):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.ranges = {}
+        self.close_budget = 0
+
+    def close_incomplete_list(self):
+        if self.close_budget <= 0:
+            return False
+        self.close_budget -= 1
+        return True
 
     def _item(self, char):
         from ocotillo.lang.syntax import SourceSpan, WrittenIdentifier
@@ -717,6 +730,11 @@ class SyntaxSourceReader(SourceReader):
     """Opt-in compiler input; not an alternative Scheme datum reader."""
 
     _reader_type = _SyntaxReader
+
+    def __init__(self, text, filename=None, *, fold_case=False, keep_case=None,
+                 close_lists=0):
+        super().__init__(text, filename, fold_case=fold_case, keep_case=keep_case)
+        self._reader.close_budget = close_lists
 
     @property
     def ranges(self):
