@@ -26,13 +26,17 @@ class Client:
         )
         self.next_id = 0
         self.responses = queue.Queue()
+        self.notifications = queue.Queue()
         self.reader = threading.Thread(target=self.read, daemon=True)
         self.reader.start()
 
     def read(self):
         try:
             while (message := read_message(self.process.stdout)) is not None:
-                self.responses.put(message)
+                if "method" in message and "id" not in message:
+                    self.notifications.put(message)
+                else:
+                    self.responses.put(message)
             self.responses.put(EOFError("server closed stdout"))
         except Exception as error:
             self.responses.put(error)

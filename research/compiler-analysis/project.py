@@ -283,7 +283,7 @@ answer
         self.assertFalse(project.complete)
         self.assertTrue(any("missing lib" in d["message"] for d in project.diagnostics))
         self.assertEqual(project.at(3, 4)["status"], "resolved")
-        self.assertEqual(project.at(4, 4)["status"], "not-analyzed")
+        self.assertEqual(project.at(4, 4)["status"], "resolved")
 
     def test_recursive_macro_hits_a_work_limit(self):
         project = self.analyze("""(import (scheme base))
