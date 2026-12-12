@@ -190,6 +190,30 @@
                (lambda () (response-bytevector
                             (fetch (url "/gzip") '((max-response-bytes . 2999)))))))
 
+;; Native HTTP/1.1 message framing and normalized received header values.
+(check "identical length values" "abc" (response-text (get "/framing/length-list")))
+(check "chunk extensions and trailers" "abcde" (response-text (get "/framing/chunk-valid")))
+(let ((r (get "/framing/headers-ows")))
+  (check "received OWS stripped" '("first" "second")
+         (headers-values (response-headers r) "X-Item"))
+  (check "obsolete header folding normalized" "one two" (header r "x-folded"))
+  (check "cookie occurrences preserved" '("a=1" "b=2")
+         (headers-values (response-headers r) "set-cookie"))
+  (close-port (response-body r)))
+(for-each
+ (lambda (path)
+   (check "invalid HTTP message framing" #t
+          (fails? fetch-error? (lambda () (response-bytevector (get path))))))
+ '("/framing/length-negative" "/framing/length-signed" "/framing/length-nondigit"
+   "/framing/length-conflict" "/framing/length-transfer" "/framing/transfer-chain"
+   "/framing/chunk-bad-size" "/framing/chunk-bad-delimiter"
+   "/framing/chunk-short-data" "/framing/chunk-missing-last"
+   "/framing/chunk-missing-trailer-end" "/framing/chunk-missing-empty-trailer"))
+(check "trailer not merged into response headers" #f
+       (let ((r (get "/framing/chunk-valid")))
+         (response-bytevector r)
+         (header r "x-trailer")))
+
 ;; Cancellation without requiring an external concurrency interface.
 (let ((s (abort-signal-timeout 0)))
   (check "signal predicate" #t (abort-signal? s))

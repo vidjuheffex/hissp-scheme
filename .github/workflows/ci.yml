@@ -33,6 +33,9 @@ jobs:
       - run: make test
         env:
           UV_LOCKED: "true"
+      - name: Check Fetch and futures statement and branch coverage
+        if: matrix.python == '3.12'
+        run: uv run --locked --with coverage python tests/cover_fetch_futures.py
 
   browser:
     name: Build and test browser REPL
