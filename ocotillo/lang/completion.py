@@ -116,20 +116,23 @@ class Probe:
         available = {}
 
         if dot_syntax and ".." in self.prefix:
-            # Explicit module access only. Do not infer object types or
-            # execute a Python package to discover dynamic attributes.
+            # Explicit module and source-resolvable class namespaces only.
+            # Do not infer receiver types or execute Python attributes.
             mod, _, prefix = self.prefix.partition("..")
-            if mod and not mod.startswith(".") and "." not in prefix:
+            path, dot, prefix = prefix.rpartition(".")
+            if mod and not mod.startswith(".") and (not dot or (
+                    path and all(part.isidentifier() for part in path.split(".")))):
                 spelling = str(string_to_symbol(mod))
-                record = project.python.module(spelling)
+                record = project.python.namespace(spelling, path)
                 if record is not None:
                     table, public = record
                     attributes = table if prefix.startswith("_") else public
                     for name in attributes:
                         project.step()
                         if name.startswith(prefix) and name.isidentifier():
-                            label = mod + ".." + name
-                            available[label] = ("python", spelling, name)
+                            attribute = path + dot + name
+                            label = mod + ".." + attribute
+                            available[label] = ("python", spelling, attribute)
         else:
             for label in set(labels_at(env)):
                 project.step()

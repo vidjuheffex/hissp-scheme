@@ -8,6 +8,7 @@ from tempfile import TemporaryDirectory
 
 from lsp_test import Client
 from ocotillo.lang.completion import complete
+from ocotillo.lsp.worker import analyze
 from ocotillo.lang.read import IncompleteInput, SourceReader, SyntaxSourceReader
 from ocotillo.lang.source_cache import SourceCache
 from ocotillo.lsp.server import Server
@@ -155,6 +156,99 @@ class CompletionTests(unittest.TestCase):
             "(import (scheme base) (scheme python))\n(math..fl¦"
         ))
         self.assertFalse(self.candidates("(import (scheme base))\n(math..fl¦"))
+
+    def test_python_class_namespaces_inheritance_and_reexports(self):
+        self.root.joinpath("helper.py").write_text(
+            '''from pathlib import Path
+Path(__file__).with_suffix(".ran").touch()
+class Root:
+    @classmethod
+    def inherited(cls, value: int = 2) -> int:
+        """An inherited method."""
+        return value
+class Left(Root):
+    pass
+class Right(Root):
+    def selected(self):
+        return 1
+class Widget(Left, Right):
+    """A widget."""
+    setting: int = 1
+    def __init__(self, value: int = 1):
+        self.value = value
+    @classmethod
+    def build(cls, value: int):
+        return cls(value)
+    @staticmethod
+    def static(value):
+        return value
+    @property
+    def property_name(self):
+        return self.value
+    @property_name.setter
+    def property_name(self, value):
+        self.value = value
+    class Nested:
+        def leaf(self, x):
+            return x
+__all__ = ["Widget"]
+''', encoding="utf-8",
+        )
+        self.root.joinpath("api.py").write_text(
+            "from helper import *\n", encoding="utf-8",
+        )
+        self.root.joinpath("explicit.py").write_text(
+            "from helper import Widget as Public\n", encoding="utf-8",
+        )
+        prefix = "(import (scheme base) (scheme python))\n"
+        items = self.candidates(prefix + "(api..Widget.bu¦")
+        self.assertEqual(set(items), {"api..Widget.build"})
+        self.assertEqual(items["api..Widget.build"]["detail"], "Widget.build(value: int)")
+        self.assertEqual(items["api..Widget.build"]["kind"], 3)
+        items = self.candidates(prefix + "(explicit..Public.inh¦")
+        self.assertEqual(set(items), {"explicit..Public.inherited"})
+        self.assertIn("Root.inherited(value: int", items["explicit..Public.inherited"]["detail"])
+        self.assertIn("An inherited method.", items["explicit..Public.inherited"]["documentation"]["value"])
+        self.assertIn("api..Widget.selected", self.candidates(prefix + "(api..Widget.sel¦"))
+        self.assertIn("api..Widget.static", self.candidates(prefix + "(api..Widget.sta¦"))
+        self.assertEqual(
+            self.candidates(prefix + "(api..Widget.property_n¦")["api..Widget.property_name"]["kind"], 6)
+        self.assertEqual(
+            self.candidates(prefix + "(api..Widget.Nested.le¦")["api..Widget.Nested.leaf"]["kind"], 3)
+        self.assertEqual(self.candidates(prefix + "(api..Widget.set¦")["api..Widget.setting"]["kind"], 6)
+        self.assertFalse(self.candidates(prefix + "(api..Widget.value.¦"))
+        items = self.candidates(prefix + "(helper..Wid¦")
+        self.assertEqual(items["helper..Widget"]["kind"], 7)
+        self.assertTrue(items["helper..Widget"]["detail"].startswith("Widget(value: int"))
+        result = analyze({"path": str(self.path), "text": prefix + "(api..Widget.build 1)"})
+        event = next(event for event in result["occurrences"] if event["name"] == "api..Widget.build")
+        binding = result["bindings"][event["binding"]]
+        self.assertEqual(binding["status"], "resolved")
+        self.assertEqual(binding["definition"]["uri"], self.root.joinpath("helper.py").as_uri())
+        definition = binding["definition"]["range"]
+        lines = self.root.joinpath("helper.py").read_text().splitlines()
+        self.assertEqual(lines[definition["start"]["line"]][definition["start"]["character"]:
+                         definition["end"]["character"]], "build")
+        self.assertFalse(self.root.joinpath("helper.ran").exists())
+
+    def test_unknown_bases_and_alias_cycles_do_not_invent_members(self):
+        self.root.joinpath("helper.py").write_text(
+            "class Base:\n    def inherited(self): pass\n"
+            "class Unknown(Base, factory()):\n    def direct(self): pass\n",
+            encoding="utf-8",
+        )
+        self.root.joinpath("left.py").write_text("from right import Loop\n", encoding="utf-8")
+        self.root.joinpath("right.py").write_text("from left import Loop\n", encoding="utf-8")
+        prefix = "(import (scheme base) (scheme python))\n"
+        self.assertIn("helper..Unknown.direct", self.candidates(prefix + "(helper..Unknown.di¦"))
+        self.assertFalse(self.candidates(prefix + "(helper..Unknown.inh¦"))
+        self.assertFalse(self.candidates(prefix + "(left..Loop.x¦"))
+
+    def test_pathlib_classmethod(self):
+        prefix = "(import (scheme base) (scheme python))\n"
+        items = self.candidates(prefix + "(pathlib..Path.cw¦")
+        self.assertIn("pathlib..Path.cwd", items)
+        self.assertTrue(items["pathlib..Path.cwd"]["detail"].endswith("cwd()"))
 
     def test_no_completion_in_non_expression_data_and_binding_names(self):
         prefix = "(import (scheme base) (concurrency futures))\n"

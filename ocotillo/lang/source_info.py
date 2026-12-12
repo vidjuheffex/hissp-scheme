@@ -105,3 +105,7 @@ class Binding:
     python_target: tuple[str, str] | None = None
     status: str = "resolved"
     scope: str = "module"
+    # Written Python class namespaces and syntactic base references.
+    members: dict[str, Binding] | None = None
+    bases: tuple[tuple[str, ...] | None, ...] = ()
+    python_module: str | None = None
