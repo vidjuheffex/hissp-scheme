@@ -6,7 +6,12 @@ name: Release
 
 on:
   push:
-    tags: ["v*"]
+    branches: ["release/0.6.2"]
+
+# One-time release runner: build and publish the clean version commit.
+env:
+  RELEASE_TAG: v0.6.2
+  RELEASE_COMMIT: a8a1e9e65e590d018bbfcb61619eec816a6d8668
 
 permissions:
   contents: write
@@ -19,6 +24,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ env.RELEASE_COMMIT }}
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           version: latest-known
@@ -26,7 +32,7 @@ jobs:
           python-version: "3.12"
       - run: uv build
       - name: The tag names the version that was built
-        run: test -f "dist/ocotillo_scheme-${GITHUB_REF_NAME#v}-py3-none-any.whl"
+        run: test -f "dist/ocotillo_scheme-${RELEASE_TAG#v}-py3-none-any.whl"
       - name: Install the wheel outside the checkout, where it can't be written
         run: |
           uv venv "$RUNNER_TEMP/venv"
@@ -47,9 +53,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ env.RELEASE_COMMIT }}
       - name: Extract release notes from CHANGELOG.md
         env:
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ env.RELEASE_TAG }}
         run: |
           python - <<'PY'
           import os
@@ -68,10 +75,17 @@ jobs:
               raise SystemExit(f"Could not find changelog section for {version}")
           Path("release-notes.md").write_text(match.group("body").strip() + "\n")
           PY
+      - name: Tag the validated release commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$RELEASE_COMMIT"
+          gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
+            -f ref="refs/tags/$RELEASE_TAG" -f sha="$RELEASE_COMMIT"
       - name: Create release
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: gh release create "${{ github.ref_name }}" --verify-tag --notes-file release-notes.md
+        run: gh release create "$RELEASE_TAG" --verify-tag --notes-file release-notes.md
 
   publish:
     name: Publish to PyPI
