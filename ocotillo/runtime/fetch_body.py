@@ -37,16 +37,19 @@ class _Source:
     def discard(self, error):
         """Release the interrupted transport and any bytes held for clones."""
         with self.changed:
-            self.changed.wait_for(lambda: not self.reading)
+            # Do not wait for a reader while aborting a dependency graph.
+            # The interrupted reader performs deferred cleanup in its finally.
             for port, buffer in self.buffers.items():
                 buffer.clear()
                 ports._take_pending(port)
             self.error = error
-            self.finish()
+            if not self.reading:
+                self.finish()
+            self.changed.notify_all()
 
     def chunk(self, buffer, size):
         with self.changed:
-            self.changed.wait_for(lambda: buffer or not self.reading)
+            self.changed.wait_for(lambda: buffer or self.error is not None or not self.reading)
             if buffer:
                 chunk = buffer.popleft()
                 if len(chunk) > size:
@@ -61,6 +64,8 @@ class _Source:
         try:
             chunk = self.read(min(size, CHUNK))
             with self.changed:
+                if self.error is not None:
+                    raise self.error
                 if chunk:
                     for other in self.buffers.values():
                         if other is not buffer:
@@ -70,12 +75,15 @@ class _Source:
             return chunk
         except BaseException as error:
             with self.changed:
-                self.error = error
+                if self.error is None:
+                    self.error = error
                 self.finish()
             raise
         finally:
             with self.changed:
                 self.reading = False
+                if self.error is not None:
+                    self.finish()
                 self.changed.notify_all()
 
 
@@ -90,6 +98,7 @@ class BodyPort(io.BufferedIOBase):
         self.multipart_type = multipart_type
         self.signal = signal
         self.used = False
+        self.at_eof = False
         self.lock = threading.RLock()
         source.buffers[self] = buffer
 
@@ -127,14 +136,21 @@ class BodyPort(io.BufferedIOBase):
             if size == 0:
                 return b""
             self.used = True
+            if self.at_eof:
+                return b""
             try:
                 if self.signal is not None:
                     self.signal.check()
                 if size is None or size < 0:
-                    return b"".join(
+                    data = b"".join(
                         iter(lambda: self.source.chunk(self.buffer, CHUNK), b"")
                     )
-                return self.source.chunk(self.buffer, size)
+                    self.at_eof = True
+                    return data
+                data = self.source.chunk(self.buffer, size)
+                if not data:
+                    self.at_eof = True
+                return data
             except BaseException:
                 self.close()
                 raise

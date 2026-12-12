@@ -67,8 +67,8 @@ as the comparison baseline.
   The browser enforces CORS, sends its own Accept-Encoding, and follows
   redirects before the response is seen, so the redirect limit, error mode
   and manual mode have no effect there. On the page's main thread the
-  request blocks until the whole body has arrived. A request with an abort
-  signal has not been tried there.
+  request blocks until the whole body has arrived. Live cancellation and
+  nonzero timed signals are not supported by this browser adapter.
 
 ## Request options
 
@@ -171,12 +171,35 @@ A signal can govern several requests, their redirects, and their cloned
 responses. `abort!` is idempotent and wakes blocked HTTP readers, including
 ones waiting for response headers. Aborting during DNS or TLS setup releases
 the caller while the connector finishes and closes. Signalled requests use
-a dedicated connection with a 30-second socket timeout during setup. Caller-owned upload
-ports govern their own blocking reads. An abort error also satisfies
-`fetch-error?`. Use `abort-controller?`, `abort-signal?`, and
+a dedicated connection; neither signalled nor ordinary native requests
+impose a separate fixed connection deadline. Caller-owned upload ports govern
+their own blocking reads. An abort error also satisfies `fetch-error?`. Use `abort-controller?`, `abort-signal?`, and
 `abort-signal-aborted?` to inspect these objects. `request-signal` returns
 the attached signal or `#f`. An explicit signal passed to `fetch` applies
 to that call.
+
+`(abort-signal-timeout seconds)` creates a deadline using monotonic elapsed
+time. Fractional nonnegative seconds are allowed, and zero returns an
+already-aborted signal. The deadline begins at signal creation, covers
+redirects and body consumption, and raises a condition satisfying
+`timeout-error?`, `abort-error?` and `fetch-error?`.
+
+```scheme
+(define controller (make-abort-controller))
+(define signal
+  (abort-signal-any
+    (list (abort-controller-signal controller)
+          (abort-signal-timeout 5))))
+
+(guard (e ((timeout-error? e) 'timed-out)
+          ((abort-error? e) 'cancelled))
+  (response-json (fetch url `((signal . ,signal)))))
+```
+
+`abort-signal-any` combines a proper list of signals. The first abort
+determines the cause; if several are already aborted, the first in list
+order wins. Cancelling one does not cancel the other inputs. An empty
+list produces a signal that never aborts.
 
 ## Form data
 

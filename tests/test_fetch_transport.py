@@ -159,7 +159,7 @@ class FetchTransportTests(unittest.TestCase):
         with patch.object(fetch_abort, "HTTPSConnection", return_value=connection) as connect:
             with ExitStack() as stack:
                 fetch_abort.open_response(stack, fetch_abort.AbortSignal(), "GET", target, {}, None)
-        connect.assert_called_once_with("2001:db8::1", 8443, timeout=30)
+        connect.assert_called_once_with("2001:db8::1", 8443, timeout=None)
         connection.request.assert_called_once_with("GET", "/a/%61%2F//?", None, {}, preload_content=False)
 
     def test_cross_origin_comparison_matches_connection_selection(self):
@@ -190,6 +190,60 @@ class FetchTransportTests(unittest.TestCase):
                 for name in headers:
                     self.assertEqual(name in forwarded, same)
                 self.assertEqual(headers["authorization"], "secret")
+
+    def test_combined_signals_preserve_first_cause_and_do_not_abort_parents(self):
+        from ocotillo.runtime.pairs import scheme_list
+        left, right = fetch_abort.AbortSignal(), fetch_abort.AbortSignal()
+        combined = fetch_abort.any_signal(scheme_list(left, right, left))
+        nested = fetch_abort.any_signal(scheme_list(combined))
+        self.assertFalse(nested.aborted)
+        right.abort(fetch_abort.TimeoutError)
+        left.abort()
+        for signal in (combined, nested, right):
+            with self.assertRaises(fetch_abort.TimeoutError):
+                signal.check()
+        with self.assertRaises(fetch_abort.AbortError) as error:
+            left.check()
+        self.assertNotIsInstance(error.exception, fetch_abort.TimeoutError)
+        first = fetch_abort.any_signal(scheme_list(left, right))
+        with self.assertRaises(fetch_abort.AbortError) as error:
+            first.check()
+        self.assertNotIsInstance(error.exception, fetch_abort.TimeoutError)
+        self.assertFalse(fetch_abort.any_signal(()).aborted)
+        with self.assertRaises(TypeError):
+            fetch_abort.any_signal(scheme_list(False))
+
+    def test_timeout_signal_validation_and_elapsed_time(self):
+        import time
+        from fractions import Fraction
+        for value in (True, False, -1, float("nan"), float("inf"), "1", 1j, 10**400):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                fetch_abort.timeout_signal(value)
+        with self.assertRaises(fetch_abort.TimeoutError):
+            fetch_abort.timeout_signal(0).check()
+        start = time.monotonic()
+        signal = fetch_abort.timeout_signal(Fraction(1, 20))
+        with signal.condition:
+            self.assertTrue(signal.condition.wait_for(lambda: signal.aborted, timeout=5))
+        self.assertGreaterEqual(time.monotonic() - start, 0.05)
+        with self.assertRaises(fetch_abort.TimeoutError):
+            signal.check()
+        with patch.object(fetch_abort.sys, "platform", "emscripten"):
+            with self.assertRaises(FetchError):
+                fetch_abort.timeout_signal(1)
+            with ExitStack() as stack, self.assertRaises(FetchError):
+                fetch_abort.open_response(stack, fetch_abort.AbortSignal(), "GET",
+                                          parse_http_url("https://example.test/"), {}, None)
+
+    def test_successful_eof_remains_eof_after_abort(self):
+        signal = fetch_abort.AbortSignal()
+        stream = io.BytesIO(b"x")
+        with BodyPort.open(stream.read, stream.close, signal=signal) as port:
+            signal.track(port.source)
+            self.assertEqual(port.read(1), b"x")
+            self.assertEqual(port.read(1), b"")
+            signal.abort()
+            self.assertEqual(port.read(1), b"")
 
     def test_connect_error_preserves_cause(self):
         signal = fetch_abort.AbortSignal()

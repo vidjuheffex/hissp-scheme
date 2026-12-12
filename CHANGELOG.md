@@ -17,6 +17,10 @@ minor number and anything else raises the patch number.
 
 ### Added
 
+- Add Fetch deadline and combined cancellation signals
+  (`abort-signal-timeout`, `abort-signal-any`, `timeout-error?`).
+  Preserve cancellation causes across redirects, clones and body reads.
+
 - Implement SRFI 275 URI, IRI, path, normalization and utility libraries,
   with persistent updates, strict UTF-8 percent encoding and RFC 3986/3987
   parsing and resolution.

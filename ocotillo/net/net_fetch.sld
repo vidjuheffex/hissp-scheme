@@ -3,7 +3,8 @@
           request-clone request-body request-body-used? request-bytevector
           request-text request-json request-form-data request-signal
           make-abort-controller abort-controller? abort-controller-signal abort!
-          abort-signal? abort-signal-aborted? abort-error?
+          abort-signal? abort-signal-aborted? abort-signal-timeout abort-signal-any
+          abort-error? timeout-error?
           make-form-data form-data? form-data-append! form-data-set! form-data-delete!
           form-data-ref form-data-values form-data->alist
           make-form-file form-file? form-file-name form-file-type form-file-bytevector
@@ -31,6 +32,9 @@
       (when (and signal (not (abort-signal? signal))) (error "expected an abort signal"))
       signal)
     (define (abort-error? obj) (isinstance obj abort-AbortError))
+    (define (timeout-error? obj) (isinstance obj abort-TimeoutError))
+    (define abort-signal-timeout abort-timeout-signal)
+    (define abort-signal-any abort-any-signal)
     (define (abort! controller) ((getattr (abort-controller-signal controller) "abort")))
     (define (abort-signal-aborted? signal) (getattr signal "aborted"))
 

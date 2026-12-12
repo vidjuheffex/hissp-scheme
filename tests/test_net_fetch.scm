@@ -336,6 +336,23 @@
       (test-error "form values must be strings or files" #t (form-data-append! (make-form-data) "x" 1)))
 
     (test-group "cancellation"
+      (let ((signal (abort-signal-timeout 0)))
+        (test-assert "zero deadline is already aborted" (abort-signal-aborted? signal))
+        (test-assert "timeout is an abort and fetch error"
+          (guard (e (else (and (timeout-error? e) (abort-error? e) (fetch-error? e))))
+            (fetch (url "/") `((signal . ,signal))) #f)))
+      (let* ((controller (make-abort-controller))
+             (signal (abort-signal-any
+                       (list (abort-controller-signal controller)
+                             (abort-signal-timeout 20)))))
+        (test-assert "combined signal initially live" (not (abort-signal-aborted? signal)))
+        (abort! controller)
+        (test-assert "combined signal aborts" (abort-signal-aborted? signal))
+        (test-assert "manual cause is retained"
+          (guard (e (else (and (abort-error? e) (not (timeout-error? e)))))
+            (fetch (url "/") `((signal . ,signal))) #f)))
+      (test-assert "empty signal list stays live"
+        (not (abort-signal-aborted? (abort-signal-any '()))))
       (let* ((controller (make-abort-controller))
              (r (fetch (url "/text") `((signal . ,(abort-controller-signal controller)))))
              (port (response-body r)))
