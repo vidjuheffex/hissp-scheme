@@ -118,6 +118,11 @@ class Special:
 # ---------------------------------------------------------------------------
 
 
+# An analysis client can cap work within a single declarative expansion.
+# The execution driver leaves this unset.
+macro_work = ContextVar("macro_work", default=None)
+
+
 class _Repeated(list):
     """What a pattern variable under an ellipsis matched: one item per repetition."""
 
@@ -277,7 +282,10 @@ class SyntaxRules:
                 self._collect_variables(item, found)
 
     def _match(self, pattern, form, bindings, use_env):
+        work = macro_work.get()
         while True:
+            if work is not None:
+                work()
             kind = pattern.__class__
             if kind is Pair:
                 rest = pattern.cdr
@@ -335,6 +343,9 @@ class SyntaxRules:
     # -- Templates ----------------------------------------------------------
 
     def _instantiate(self, template, bindings, alias):
+        work = macro_work.get()
+        if work is not None:
+            work()
         kind = template.__class__
         if identifier_q(template):
             value = bindings.get(template, MISSING)

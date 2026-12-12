@@ -1,0 +1,608 @@
+"""Experimental compiler-backed source index (research branch only).
+
+Drive the real expander with declarations and inert values. Never execute
+the application, load its Python modules, or run its procedural macros.
+Only the compiler's explicitly selected, built-in transformers may run.
+This is not a hostile-input sandbox or a finished editor service.
+"""
+
+from __future__ import annotations
+
+import json
+from collections import defaultdict
+from dataclasses import asdict, dataclass
+from functools import partial
+from pathlib import Path
+from types import ModuleType, SimpleNamespace
+
+from ocotillo import libraries, names
+from ocotillo.lang import derived, expand, ir, module
+from ocotillo.lang.python_sources import PythonSources
+from ocotillo.lang.read import SyntaxSourceReader
+from ocotillo.lang.source_info import Binding as Info, Source
+from ocotillo.lang.syntax import (
+    MISSING, Global, ModuleEnv, SourceSpan, identifier_span, module_of,
+    root, written_in,
+)
+
+# These are compiler code, not Python modules selected by the workspace.
+# No arbitrary macro or transformer procedure is ever called.
+_DERIVED = {
+    name: getattr(derived, name) for name in (
+        "guard", "parameterize", "define_record_type", "define_values",
+        "let_values", "let_star_values", "case_lambda", "syntax_error",
+    )
+}
+
+
+class AnalysisGap(SyntaxError):
+    """Information would require executing code or dynamic discovery."""
+
+
+class AnalysisLimit(RuntimeError):
+    """Stop the snapshot, rather than continuing with an exhausted budget."""
+
+
+@dataclass(frozen=True, slots=True)
+class ImportSite:
+    provider: str
+    span: SourceSpan | None
+
+
+@dataclass(frozen=True, slots=True)
+class Occurrence:
+    name: str
+    span: SourceSpan
+    role: str
+    key: object
+    site: ImportSite | None = None
+
+
+def library_label(spec):
+    if isinstance(spec, str):
+        return module._python_name(spec)
+    return "(" + " ".join(
+        names.demunge(part) if isinstance(part, str) else str(part) for part in spec
+    ) + ")"
+
+
+class AnalysisExpander(expand.Expander):
+    """The compiler's expander, with explicit non-executing effect boundaries."""
+
+    def __init__(self, project, env, path, positions):
+        super().__init__(env, filename=str(path), positions=positions)
+        self.project = project
+        self.imports = {}
+        self.macros = {}
+
+    def observe(self, identifier, binding, role, env):
+        self.project.observe(identifier, binding, role, env)
+
+    def toplevel(self, form):
+        try:
+            self.project.step()
+            yield from super().toplevel(form)
+        except (SyntaxError, RecursionError) as error:
+            # Recover at compiler top-level form boundaries, not by inventing
+            # scopes for syntax the expander could not understand.
+            self.project.diagnose(self.filename, str(error),
+                                  self.project.span_of(form))
+
+    def expand(self, *args, **kwargs):
+        self.project.step()
+        return super().expand(*args, **kwargs)
+
+    def head_expand(self, form, env):
+        self.project.step()
+        return super().head_expand(form, env)
+
+    def invoke_macro(self, binding, form, env, *, assignment=False):
+        self.project.step()
+        active = binding.current(env) if type(binding) is expand.SyntaxParameter else binding
+        if type(active) in (expand.SyntaxRules, expand.IdentifierSyntax):
+            if active.data is not None:
+                raise AnalysisGap("compiled macro metadata needs source")
+        elif (type(active) is not expand.Transformer
+              or active.procedure not in self.project.trusted):
+            raise AnalysisGap(f"procedural macro not expanded: {active.name}")
+        token = expand.macro_work.set(self.project.step)
+        try:
+            return super().invoke_macro(binding, form, env, assignment=assignment)
+        finally:
+            expand.macro_work.reset(token)
+
+    def python_value(self, module, attributes):
+        # The optimizer's normal getattr can invoke a dynamic attribute hook.
+        return MISSING
+
+    def _known_value(self, binding):
+        return MISSING
+
+    def conditional_declarations(self, clauses):
+        return derived.cond_expand_body(
+            clauses, "define-library cond-expand",
+            library_available=self.project.library_available,
+        )
+
+    def read_include(self, path, fold_case, keep_case):
+        forms, positions = self.project.read_forms(
+            path, fold_case=fold_case, keep_case=keep_case
+        )
+        self.positions.update(positions)
+        return forms
+
+    def import_node(self, specs):
+        node = super().import_node(specs)
+        self.imports[node] = tuple(self.project.span_of(spec) for spec in specs)
+        return node
+
+    def transformer(self, spec, env, name):
+        macro, node = self._transformer_parts(spec, env, name)
+        return macro or self.project.procedural(name, env, node)
+
+    def syntax_declaration(self, identifier, name, macro, node, parameter):
+        # Retain the actual parsed macro object, rather than serializing it
+        # through the compiler's execution cache and losing its source spans.
+        macro = macro or self.project.procedural(names.demunge(name), self.module, node)
+        if parameter:
+            macro = expand.SyntaxParameter(macro.name, macro)
+        declaration = ir.DefineSyntax(name, parameter=parameter)
+        self.macros[declaration] = macro
+        self.observe(identifier, macro, "definition", self.module)
+        return declaration
+
+
+class ProjectAnalysis:
+    """Analyze one entry document and its source dependencies.
+
+    All identities and import sites belong to this snapshot. An editor must
+    discard/rebuild them when the document or an imported source changes.
+    """
+
+    def __init__(self, path, *, text=None, library_path=(), work_limit=250_000):
+        self.path = Path(path).resolve()
+        self.configuration = libraries.source_settings(self.path, library_path=library_path)
+        self.python = PythonSources(self.path)
+        self.remaining = work_limit
+        self.sources = {}
+        self.ranges = {}
+        self.documents = {}
+        self.providers = {}
+        self.loading = set()
+        self.envs = {}
+        self.labels = {}
+        self.python_modules = set()
+        self.imported = {}
+        self.occurrences = set()
+        self.info = {}
+        self.aliases = {}
+        self.definitions = defaultdict(set)
+        self.diagnostics = []
+        self.complete = True
+        self.declared_python = set()
+        self.conditional = partial(derived.cond_expand, library_available=self.library_available)
+        self.trusted = {*_DERIVED.values(), self.conditional, expand._define_kw}
+        self.core = self.compiler_provider(
+            "ocotillo.lang.core", expand.CORE,
+            ("declaration-module", "er-macro-transformer", "make-variable-transformer"),
+        )
+        self.compiler_provider("ocotillo.lang.dot_syntax", {"dot-syntax": expand.DOT_SYNTAX})
+        if text is not None:
+            if len(text) > 2_000_000:
+                raise AnalysisLimit("entry text exceeds the analysis size limit")
+            self.sources[str(self.path)] = Source(self.path, text)
+        try:
+            forms, positions = self.read_forms(self.path)
+            declared = self.declared_library(forms)
+            label = library_label(declared) if declared is not None else str(self.path)
+            self.entry, env = self.new_module(label)
+            self.run_forms(env, self.path, forms, positions)
+        except AnalysisLimit as error:
+            self.diagnose(str(self.path), str(error))
+
+    def step(self):
+        self.remaining -= 1
+        if self.remaining < 0:
+            raise AnalysisLimit("source analysis work limit reached")
+
+    def diagnose(self, file, message, span=None):
+        self.complete = False
+        self.diagnostics.append({
+            "file": file, "message": message,
+            "range": self.location(span) if span else None,
+        })
+
+    def span_of(self, datum):
+        span = identifier_span(datum)
+        if span is not None:
+            return span
+        record = self.ranges.get(id(datum))
+        return record[1] if record is not None and record[0] is datum else None
+
+    def location(self, span):
+        if span is None:
+            return None
+        source = self.sources.get(span.file)
+        return asdict(source.span(span.start, span.end)) if source is not None else asdict(span)
+
+    def read_forms(self, path, *, fold_case=False, keep_case=None):
+        path = Path(path).resolve()
+        key = str(path), fold_case, keep_case
+        if key in self.documents:
+            forms, positions = self.documents[key]
+            return forms, dict(positions)
+        self.step()
+        if str(path) not in self.sources:
+            if len(self.sources) >= 128:
+                raise AnalysisLimit("too many source files in one snapshot")
+            if not path.is_file() or path.stat().st_size > 2_000_000:
+                raise AnalysisGap(f"source file unavailable or too large: {path}")
+            self.sources[str(path)] = Source(path, path.read_text(encoding="utf-8"))
+        source = self.sources[str(path)]
+        reader = SyntaxSourceReader(source.text, str(path), fold_case=fold_case,
+                                    keep_case=keep_case)
+        forms = []
+        try:
+            for form in reader:
+                self.step()
+                forms.append(form)
+        except (SyntaxError, RecursionError) as error:
+            # Preserve the complete prefix of an unfinished buffer.
+            self.diagnose(str(path), str(error))
+        self.ranges.update(reader.ranges)
+        self.documents[key] = tuple(forms), dict(reader.positions)
+        return tuple(forms), dict(reader.positions)
+
+    def declared_library(self, forms):
+        # Source discovery only. The expander handles actual declarations,
+        # exports, macro calls and every binding rule.
+        for form in forms:
+            if (type(form) is expand.Pair and expand.identifier_q(form.car)
+                    and root(form.car).name == "define-library"
+                    and type(form.cdr) is expand.Pair):
+                spec = expand.import_spec(form.cdr.car)
+                return spec if isinstance(spec, tuple) and spec else None
+        return None
+
+    def new_module(self, label):
+        # Real ModuleEnv objects with inert values; never install them into
+        # sys.modules or the execution cache.
+        provider = ModuleType(f"_ocotillo_analysis_{len(self.envs)}")
+        env = ModuleEnv.of(vars(provider))
+        self.envs[env.name] = env
+        self.labels[env] = label
+        return provider, env
+
+    def compiler_provider(self, name, macros, values=()):
+        provider = ModuleType(name)
+        provider.__scheme_exports__ = {key: object() for key in values}
+        provider.__scheme_macros__ = {key: names.munge(key) for key in macros}
+        provider._macro_ = SimpleNamespace(
+            **{names.munge(key): value for key, value in macros.items()}
+        )
+        self.providers[name] = provider
+        self.python_modules.add(provider)
+        for key, macro in macros.items():
+            self.info[macro] = Info(key, "syntax", name)
+        return provider
+
+    def python_provider(self, name, only):
+        provider = self.providers.get(name)
+        if provider is None:
+            record = self.python.module(name)
+            if record is None and only is None:
+                raise AnalysisGap(f"Python exports unavailable from source: {name}")
+            table, public = record if record is not None else ({}, ())
+            provider = ModuleType(name)
+            # Prevent source names from changing the metadata module's import
+            # behavior. In particular never install a dynamic attribute hook.
+            reserved = {
+                "__getattr__", "__class__", "__dict__", "__name__", "__all__",
+                "__scheme_exports__", "__scheme_macros__", "_macro_",
+                module.EXPORT_TABLE,
+            }
+            for attribute in set(table) | set(public):
+                if attribute not in reserved:
+                    vars(provider)[attribute] = object()
+            provider.__all__ = [attribute for attribute in public if attribute not in reserved]
+            self.providers[name] = provider
+            self.python_modules.add(provider)
+        if provider not in (self.core, self.providers["ocotillo.lang.dot_syntax"]):
+            for spelling in only or ():
+                attribute = module._python_name(spelling)
+                if attribute not in vars(provider):
+                    # An explicit native or dynamic import is declared, not
+                    # verified. Unknown syntax is not discovered this way.
+                    if attribute in {"__getattr__", "__scheme_exports__", "__scheme_macros__"}:
+                        raise AnalysisGap(f"dynamic Python export: {name}.{attribute}")
+                    vars(provider)[attribute] = object()
+                    self.declared_python.add(("python", name, attribute))
+        return provider
+
+    def provider(self, spec, only):
+        self.step()
+        if isinstance(spec, str):
+            return self.python_provider(module._python_name(spec), only)
+        if spec in self.loading:
+            raise AnalysisGap(f"cyclic source import: {library_label(spec)}")
+        if spec in self.providers:
+            return self.providers[spec]
+        library = libraries.find(spec, configuration=self.configuration)
+        if library.path is None:
+            raise AnalysisGap(f"Scheme library source unavailable: {library_label(spec)}")
+        self.loading.add(spec)
+        try:
+            forms, positions = self.read_forms(library.path)
+            if self.declared_library(forms) != spec:
+                raise AnalysisGap(f"library declaration does not match {library_label(spec)}")
+            provider, env = self.new_module(library_label(spec))
+            self.run_forms(env, library.path, forms, positions)
+            if module.EXPORT_TABLE not in env.globals:
+                raise AnalysisGap(f"library exports incomplete: {library_label(spec)}")
+            self.providers[spec] = provider
+            return provider
+        finally:
+            self.loading.remove(spec)
+
+    def library_available(self, spec):
+        # Never call importlib.find_spec: a dotted module can initialize its
+        # parent package. Unavailable source does not prove runtime absence.
+        if isinstance(spec, tuple) and spec:
+            if libraries.find(spec, configuration=self.configuration).path is not None:
+                return True
+        elif isinstance(spec, str):
+            name = module._python_name(spec)
+            if name in self.providers or self.python.module(name) is not None:
+                return True
+        raise AnalysisGap(f"cannot decide library availability without loading {spec!r}")
+
+    def procedural(self, name, env, node):
+        """Recognize only a call of the actual compiler transformer factory.
+
+        A shadowed er-macro-transformer or an arbitrary initializer never
+        gets executed, even if it uses a familiar procedure spelling.
+        """
+        procedure = None
+        if type(node) is ir.Call and len(node.arguments) == 1 and not node.keywords:
+            callee = node.function
+            argument = node.arguments[0]
+            if (type(callee) is ir.GlobalRef
+                    and self.global_reference(callee, module_of(env)) ==
+                        ("python", "ocotillo.lang.core", "er_macro_transformer")
+                    and type(argument) is ir.PyRef
+                    and argument.module == "ocotillo.lang.derived"
+                    and len(argument.attributes) == 1):
+                target = argument.attributes[0]
+                procedure = self.conditional if target == "cond_expand" else _DERIVED.get(target)
+        return expand.Transformer(name, env, procedure)
+
+    def global_key(self, env, name):
+        home, original = env.origins.get(name, (env, name))
+        return self.origin_key(home, original)
+
+    def origin_key(self, home, name):
+        if isinstance(home, ModuleType) and home in self.python_modules:
+            return ("python", home.__name__, module._python_name(name))
+        return home, name
+
+    def global_reference(self, node, env):
+        home = self.envs.get(node.module, env) if node.module else env
+        return self.global_key(home, node.name)
+
+    def key_for(self, binding):
+        if type(binding) is Global:
+            return self.global_key(binding.module, binding.name)
+        if type(binding) is tuple:
+            if binding[0] == "python":
+                return ("python", binding[1], ".".join(binding[2]))
+            return ("dynamic-python", binding[0], str(binding[1:]))
+        return binding
+
+    def observe(self, identifier, binding, role, env):
+        span = identifier_span(identifier)
+        if span is None:
+            return
+        key = self.key_for(binding)
+        name = root(identifier).name
+        local = names.munge(name)
+        site = None
+        if role != "definition":
+            # Imported bindings retain their actual original identity even
+            # when the spelling is renamed or the import is re-exported.
+            if type(binding) is Global:
+                site = self.imported.get((binding.module, binding.name, key))
+            elif type(binding) in (*expand._MACROS, expand.Special):
+                for home in (module_of(env), written_in(identifier, module_of(env))):
+                    site = self.imported.get((home, local, key))
+                    if site is not None:
+                        break
+        self.occurrences.add(Occurrence(name, span, role, key, site))
+        if role == "definition":
+            self.definitions[key].add(span)
+            kind = "syntax" if type(binding) in (*expand._MACROS, expand.Special) else "variable"
+            scope = "local" if type(binding) is ir.Variable or not expand.module_level(env) else "module"
+            source = self.sources[span.file]
+            item = self.info.get(key)
+            if item is None:
+                item = self.info[key] = Info(
+                    name, kind, self.labels.get(module_of(env), str(span.file)),
+                    definition=source.span(span.start, span.end),
+                    documentation=source.preceding_comment(span), scope=scope,
+                )
+            if kind == "syntax":
+                macro = binding.default if type(binding) is expand.SyntaxParameter else binding
+                if type(macro) is expand.SyntaxRules:
+                    item.signature = "\n".join(expand.source(pattern) for pattern, _ in macro.rules)
+
+    def stage_import(self, expander, node):
+        env = expander.module
+        plans = []
+        for spec, span in zip(node.specs, expander.imports.get(node, (None,) * len(node.specs))):
+            try:
+                plan = module._import_plan(spec, origins=True, provider=self.provider)
+            except (SyntaxError, ImportError, NameError, OSError, ValueError, TypeError) as error:
+                self.diagnose(expander.filename, str(error), span)
+                continue
+            plans.append((spec, plan))
+            values, macros, provider = plan
+            label = (self.labels[ModuleEnv.of(vars(provider))]
+                     if provider not in self.python_modules else provider.__name__)
+            site = ImportSite(label, span)
+            for name, (_, origin) in values.items():
+                key = self.origin_key(*origin)
+                self.imported[(env, name, key)] = site
+            for name, macro in macros.items():
+                self.imported[(env, name, macro)] = site
+        # The existing compiler installs the plans, including its import-set
+        # collision policy. The analysis doesn't implement it independently.
+        module._install_import_plans(env.globals, plans)
+
+    def stage(self, expander, node):
+        env = expander.module
+        kind = type(node)
+        if kind is ir.Import:
+            self.stage_import(expander, node)
+        elif kind is ir.DefineSyntax:
+            env.macros[node.name] = expander.macros[node]
+        elif kind is ir.Define:
+            env.globals[node.name] = object()
+            key = (env, node.name)
+            item = self.info.get(key)
+            value = node.value
+            self.aliases.pop(key, None)
+            if type(value) is ir.Lambda and item is not None:
+                item.kind = "procedure"
+                parameters = [v.name.name for v in value.parameters]
+                if value.rest is not None:
+                    parameters += [".", value.rest.name.name]
+                item.signature = "(" + " ".join([item.name, *parameters]) + ")"
+                item.documentation = item.documentation or value.doc
+            elif type(value) in (ir.GlobalRef, ir.PyRef):
+                target = (self.global_reference(value, env) if type(value) is ir.GlobalRef
+                          else ("python", value.module, ".".join(value.attributes)))
+                if target != key:
+                    self.aliases[key] = target
+                    if item is not None:
+                        item.kind = "alias"
+        elif kind is ir.Exports:
+            # No real library is loaded or published: these are fresh metadata
+            # modules registered exactly once in this snapshot.
+            if module.EXPORT_TABLE in env.globals:
+                raise AnalysisGap("multiple library declarations in one source module")
+            module.install_library_exports(env.globals, node.specs, node.assigned)
+        # No emitter, eval, exec, runtime function or application call.
+
+    def run_forms(self, env, path, forms, positions):
+        expander = AnalysisExpander(self, env, path, positions)
+        env.upcoming = expand.written_definitions(forms, {})
+        for form in forms:
+            for node in expander.toplevel(form):
+                try:
+                    self.stage(expander, node)
+                except (SyntaxError, ImportError, NameError, OSError) as error:
+                    self.diagnose(str(path), str(error), self.span_of(form))
+
+    def describe(self, key, seen=None):
+        seen = set() if seen is None else seen
+        if key in seen:
+            return None
+        seen.add(key)
+        item = self.info.get(key)
+        target = self.aliases.get(key)
+        if item is None and isinstance(key, tuple) and key[0] == "python":
+            _, provider, attribute = key
+            item = self.python.attribute(provider, attribute)
+            if item is None:
+                item = Info(attribute, "unknown", provider, "python",
+                            status="declared" if key in self.declared_python else "unresolved")
+            if item.target is not None:
+                target = ("python", item.target.origin, item.target.name)
+            elif item.python_target is not None:
+                target = ("python", *item.python_target)
+        if item is None:
+            if isinstance(key, tuple) and isinstance(key[0], ModuleEnv):
+                home, name = key
+                item = Info(names.demunge(name), "unknown", self.labels.get(home, home.name),
+                            status="unresolved")
+            else:
+                item = Info(str(key), "unknown", "unknown", status="unresolved")
+        result = {
+            "name": item.name, "kind": item.kind, "origin": item.origin,
+            "language": item.language, "scope": item.scope, "status": item.status,
+            "definition": asdict(item.definition) if item.definition else None,
+            "definitions": [self.location(span) for span in sorted(
+                self.definitions.get(key, ()), key=lambda s: (s.file, s.start)
+            )],
+            "signature": item.signature, "documentation": item.documentation,
+        }
+        if target is not None:
+            implementation = self.describe(target, seen)
+            if implementation is not None:
+                result["implementation"] = implementation
+                for field in ("signature", "documentation"):
+                    result[field] = result[field] or implementation[field]
+        return result
+
+    def at(self, line, column, *, file=None):
+        path = str(Path(file).resolve()) if file is not None else str(self.path)
+        source = self.sources[path]
+        offset = source.offset(line, column)
+        events = [event for event in self.occurrences
+                  if event.span.file == path and event.span.start <= offset < event.span.end]
+        groups = defaultdict(list)
+        for event in events:
+            groups[event.key].append(event)
+        matches = []
+        for key, occurrences in groups.items():
+            sites = {event.site for event in occurrences if event.site is not None}
+            result = {
+                "name": occurrences[0].name,
+                "range": self.location(occurrences[0].span),
+                "roles": sorted({event.role for event in occurrences}),
+                "binding": self.describe(key),
+                "imports": [
+                    {"library": site.provider, "range": self.location(site.span)}
+                    for site in sorted(sites, key=lambda s: (
+                        s.provider, s.span.start if s.span else -1
+                    ))
+                ],
+                "references": [
+                    {"range": self.location(event.span), "role": event.role}
+                    for event in sorted(self.occurrences, key=lambda e: (
+                        e.span.file, e.span.start, e.role
+                    ))
+                    if event.key == key and event.span.file == path
+                ],
+            }
+            matches.append(result)
+        matches.sort(key=lambda item: (
+            item["binding"]["origin"], item["binding"]["name"],
+            (item["binding"]["definition"] or {}).get("start", -1)
+        ))
+        status = ("ambiguous" if len(matches) > 1 else
+                  matches[0]["binding"]["status"] if matches else "not-analyzed")
+        return {"analysis": "compiler-source-only", "complete": self.complete,
+                "status": status, "matches": matches, "diagnostics": self.diagnostics}
+
+
+def main():
+    import argparse
+    import sys
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("file", type=Path)
+    parser.add_argument("line", type=int)
+    parser.add_argument("column", type=int)
+    parser.add_argument("--stdin", action="store_true")
+    parser.add_argument("--library-path", action="append", default=[], type=Path)
+    args = parser.parse_args()
+    try:
+        index = ProjectAnalysis(args.file, text=sys.stdin.read() if args.stdin else None,
+                                library_path=args.library_path)
+        print(json.dumps(index.at(args.line, args.column), ensure_ascii=False, indent=2))
+    except (OSError, ValueError, AnalysisLimit, libraries.Error) as error:
+        parser.error(str(error))
+
+
+if __name__ == "__main__":
+    main()
