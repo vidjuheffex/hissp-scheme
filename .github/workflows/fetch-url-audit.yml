@@ -1,0 +1,73 @@
+name: Fetch URL backend audit
+
+on:
+  pull_request:
+    paths:
+      - tools/audit_fetch_url.py
+      - .github/workflows/fetch-url-audit.yml
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    name: URL candidates (Python ${{ matrix.python }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.12", "3.13", "3.14"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
+        with:
+          version: latest-known
+          require-checksums: true
+          python-version: ${{ matrix.python }}
+      - run: >-
+          uv run --no-project --python ${{ matrix.python }}
+          --with pywhatwgurl==0.1.2 --with uts46==0.2.0 --with ada-url==4.1.1
+          python tools/audit_fetch_url.py
+      - name: Print full mismatch report
+        run: cat fetch-url-audit.json
+  pyodide:
+    name: Pure Python candidates under pinned Pyodide
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
+        with:
+          version: latest-known
+          require-checksums: true
+          python-version: "3.12"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24
+      - run: npm ci --prefix web
+      - run: >-
+          uv run --no-project --python 3.12
+          --with pywhatwgurl==0.1.2 --with uts46==0.2.0 --with ada-url==4.1.1
+          python tools/audit_fetch_url.py --bundle web/fetch-url-audit.zip
+      - name: Run the identical fixture checks in WebAssembly
+        working-directory: web
+        run: |
+          node --input-type=module <<'JS'
+          import { readFileSync } from "node:fs";
+          import { loadPyodide } from "pyodide";
+          const pyodide = await loadPyodide();
+          pyodide.unpackArchive(new Uint8Array(readFileSync("fetch-url-audit.zip")), "zip", { extractDir: "/audit" });
+          await pyodide.runPythonAsync(`
+          import sys
+          from pathlib import Path
+          import json
+          sys.path.insert(0, "/audit")
+          from audit_fetch_url import run
+          print(json.dumps(run(Path("/audit/fixtures"), include_ada=False), ensure_ascii=True))
+          `);
+          JS
