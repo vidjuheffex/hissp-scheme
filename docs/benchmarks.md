@@ -100,3 +100,30 @@ which doesn't have Calysto, and times CPython and Ocotillo alone.
 To add a workload, write `NAME.scm`, which defines `(run)` and begins with a
 comment saying what it measures, and `NAME.py`, which defines `run` and
 `EXPECTED`.
+
+## Compiler and language server comparisons
+
+Use the following opt-in benchmarks to compare the current checkout with a
+baseline checkout on the same machine. The compiler comparison checks workload
+results and emitted Python while measuring cold startup, compilation and
+runtime. The editor comparison measures actual stdio hover requests on a small
+document and a synthetic multi-library project. Timings are reported as medians,
+not hard pass/fail thresholds.
+
+For example, these historical commits reproduce the original compiler and
+initial language-server baselines:
+
+```sh
+git worktree add --detach ../ocotillo-compiler-baseline a8a1e9e65e590d018bbfcb61619eec816a6d8668
+git worktree add --detach ../ocotillo-lsp-baseline a47f9ba7f07989db26ad1a5fdcfdf8bd502f8cb8
+uv sync --locked --python 3.12 --project ../ocotillo-lsp-baseline
+uv run --locked --python 3.12 python benchmarks/compare_compiler.py \
+  --baseline ../ocotillo-compiler-baseline --previous ../ocotillo-lsp-baseline
+uv run --locked --python 3.12 python benchmarks/compare_lsp.py \
+  --baseline ../ocotillo-lsp-baseline
+```
+
+Later compatible checkouts can be used instead. The language-server comparison
+expects a baseline environment in its checkout's `.venv` and verifies that
+both interpreters load their own checkout. These comparisons are developer
+benchmarks rather than duplicate regression-test workflows.

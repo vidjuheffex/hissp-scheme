@@ -141,6 +141,20 @@ def discover(script=None, *, library_path=(), build_dir=None, prebuilt=None):
     directory given, `OCOTILLO_BUILD_DIR`, the project's `.scheme-build`, or
     the user's cache directory.
     """
+    roots, packages, project = _search_paths(script, library_path, load_providers=True)
+    if build_dir is None:
+        build_dir = _inherited("OCOTILLO_BUILD_DIR") or None
+    if build_dir is None and project is not None:
+        build_dir = project / ".scheme-build"
+    return configure(
+        library_path=roots,
+        package_path=packages,
+        build_dir=build_dir,
+        prebuilt=prebuilt or _inherited("OCOTILLO_PREBUILT") or None,
+    )
+
+
+def _search_paths(script, library_path, *, load_providers):
     start = Path(script).resolve().parent if script is not None else Path.cwd()
     project, table = _project(start)
     roots = [*library_path]
@@ -159,7 +173,8 @@ def discover(script=None, *, library_path=(), build_dir=None, prebuilt=None):
                 break
     packages += _paths(os.environ.get("R7RS_PATH"))
 
-    providers = importlib.metadata.entry_points(group="ocotillo.library_paths")
+    providers = (importlib.metadata.entry_points(group="ocotillo.library_paths")
+                 if load_providers else ())
     for provider in sorted(providers, key=lambda entry: (entry.name, entry.value)):
         try:
             directory = Path(provider.load())
@@ -169,15 +184,21 @@ def discover(script=None, *, library_path=(), build_dir=None, prebuilt=None):
             raise Error(f"invalid library path from {provider.value}: {exc}") from exc
         packages.append(directory)
 
-    if build_dir is None:
-        build_dir = _inherited("OCOTILLO_BUILD_DIR") or None
-    if build_dir is None and project is not None:
-        build_dir = project / ".scheme-build"
-    return configure(
-        library_path=roots,
-        package_path=packages,
-        build_dir=build_dir,
-        prebuilt=prebuilt or _inherited("OCOTILLO_PREBUILT") or None,
+    return roots, packages, project
+
+
+def source_settings(script=None, *, library_path=()):
+    """Library search paths for an editor, without loading entry-point providers.
+
+    This does not change process-wide library settings or the environment.
+    Installed providers that require executing Python must be added explicitly
+    to library_path for source-only analysis.
+    """
+    roots, packages, _ = _search_paths(script, library_path, load_providers=False)
+    return Settings(
+        tuple(dict.fromkeys(Path(path).resolve() for path in roots)),
+        tuple(dict.fromkeys(Path(path).resolve() for path in packages)),
+        None, None,
     )
 
 
@@ -273,7 +294,7 @@ def module_name(spec):
     return "_".join(parts)
 
 
-def find(spec):
+def find(spec, *, configuration=None):
     """The module and source file of the library that `spec` names.
 
     In a directory, `(world template-cache)` is `world/template-cache.sld`.
@@ -288,7 +309,7 @@ def find(spec):
         not part or part in (".", "..") or "/" in part or "\\" in part or "\x00" in part
         for part in parts
     ):
-        chosen = settings()
+        chosen = settings() if configuration is None else configuration
         for private, directories in ((False, chosen.library_path), (True, chosen.package_path)):
             for directory in directories:
                 path = directory.joinpath(*parts[:-1], parts[-1] + ".sld")
@@ -305,9 +326,12 @@ def find(spec):
                 if private or not flat.isidentifier() or flat in sys.stdlib_module_names:
                     key = sha256(repr((parts, str(path))).encode()).hexdigest()
                     name = SOURCE_LIBRARY_PREFIX + key
-                library = _located[name] = Library(name, path, declaration)
+                library = Library(name, path, declaration)
+                if configuration is None:
+                    _located[name] = library
                 return library
-    _located.pop(flat, None)
+    if configuration is None:
+        _located.pop(flat, None)
     return Library(flat, None, None)
 
 

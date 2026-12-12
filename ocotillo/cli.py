@@ -3,6 +3,7 @@
     ocotillo                          start the REPL
     ocotillo FILE [ARG ...]           run a program
     ocotillo build ENTRY ... -o DIR   compile ahead what programs import
+    ocotillo lsp                     start the language server
 """
 
 from __future__ import annotations
@@ -80,9 +81,13 @@ def main(argv=None):
     argv = sys.argv[1:] if argv is None else list(argv)
     if argv[:1] == ["build"]:
         return _build(argv[1:])
+    if argv[:1] == ["lsp"]:
+        from ocotillo.lsp.server import main as lsp_main
+
+        return lsp_main(argv[1:])
     parser = argparse.ArgumentParser(
         prog="ocotillo",
-        usage="%(prog)s [options] [FILE [ARG ...]]\n       %(prog)s build ENTRY ... -o DIR",
+        usage="%(prog)s [options] [FILE [ARG ...]]\n       %(prog)s build ENTRY ... -o DIR\n       %(prog)s lsp",
         description="Run a Scheme program, or start the REPL without one.",
         epilog="`ocotillo build --help` describes compiling a program's libraries ahead.",
     )

@@ -12,6 +12,8 @@ The environment is outside the checkout and can't be written, so this fails
 if a run needs anything from the repository or writes beside the package.
 """
 
+import io
+import json
 import os
 import subprocess
 import sys
@@ -48,6 +50,109 @@ AKKU_PROGRAM = """
 (import (scheme base) (scheme write) (packed words))
 (display hello)
 """
+
+
+def check_lsp(root, env, write, check):
+    """Use the installed console script and real LSP frames, not a checkout."""
+    helper = write("lsp/helper.py", '''
+from pathlib import Path
+Path(__file__).with_suffix(".ran").touch()
+
+def combine(left, right):
+    """Combine two values."""
+    return left + right
+''')
+    source = (
+        "(import (scheme base) (scheme python) (only helper combine))\n"
+        '(define path (pathlib..Path "."))\n'
+        "(combine 1 2)\n"
+        "(.exists path)\n"
+        "missing-name\n"
+    )
+    entry = write("lsp/main.scm", source)
+    uri = entry.as_uri()
+
+    def message(method, params=None, id_=None):
+        result = {"jsonrpc": "2.0", "method": method}
+        if params is not None:
+            result["params"] = params
+        if id_ is not None:
+            result["id"] = id_
+        return result
+
+    def query(method, id_, line, character):
+        return message("textDocument/" + method, {
+            "textDocument": {"uri": uri},
+            "position": {"line": line, "character": character},
+        }, id_)
+
+    updated = "(import (scheme ba))\n"
+    requests = [
+        message("initialize", {
+            "capabilities": {"textDocument": {"publishDiagnostics": {"versionSupport": True}}},
+            "rootUri": entry.parent.as_uri(),
+        }, 1),
+        message("initialized", {}),
+        message("textDocument/didOpen", {"textDocument": {
+            "uri": uri, "languageId": "scheme", "version": 1, "text": source,
+        }}),
+        query("hover", 2, 3, 3),
+        query("definition", 3, 2, 2),
+        query("signatureHelp", 4, 2, 11),
+        query("completion", 5, 3, 4),
+        message("textDocument/didChange", {
+            "textDocument": {"uri": uri, "version": 2},
+            "contentChanges": [{"text": updated}],
+        }),
+        query("completion", 6, 0, len("(import (scheme ba")),
+        message("textDocument/didClose", {"textDocument": {"uri": uri}}),
+        message("shutdown", id_=7),
+        message("exit"),
+    ]
+    frames = []
+    for request in requests:
+        body = json.dumps(request).encode("utf-8")
+        frames.append(f"Content-Length: {len(body)}\r\n\r\n".encode("ascii") + body)
+    process = subprocess.run(
+        [str(BIN / "ocotillo"), "lsp"], cwd=entry.parent, env=env,
+        input=b"".join(frames), capture_output=True, timeout=60,
+    )
+    check(process.returncode == 0, f"installed LSP failed: {process.stderr!r}")
+    stream = io.BytesIO(process.stdout)
+    replies = {}
+    notifications = []
+    while header := stream.readline():
+        check(header.startswith(b"Content-Length: "), f"unexpected LSP output: {header!r}")
+        length = int(header.split(b":", 1)[1])
+        check(stream.readline() == b"\r\n", "invalid LSP frame separator")
+        body = stream.read(length)
+        check(len(body) == length, "truncated LSP frame")
+        response = json.loads(body)
+        if "id" in response:
+            check("error" not in response, f"LSP request failed: {response}")
+            replies[response["id"]] = response["result"]
+        else:
+            notifications.append(response)
+    check(set(replies) == set(range(1, 8)), f"missing LSP responses: {replies}")
+    check(replies[1]["serverInfo"]["name"] == "Ocotillo", "LSP server identity")
+    check("signatureHelpProvider" in replies[1]["capabilities"], "LSP initialization")
+    check("exists" in replies[2]["contents"]["value"], "installed LSP receiver hover")
+    check(any(item["uri"] == helper.as_uri() for item in replies[3]),
+          f"installed LSP Python source definition: {replies[3]}")
+    check(replies[4]["activeParameter"] == 1, "installed LSP signature help")
+    check(".exists" in {item["label"] for item in replies[5]["items"]},
+          "installed LSP receiver completion")
+    check("base" in {item["label"] for item in replies[6]["items"]},
+          "installed LSP library completion")
+    check(any(
+        note.get("method") == "textDocument/publishDiagnostics"
+        and note["params"].get("version") == 1
+        and any(item.get("code") == "unresolved-binding"
+                for item in note["params"]["diagnostics"])
+        for note in notifications
+    ), "installed LSP diagnostics")
+    check(not helper.with_suffix(".ran").exists(), "LSP executed a workspace Python module")
+    check(not (entry.parent / ".scheme-build").exists(), "LSP created an execution cache")
 
 
 def main():
@@ -171,6 +276,8 @@ def main():
         check(compiled(cache) == project, "the second Akku run compiled a library again")
         check(compiled(home) == first, "the Akku project wrote to the user's cache")
 
+        check_lsp(root, env, write, check)
+        check(compiled(home) == first, "the LSP wrote to the execution cache")
         check(sorted(package.rglob("*")) == installed, f"a run wrote in {package}")
     print(f"Ocotillo {version('ocotillo-scheme')} runs as installed in {package}.")
 

@@ -51,6 +51,8 @@ from ocotillo.lang.syntax import (
     module_level,
     module_of,
     null_q,
+    occurrence_key,
+    plain_identifier_q,
     part_of_itself_q,
     root,
     same_binding,
@@ -114,6 +116,11 @@ class Special:
 # ---------------------------------------------------------------------------
 # syntax-rules
 # ---------------------------------------------------------------------------
+
+
+# An analysis client can cap work within a single declarative expansion.
+# The execution driver leaves this unset.
+macro_work = ContextVar("macro_work", default=None)
 
 
 class _Repeated(list):
@@ -218,7 +225,7 @@ class SyntaxRules:
 
     def _ellipsis_q(self, datum):
         kind = datum.__class__
-        if kind is not Symbol and kind is not Alias:
+        if not identifier_q(datum):
             return False
         # A literal that's spelled like the ellipsis is a literal.
         if datum in self.literals:
@@ -258,7 +265,7 @@ class SyntaxRules:
 
     def _collect_variables(self, pattern, found):
         kind = pattern.__class__
-        if kind is Symbol or kind is Alias:
+        if identifier_q(pattern):
             if (
                 pattern not in self.literals
                 and not self._ellipsis_q(pattern)
@@ -275,7 +282,10 @@ class SyntaxRules:
                 self._collect_variables(item, found)
 
     def _match(self, pattern, form, bindings, use_env):
+        work = macro_work.get()
         while True:
+            if work is not None:
+                work()
             kind = pattern.__class__
             if kind is Pair:
                 rest = pattern.cdr
@@ -288,7 +298,7 @@ class SyntaxRules:
                 pattern = rest
                 form = form.cdr
                 continue
-            if kind is Symbol or kind is Alias:
+            if identifier_q(pattern):
                 if pattern in self.literals:
                     return identifier_q(form) and same_binding(
                         form, use_env, pattern, self.env
@@ -333,13 +343,16 @@ class SyntaxRules:
     # -- Templates ----------------------------------------------------------
 
     def _instantiate(self, template, bindings, alias):
+        work = macro_work.get()
+        if work is not None:
+            work()
         kind = template.__class__
-        if kind is Symbol or kind is Alias:
+        if identifier_q(template):
             value = bindings.get(template, MISSING)
             if value is MISSING:
                 if self._ellipsis_q(template):
                     raise SyntaxError("misplaced ellipsis in syntax template")
-                if "." in (template if kind is Symbol else root(template)):
+                if "." in root(template):
                     attribute = self._attribute(template, bindings)
                     if attribute is not None:
                         return attribute
@@ -394,7 +407,7 @@ class SyntaxRules:
             return scheme_list(items, self._escaped(template, bindings, alias))
         if kind is list:
             return [self._escaped(item, bindings, alias) for item in template]
-        if (kind is Symbol or kind is Alias) and self._ellipsis_q(template):
+        if identifier_q(template) and self._ellipsis_q(template):
             return alias(template)
         return self._instantiate(template, bindings, alias)
 
@@ -445,9 +458,10 @@ class SyntaxRules:
         renames = {}
 
         def alias(identifier):
-            renamed = renames.get(identifier)
+            key = identifier if type(identifier) is Symbol else occurrence_key(identifier)
+            renamed = renames.get(key)
             if renamed is None:
-                renamed = renames[identifier] = Alias(identifier, mark)
+                renamed = renames[key] = Alias(identifier, mark)
             return renamed
 
         try:
@@ -589,17 +603,18 @@ class _Seal:
     def _seal_leaf(self, datum):
         if self.low_level and datum.__class__ is Alias:
             return Alias(datum, self.mark)
-        if datum.__class__ is Symbol:
-            alias = self.sealed.get(datum)
+        if plain_identifier_q(datum):
+            key = datum if type(datum) is Symbol else occurrence_key(datum)
+            alias = self.sealed.get(key)
             if alias is None:
-                alias = self.sealed[datum] = Alias(datum, self.mark)
+                alias = self.sealed[key] = Alias(datum, self.mark)
             return alias
         return datum
 
     def _seal(self, datum, seen):
         """`seal` for a form that no pair or vector is in twice, which `seen` tells."""
         kind = datum.__class__
-        if kind is Symbol or kind is Alias:
+        if identifier_q(datum):
             return self._seal_leaf(datum)
         if kind is Pair:
             pairs = []
@@ -647,7 +662,7 @@ class _Seal:
 
     def _open_leaf(self, datum):
         kind = datum.__class__
-        if kind is Symbol:
+        if plain_identifier_q(datum):
             if self.low_level:
                 raise SyntaxError(f"a low-level transformer returned a raw symbol: {source(datum)}")
             return self.inject(datum)
@@ -670,7 +685,7 @@ class _Seal:
     def _open(self, datum, seen):
         """`open` for output that no pair or vector is in twice, which `seen` tells."""
         kind = datum.__class__
-        if kind is Symbol or kind is Alias:
+        if identifier_q(datum):
             return self._open_leaf(datum)
         if kind is Pair:
             pairs = []
@@ -802,7 +817,7 @@ def syntax_identifier_q(value):
 
 def unwrap_syntax(value):
     """Ocotillo represents compound syntax as ordinary pairs and vectors."""
-    if value.__class__ is Symbol:
+    if plain_identifier_q(value):
         raise TypeError("unwrap-syntax expected a syntax object")
     return value
 
@@ -908,10 +923,11 @@ class Transformer:
 
         def rename(datum):
             kind = datum.__class__
-            if kind is Symbol:
-                renamed = renames.get(datum)
+            if plain_identifier_q(datum):
+                key = datum if type(datum) is Symbol else occurrence_key(datum)
+                renamed = renames.get(key)
                 if renamed is None:
-                    renamed = renames[datum] = Alias(datum, mark)
+                    renamed = renames[key] = Alias(datum, mark)
                 return renamed
             if kind is Pair or kind is list:
                 return copy_graph(datum, rename)
@@ -921,9 +937,9 @@ class Transformer:
         def compare(first, second):
             if not (identifier_q(first) and identifier_q(second)):
                 return False
-            if first.__class__ is Symbol:
+            if plain_identifier_q(first):
                 first = seal.inject(first)
-            if second.__class__ is Symbol:
+            if plain_identifier_q(second):
                 second = seal.inject(second)
             return same_binding(first, use_env, second, use_env)
 
@@ -1039,7 +1055,7 @@ def unbound_identifier(name):
 def _means_q(datum, keyword, env):
     """Whether `datum` is an identifier that means the syntax `keyword` in `env`."""
     kind = datum.__class__
-    return (kind is Symbol or kind is Alias) and lookup(datum, env) is keyword
+    return identifier_q(datum) and lookup(datum, env) is keyword
 
 
 def _unquote_q(datum, keyword, symbol, env):
@@ -1050,7 +1066,7 @@ def _unquote_q(datum, keyword, symbol, env):
     needs no import beyond `quasiquote`.
     """
     kind = datum.__class__
-    if kind is not Symbol and kind is not Alias:
+    if not identifier_q(datum):
         return False
     binding = lookup(datum, env)
     if binding is keyword:
@@ -1074,17 +1090,49 @@ class Expander:
     each pair the reader made to its offset in the source text.
     """
 
-    def __init__(self, module, *, filename=None, positions=None, evaluate=None):
+    def __init__(self, module, *, filename=None, positions=None, evaluate=None, observer=None):
         self.module = module
         self.filename = filename
         self.positions = {} if positions is None else positions
         self.evaluate = evaluate
+        # Only source analysis installs an observer; ordinary compilation
+        # skips event construction and callback dispatch.
+        self.observer = observer
         # The offset of the innermost form with a known position, for errors.
         self.offset = None
         # The ids of the forms being expanded, each inside the one before.
         self.open = set()
 
     # -- Top level ----------------------------------------------------------
+
+    def invoke_macro(self, binding, form, env, *, assignment=False):
+        """Expansion effect boundary; source analysis may restrict this."""
+        return binding.assign(form, env) if assignment else binding.expand(form, env)
+
+    def python_value(self, module, attributes):
+        return _python_value(module, attributes)
+
+    def conditional_declarations(self, clauses):
+        from ocotillo.lang import derived
+
+        return derived.cond_expand_body(clauses, "define-library cond-expand")
+
+    def import_node(self, specs):
+        return ir.Import(tuple(import_spec(spec) for spec in specs))
+
+    def read_include(self, path, fold_case, keep_case):
+        from ocotillo.lang.read import read_source
+
+        return read_source(source_text(path), str(path), fold_case=fold_case,
+                           keep_case=keep_case)
+
+    def syntax_declaration(self, identifier, name, macro, node, parameter):
+        if macro is None:
+            return ir.DefineSyntax(name, transformer=node, parameter=parameter)
+        return ir.DefineSyntax(
+            name, rules=macro.encoded(self.module),
+            identifier=macro.__class__ is IdentifierSyntax, parameter=parameter,
+        )
 
     def toplevel(self, form):
         """Yield the nodes of a top-level form, each to be evaluated before the next.
@@ -1152,8 +1200,6 @@ class Expander:
 
     def _library(self, form):
         """Yield the nodes of `(define-library name declaration ...)`."""
-        from ocotillo.lang import derived
-
         parts = list_items(form.cdr, "define-library")
         if not parts:
             raise SyntaxError("define-library requires a library name")
@@ -1177,7 +1223,7 @@ class Expander:
                     exports.append(spec)
             elif operator == "import":
                 if body:
-                    yield ir.Import(tuple(import_spec(spec) for spec in body))
+                    yield self.import_node(body)
             elif operator == "begin":
                 for item in body:
                     yield from self.toplevel(item)
@@ -1188,7 +1234,7 @@ class Expander:
                 for item in self.include_forms(declaration):
                     yield from declare(item)
             elif operator == "cond-expand":
-                for item in derived.cond_expand_body(body, "define-library cond-expand"):
+                for item in self.conditional_declarations(body):
                     yield from declare(item)
             else:
                 raise SyntaxError(f"unsupported define-library clause: {operator}")
@@ -1220,8 +1266,14 @@ class Expander:
         """What the head of the pair `form` means, if it's syntax."""
         head = form.car
         kind = head.__class__
-        if kind is Symbol or kind is Alias:
-            return self.access(head) or lookup(head, env)
+        if identifier_q(head):
+            binding = self.access(head) or lookup(head, env)
+            if self.observer is not None:
+                if binding.__class__ is Special or binding.__class__ in _MACROS:
+                    self.observer(head, binding, "syntax-use", env)
+                elif binding.__class__ is tuple and binding[0] == "method":
+                    self.observer(head, binding, "reference", env)
+            return binding
         if kind is Special or kind in _MACROS:
             return head
         return None
@@ -1239,9 +1291,7 @@ class Expander:
                 base, *attributes = list_items(identifier.cdr)
                 return ("form", base, attributes)
             return None
-        symbol = identifier
-        while symbol.__class__ is Alias:
-            symbol = symbol.symbol
+        symbol = identifier if type(identifier) is Symbol else root(identifier)
         if symbol.__class__ is not Symbol or "." not in symbol:
             return None
         how = interop(symbol)
@@ -1297,13 +1347,15 @@ class Expander:
                 binding = self.head_binding(form, env)
                 if binding.__class__ not in _MACROS:
                     return form, binding
-            elif kind is Symbol or kind is Alias:
+            elif identifier_q(form):
                 binding = self._keyword(form, env)
                 if binding is None:
                     return form, None
             else:
                 return form, None
-            form = binding.expand(form, env)
+            if self.observer is not None and identifier_q(form):
+                self.observer(form, binding, "syntax-use", env)
+            form = self.invoke_macro(binding, form, env)
 
     def _keyword(self, identifier, env):
         """The macro that `identifier` alone is a use of, or None."""
@@ -1325,7 +1377,7 @@ class Expander:
             binding = binding.current(env)
         return (
             (binding.__class__ is Special or binding.__class__ is SyntaxRules)
-            and identifier.__class__ is Symbol
+            and plain_identifier_q(identifier)
             and _python_name(identifier) in self.module.globals
         )
 
@@ -1361,7 +1413,7 @@ class Expander:
                 if key is not None:
                     open_.discard(key)
             kind = form.__class__
-        if kind is Symbol or kind is Alias:
+        if identifier_q(form):
             return self._reference(form, env, tail, loop)
         if isinstance(form, ir.Node):
             return form
@@ -1382,22 +1434,33 @@ class Expander:
     def _reference(self, identifier, env, tail=False, loop=None):
         how = self.access(identifier)
         if how is not None:
+            if self.observer is not None:
+                self.observer(identifier, how, "reference", env)
             return self._python(identifier, how, env)
         binding = lookup(identifier, env)
         kind = binding.__class__
         if kind is ir.Variable:
             self._check_local_scope(identifier, binding, env)
             binding.references += 1
+            if self.observer is not None:
+                self.observer(identifier, binding, "reference", env)
             return ir.LocalRef(binding)
         if kind is Global:
+            if self.observer is not None:
+                self.observer(identifier, binding, "reference", env)
             return self._global(identifier, binding, env)
         # A syntax keyword where a variable is expected. A module can have a
         # variable of the same name.
         if self._variable_instead(identifier, binding, env):
-            return ir.GlobalRef(_python_name(identifier))
+            name = _python_name(identifier)
+            if self.observer is not None:
+                self.observer(identifier, Global(self.module, name), "reference", env)
+            return ir.GlobalRef(name)
         if kind in _MACROS:
             # The keyword alone is a macro use.
-            return self.expand(binding.expand(identifier, env), env, tail, loop)
+            if self.observer is not None:
+                self.observer(identifier, binding, "syntax-use", env)
+            return self.expand(self.invoke_macro(binding, identifier, env), env, tail, loop)
         raise SyntaxError(f"{source(identifier)}: syntax keyword used as a variable")
 
     def _global(self, identifier, binding, env):
@@ -1448,9 +1511,9 @@ class Expander:
                 arguments = [self.expand(item, env) for item in items[2:]]
                 return ir.MethodCall(target, binding[1], arguments)
             if binding[0] == "python":
-                value = _python_value(binding[1], binding[2])
+                value = self.python_value(binding[1], binding[2])
         elif head.__class__ is ir.PyRef:
-            value = _python_value(head.module, head.attributes)
+            value = self.python_value(head.module, head.attributes)
         elif head.__class__ is Pair and len(items) > 1:
             # ((lambda (x ...) body ...) value ...) binds without a call.
             inner, inner_binding = self.head_expand(head, env)
@@ -1569,6 +1632,8 @@ class Expander:
                         )
                     variable = ir.Variable(root(identifier))
                     frame.bind(identifier, variable)
+                    if self.observer is not None:
+                        self.observer(identifier, variable, "definition", frame)
                     variables.append(variable)
                     items.append((form, variable, value, False, None))
             elif binding is DEFINE_SYNTAX or binding is DEFINE_SYNTAX_PARAMETER:
@@ -1577,6 +1642,8 @@ class Expander:
                 if binding is DEFINE_SYNTAX_PARAMETER:
                     macro = SyntaxParameter(macro.name, macro)
                 frame.define_macro(identifier, macro, spec, True)
+                if self.observer is not None:
+                    self.observer(identifier, macro, "definition", frame)
             else:
                 expressions = True
                 items.append(
@@ -1670,6 +1737,8 @@ class Expander:
                 module.upcoming[name] = remaining - 1
             else:
                 del module.upcoming[name]
+        if self.observer is not None:
+            self.observer(identifier, Global(module, name), "definition", module)
         return name, options
 
     def _syntax_definition(self, form, keyword):
@@ -1733,17 +1802,10 @@ class Expander:
             name = names.rename_keyword(str(identifier))
         macro, node = self._transformer_parts(spec, module, source(identifier))
         parameter = keyword is DEFINE_SYNTAX_PARAMETER
-        if macro is None:
-            return ir.DefineSyntax(name, transformer=node, parameter=parameter)
-        # A template's assignment is made where the macro is used, which can
-        # be in another module. The variable is this module's all the same.
-        module.assigned |= _written_assignments(spec)
-        return ir.DefineSyntax(
-            name,
-            rules=macro.encoded(module),
-            identifier=macro.__class__ is IdentifierSyntax,
-            parameter=parameter,
-        )
+        if macro is not None:
+            # A template's assignment is made where the macro is used.
+            module.assigned |= _written_assignments(spec)
+        return self.syntax_declaration(identifier, name, macro, node, parameter)
 
     # -- Procedures and binding forms ---------------------------------------
 
@@ -1773,6 +1835,8 @@ class Expander:
             raise SyntaxError(f"duplicate binding: {source(identifier)}")
         variable = ir.Variable(root(identifier))
         frame.bind(identifier, variable)
+        if self.observer is not None:
+            self.observer(identifier, variable, "definition", frame)
         return variable
 
     def _bind_keyword(self, identifier, frame):
@@ -1816,8 +1880,6 @@ class Expander:
 
     def include_forms(self, form, fold_case=False):
         """The forms of the files that an `include` form names."""
-        from ocotillo.lang.read import read_source
-
         name = "include-ci" if fold_case else "include"
         paths = list_items(form.cdr, name)
         if not paths:
@@ -1833,9 +1895,7 @@ class Expander:
                 if not self.filename:
                     raise SyntaxError("cannot resolve include without a current source file")
                 path = Path(self.filename).resolve().parent / path
-            forms.extend(
-                read_source(source_text(path), str(path), fold_case=fold_case, keep_case=keep)
-            )
+            forms.extend(self.read_include(path, fold_case, keep))
         return forms
 
 
@@ -1879,14 +1939,14 @@ def written_definitions(forms, found):
 def _written_definitions(forms, found, inside):
     """`written_definitions`, where `inside` has the ids of the `begin`s that `forms` are in."""
     for form in forms:
-        while form.__class__ is Pair and form.car.__class__ is Symbol:
+        while form.__class__ is Pair and plain_identifier_q(form.car):
             head = form.car.name
             rest = form.cdr
             if head == "define" and rest.__class__ is Pair:
                 target = rest.car
                 if target.__class__ is Pair:
                     target = target.car
-                if target.__class__ is Symbol:
+                if plain_identifier_q(target):
                     name = names.rename_keyword(str(target))
                     found[name] = found.get(name, 0) + 1
             elif head == "begin":
@@ -1895,7 +1955,7 @@ def _written_definitions(forms, found, inside):
                 for declaration in _written_items(rest.cdr):
                     if (
                         declaration.__class__ is Pair
-                        and declaration.car.__class__ is Symbol
+                        and plain_identifier_q(declaration.car)
                         and declaration.car.name == "begin"
                     ):
                         _written_definitions_in(declaration, declaration.cdr, found, inside)
@@ -2183,12 +2243,18 @@ def _set(x, form, env, tail, loop):
     if how is None and not identifier_q(target):
         raise SyntaxError(f"set! requires a variable, got {source(target)}")
     if how is not None:
+        if x.observer is not None:
+            x.observer(target, how, "write", env)
         return x._set_python(target, how, x.expand(value, env), env)
     binding = lookup(target, env)
     kind = binding.__class__
     if kind in _MACROS:
         # The keyword of a variable transformer: the macro says what's assigned.
-        return x.expand(binding.assign(form, env), env, tail, loop)
+        if x.observer is not None:
+            x.observer(target, binding, "write", env)
+        return x.expand(x.invoke_macro(binding, form, env, assignment=True), env, tail, loop)
+    if x.observer is not None:
+        x.observer(target, binding, "write", env)
     value = x.expand(value, env)
     if kind is ir.Variable:
         x._check_local_scope(target, binding, env)
@@ -2425,6 +2491,8 @@ def _local_syntax(recursive):
             )
         for binding, (identifier, macro) in zip(bindings, macros):
             frame.define_macro(identifier, macro, binding.cdr.car, recursive)
+            if x.observer is not None:
+                x.observer(identifier, macro, "definition", frame)
         return x.body(list_items(parts.cdr, f"{name} body"), frame, tail, loop)
 
     return handler
@@ -2484,7 +2552,7 @@ def _import(x, form, env, tail, loop):
     specs = list_items(form.cdr, "import")
     if not specs:
         raise SyntaxError("import requires at least one import set")
-    return ir.Import(tuple(import_spec(spec) for spec in specs))
+    return x.import_node(specs)
 
 
 def _define_library(x, form, env, tail, loop):
