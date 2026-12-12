@@ -88,7 +88,7 @@ def build(*, catalog_dir=WEB / "akku", dist=DIST, documentation=True):
     font = WEB / "node_modules" / "@fontsource-variable" / "lexend-deca"
     copyfile(font / "files" / "lexend-deca-latin-wght-normal.woff2", dist / "lexend-deca.woff2")
     copyfile(font / "LICENSE", dist / "lexend-deca-LICENSE.txt")
-    for name in ("favicon.png", "logo.png", "style.css"):
+    for name in ("favicon.png", "logo.png", "social-card.png", "style.css"):
         copyfile(WEB / name, dist / name)
 
     for name in ("repl.js", "demos.js", "worker.js"):
