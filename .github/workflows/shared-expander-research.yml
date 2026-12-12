@@ -10,7 +10,7 @@ permissions:
 jobs:
   probe:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -29,7 +29,30 @@ jobs:
       - name: Analyze real Scheme and Python project dependencies
         run: uv run --locked python research/compiler-analysis/project.py
 
+      - name: Exercise LSP through stdio JSON-RPC
+        run: uv run --locked python research/compiler-analysis/lsp_test.py
+
       - name: Run existing Scheme and Python regression suites (default reader)
         run: make test
         env:
           UV_LOCKED: 'true'
+
+  performance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: a8a1e9e65e590d018bbfcb61619eec816a6d8668
+          path: .baseline
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
+        with:
+          version: latest-known
+          require-checksums: true
+          python-version: '3.12'
+      - name: Compare normal compiler and runtime to release 0.6.2
+        run: uv run --locked python research/compiler-analysis/performance.py --baseline .baseline

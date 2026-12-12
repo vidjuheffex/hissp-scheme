@@ -64,3 +64,18 @@ uv run --locked python -m ocotillo.lang.analysis path/to/main.scm LINE COLUMN
 ```
 
 It accepts `--stdin` for an unsaved document and repeatable `--library-path`. Coordinates are one-based Unicode code points. The JSON reports matching bindings, original definitions and initializer targets, import sites, same-file references and partial-analysis diagnostics. Multiple distinct bindings at one written occurrence are represented explicitly. See `project.py` for end-to-end tests against bundled Futures, Fetch, base libraries, Python source metadata, project library paths, includes, hygienic macros, and no-execution boundaries. No public `ocotillo` subcommand or LSP transport is proposed yet; the JSON interface is experimental and not a stable contract.
+
+
+## LSP prototype
+
+The research branch now accepts `ocotillo lsp` over stdio. With this branch installed in a trusted Python environment (e.g. `uv sync --locked`), the command starts a small editor-independent server. It uses the compiler-backed project analyzer in an isolated Python subprocess per snapshot, not an application execution session. A five-second default wall timeout, source/expansion limits, and a Linux address-space limit bound many pathological inputs; this is not a security sandbox. Completed snapshots are cached (up to four) and invalidated on document changes, save/close notifications, and changes to already examined disk files. Existing Scheme dependency files can have unsaved overlays. Newly created unsaved library files and Python buffer overlays are not yet discovered. Changes to untracked configuration/new dependencies may need a save, watched-file notification, or restart. There is no background analysis, incremental synchronization, cancellation, completion, rename, semantic tokens, or project-wide reference search yet. The server returns UTF-16 LSP locations, hover, definition, implementation, same-document references, and document highlights (including the relevant import set). Unsupported expansion and incomplete prefixes are described in hover; unsolicited diagnostics are not sent.
+
+For an experimental Emacs configuration, install the research checkout in its own environment and use its absolute executable path, so Eglot does not select the released Ocotillo by mistake:
+
+```elisp
+(with-eval-after-load 'eglot
+  (add-to-list 'eglot-server-programs
+               '(scheme-mode . ("/absolute/path/to/checkout/.venv/bin/ocotillo" "lsp"))))
+```
+
+Open a `.scm` or `.sld` buffer in scheme-mode and run `M-x eglot`. The editor can request documentation, definitions and highlights using ordinary LSP. This is a research-only command, not a supported released API. Existing ordinary execution defaults to the regular reader. The separate performance job compares the pinned release commit with this branch on one Linux runner and one CPython interpreter, alternating processes, checking the generated Python and expected workload answers. Compile timing includes loading definitions after bootstrap; runtime timing is a repeated call of each existing workload's `run`. The macro-heavy synthetic compilation and cold base-library cache timings amplify compilation overhead. CI timing is noisy, not an absolute performance guarantee.

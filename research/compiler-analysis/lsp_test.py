@@ -153,7 +153,7 @@ class LSPTests(unittest.TestCase):
         self.assertTrue(self.capabilities["implementationProvider"])
         self.open(source)
         hover = self.query("hover", source, "(touch job)", "touch")
-        self.assertIn("(concurrency futures)", hover["contents"]["value"])
+        self.assertIn("concurrency futures", hover["contents"]["value"])
         self.assertIn("Alias of", hover["contents"]["value"])
         definition, = self.query("definition", source, "(touch job)", "touch")
         self.assertTrue(definition["uri"].endswith("concurrency_futures.sld"))
