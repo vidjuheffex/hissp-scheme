@@ -79,12 +79,17 @@ try {
   assert.match(await transcript.textContent(), /\n"\/scheme\/srfi1\.py"\n$/);
 
   // Fetch must use the same URL profile in the browser build, too.
-  await enter('(import (scheme base) (net fetch))\n(request-url (make-request "HTTPS://EXAMPLE.test/a/../caf%C3%A9?"))');
-  assert.match(await transcript.textContent(), /\n"https:\/\/example\.test\/caf%C3%A9\?"\n$/);
+  await enter('(import (scheme base) (net fetch))\n(request-url (make-request "HTTPS://FAß.example:443/a/../caf%C3%A9/%FF%GG?#fragment"))');
+  assert.match(await transcript.textContent(), /\n"https:\/\/xn--fa-hia\.example\/caf%C3%A9\/%FF%GG\?#fragment"\n$/);
   const fetchURL = new URL("index.html", page.url()).href;
   await enter('(let ((r (fetch ' + JSON.stringify(fetchURL) + '))) (and (response-ok? r) (> (string-length (response-text r)) 0)))');
   assert.match(await transcript.textContent(), /\n#t\n$/);
-  console.log("Browser Fetch URL profile and same-origin request passed.");
+  const exactFetchURL = fetchURL + "?raw=%2f%GG";
+  const exactRequest = page.waitForRequest(request => request.url().startsWith(fetchURL + "?raw="));
+  await enter('(let ((r (fetch ' + JSON.stringify(exactFetchURL) + '))) (and (response-ok? r) (> (string-length (response-text r)) 0)))');
+  assert.match(await transcript.textContent(), /\n#t\n$/);
+  assert.equal((await exactRequest).url(), exactFetchURL);
+  console.log("Browser Fetch URL profile and same-origin requests passed.");
 
   const releaseChain = `class Node:
     __slots__ = ("next",)

@@ -145,9 +145,9 @@ def main():
         check(run("ocotillo", identifiers) == "https://example.org/c", "installed SRFI 275")
         fetch_url = write("plain/fetch-url.scm", """
 (import (scheme base) (scheme write) (net fetch))
-(display (request-url (make-request "HTTPS://EXAMPLE.test/a/../caf%C3%A9?")))
+(display (request-url (make-request "HTTPS://FAß.example:443/a/../caf%C3%A9/%FF%GG?#fragment")))
 """)
-        check(run("ocotillo", fetch_url) == "https://example.test/caf%C3%A9?", "installed Fetch URL profile")
+        check(run("ocotillo", fetch_url) == "https://xn--fa-hia.example/caf%C3%A9/%FF%GG?#fragment", "installed Fetch URL profile")
         first = compiled(home)
         check(
             {Path(name).name for name in first} >= {"greeting.py", "words.py", "scheme_base.py"},

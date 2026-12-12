@@ -13,9 +13,10 @@ as the comparison baseline.
 (define (save-score url score)
   (let ((out (open-output-string)))
     (json-write (list (cons 'score score)) out)
-    (let ((r (fetch (make-request url "POST"
-                     '(("content-type" . "application/json"))
-                     (get-output-string out)))))
+    (let ((r (fetch url
+                `((method . "POST")
+                  (headers . (("content-type" . "application/json")))
+                  (body . ,(get-output-string out))))))
       (if (response-ok? r)
           (response-json r)
           (error "Score upload failed" (response-status r) (response-text r))))))
@@ -26,7 +27,7 @@ as the comparison baseline.
 
 ## Requests and responses
 
-- `(fetch url-or-request [signal])` takes an absolute HTTP(S) URL string or a request
+- `(fetch url-or-request [options])` takes an absolute HTTP(S) URL string or a request
   record. It returns a response record as soon as the final headers arrive.
   Requests default to GET. HTTP statuses, including 404 and 500, are available
   through `response-status`. `response-ok?` recognizes statuses 200 through 299.
@@ -36,19 +37,19 @@ as the comparison baseline.
   names and support for repeated fields. Fetched response headers are
   immutable. Request bodies accept UTF-8 strings, bytevectors, form data, or binary
   input ports. GET and HEAD reject a supplied body.
-- `(make-request url [method [headers [body [signal]]]])` accepts a method
-  string, a headers record or list of dotted string pairs, a body, and an
-  abort signal. Use `#f` for an absent body or signal. The request copies
-  the headers and snapshots bytevectors and form data. A string body gets
-  a default Content-Type of `text/plain;charset=UTF-8`. A binary
-  upload port is single-use and the caller owns its lifetime. The transport
-  sets Host, Content-Length and Transfer-Encoding.
+- `(make-request url [options])` accepts the same options association list
+  as `fetch`, but constructs a request without sending it. Unknown and
+  duplicate options are errors. The request copies headers and snapshots
+  bytevectors and form data. A string body gets a default Content-Type of
+  `text/plain;charset=UTF-8`. The caller retains ownership of binary upload
+  ports. The transport sets Host, Content-Length and Transfer-Encoding.
 - Use `request?`, `request-url`, `request-method`, and `request-headers` to
   inspect requests. Responses provide `response?`, `response-url`,
   `response-redirected?`, `response-status-text`, and `response-headers`.
 - `make-headers` accepts an optional association list. `headers-ref` returns
   the combined field value or `#f` when absent. `headers-values` returns
-  each value separately. `headers->alist` preserves repeated fields.
+  each value separately. `headers-contains?` tests for presence, even when
+  the value is empty. `headers->alist` preserves repeated fields.
   Use `headers?`, `headers-set!`, `headers-append!`, and `headers-delete!`
   to inspect the type or edit request headers.
 - Follow redirects by default, up to 20 hops. Support a configurable limit,
@@ -66,41 +67,55 @@ as the comparison baseline.
   The browser enforces CORS, sends its own Accept-Encoding, and follows
   redirects before the response is seen, so the redirect limit, error mode
   and manual mode have no effect there. On the page's main thread the
-  request blocks until the whole body has arrived. A request with an abort
-  signal has not been tried there.
+  request blocks until the whole body has arrived. Live cancellation and
+  nonzero timed signals are not supported by this browser adapter.
+
+## Request options
+
+Both constructors take a proper association list with symbol keys.
+
+| Option | Value | Default |
+| --- | --- | --- |
+| `method` | HTTP method string | `"GET"` |
+| `headers` | Headers record or alist | Empty headers |
+| `body` | String, bytevector, form data, binary input port, or `#f` | `#f` |
+| `signal` | Abort signal or `#f` | `#f` |
+| `redirect` | `'follow`, `'manual`, `'error` | `(fetch-redirect-mode)` |
+| `redirect-limit` | Nonnegative exact integer | `(fetch-redirect-limit)` |
+| `max-response-bytes` | Nonnegative exact integer or `#f` | `(fetch-max-response-bytes)` |
+
+Per-call options override stored request options, which override dynamic
+parameter defaults at fetch time. Headers and bodies are replaced rather
+than merged. An inherited body retains its one-shot state; replacing it
+does not consume the original. The original request's metadata is unchanged.
 
 ## URL syntax and origins
 
-Fetch uses the same RFC 3986/3987 parser and relative-reference resolution as
-[SRFI 275](https://srfi.schemers.org/srfi-275/). The public API still takes URL
-strings; a request snapshots an immutable parsed target. The original request,
-redirects, response URL metadata, connection host and port, and credential
-forwarding use that target rather than independently parsing a URL in urllib3.
+Fetch follows the [WHATWG URL Standard, December 8, 2026 revision](https://github.com/whatwg/url/blob/a08ef586d5425254f5555838ab91ef80445b5843/url.bs)
+for parsing, serialization, international hostnames, origins and relative
+redirect references. It uses the pure-Python `pywhatwgurl` parser.
 
-The HTTP profile requires an absolute HTTP or HTTPS identifier with a
-nonempty DNS or IP host, no userinfo (including empty userinfo), and, if
-specified, a port from 1 through 65535. It rejects malformed UTF-8 percent
-escapes, raw spaces, controls, backslashes, IPvFuture and IPv6 zone identifiers,
-and ambiguous legacy IPv4 spellings. DNS host labels use ASCII letters,
-digits and hyphens; international DNS names may be provided as ASCII IDNA
-A-labels, or as Unicode labels that round-trip through Python's standard
-IDNA codec without a lossy mapping (e.g. use an explicit A-label for a name
-containing sharp s). Host percent escapes are decoded only within the host
-component and validated as hostname characters, never reparsed as authority
-delimiters. No new runtime dependency is required.
+Initial requests require a URL parseable without a base, with an HTTP or
+HTTPS scheme and no nonempty username or password. A validation error
+that WHATWG treats as recoverable is not a parse failure. Legacy IPv4
+spellings are canonicalized, spaces in paths are escaped, and already
+escaped octets need not represent UTF-8. Encoded dot segments participate
+in path normalization. IDNA hostnames are converted according to WHATWG URL.
+Default ports are omitted; port zero is preserved in metadata but fails
+when attempting a network request.
 
-Scheme and DNS host case are canonicalized; IPv6 literals use their compressed
-spelling. Unicode path and query characters are UTF-8 escaped. Literal dot
-segments are removed, but percent-encoded unreserved characters, escaped
-delimiters, repeated slashes, and an explicitly empty query are retained.
-Fragments are discarded. An empty path sends /, even if the URL string has
-no trailing slash. Explicit default ports remain in the URL string but
-compare equal to omitted default ports for origin checks. Origin changes
-strip Authorization, Cookie and Proxy-Authorization.
+`request-url` includes the serialized fragment. The request target and
+`response-url` exclude it. An empty path is serialized as `/`; an
+explicit empty query remains distinguishable from an absent query.
+Redirects inherit fragments as specified by Fetch. Origins compare
+the canonical scheme, host and effective port. Cross-origin redirects
+remove Authorization, Cookie and Proxy-Authorization.
 
-This is a strict RFC-based server-side profile, not the WHATWG URL parser's
-error-recovery or form-encoding rules. In the browser, the page still controls
-the actual network request, URL handling, and redirects as described above.
+The immutable parsed HTTP target is the single source for URL metadata,
+origin checks, and connection selection. Pooled connections are used only
+when urllib3's encoding step leaves the serialized request target unchanged;
+otherwise a direct connection avoids its additional normalization.
+Browser networking remains subject to the page's restrictions described above.
 
 ## Consuming a body
 
@@ -144,7 +159,8 @@ a Fetch error. [Fetch body cloning](https://fetch.spec.whatwg.org/#concept-body-
 
 (define controller (make-abort-controller))
 (define download
-  (future (response-text (fetch level-url (abort-controller-signal controller)))))
+  (future
+    (response-text (fetch level-url `((signal . ,(abort-controller-signal controller)))))))
 
 ;; When the player leaves the loading screen:
 (abort! controller)
@@ -155,12 +171,35 @@ A signal can govern several requests, their redirects, and their cloned
 responses. `abort!` is idempotent and wakes blocked HTTP readers, including
 ones waiting for response headers. Aborting during DNS or TLS setup releases
 the caller while the connector finishes and closes. Signalled requests use
-a dedicated connection with a 30-second socket timeout during setup. Caller-owned upload
-ports govern their own blocking reads. An abort error also satisfies
-`fetch-error?`. Use `abort-controller?`, `abort-signal?`, and
+a dedicated connection; neither signalled nor ordinary native requests
+impose a separate fixed connection deadline. Caller-owned upload ports govern
+their own blocking reads. An abort error also satisfies `fetch-error?`. Use `abort-controller?`, `abort-signal?`, and
 `abort-signal-aborted?` to inspect these objects. `request-signal` returns
 the attached signal or `#f`. An explicit signal passed to `fetch` applies
 to that call.
+
+`(abort-signal-timeout seconds)` creates a deadline using monotonic elapsed
+time. Fractional nonnegative seconds are allowed, and zero returns an
+already-aborted signal. The deadline begins at signal creation, covers
+redirects and body consumption, and raises a condition satisfying
+`timeout-error?`, `abort-error?` and `fetch-error?`.
+
+```scheme
+(define controller (make-abort-controller))
+(define signal
+  (abort-signal-any
+    (list (abort-controller-signal controller)
+          (abort-signal-timeout 5))))
+
+(guard (e ((timeout-error? e) 'timed-out)
+          ((abort-error? e) 'cancelled))
+  (response-json (fetch url `((signal . ,signal)))))
+```
+
+`abort-signal-any` combines a proper list of signals. The first abort
+determines the cause; if several are already aborted, the first in list
+order wins. Cancelling one does not cancel the other inputs. An empty
+list produces a signal that never aborts.
 
 ## Form data
 
@@ -168,31 +207,39 @@ to that call.
 (define form (make-form-data))
 (form-data-append! form "level" "four")
 (form-data-append! form "asset" (make-form-file "tiles.bin" tile-bytes))
-(define uploaded (fetch (make-request upload-url "POST" '() form)))
+(define uploaded (fetch upload-url `((method . "POST") (body . ,form))))
 ```
 
 Pass a form as the request body to generate a multipart Content-Type with
-its matching boundary. `form-data-append!` preserves duplicate names.
+its matching boundary. Do not supply a Content-Type header with a form-data
+body or change the generated header before sending the request.
+`form-data-append!` preserves duplicate names.
 `form-data-set!` replaces all entries for a name at its first position,
 and `form-data-delete!` removes them. `form-data-ref` returns the first
 value or `#f`. `form-data-values` returns all values for a name and
 `form-data->alist` returns all entries in order.
 
 `(make-form-file filename bytevector [media-type])` snapshots the bytes.
-Its media type defaults to `application/octet-stream`. Read files with
+Its media type defaults to `application/octet-stream`; a supplied media type
+must have valid HTTP syntax and printable ASCII characters. Read files with
 `form-file-name`, `form-file-type`, and `form-file-bytevector`. Use
 `form-file?` and `form-data?` to distinguish these values.
 
 `response-form-data` and `request-form-data` consume the body and use its
 Content-Type to parse multipart or URL-encoded forms. Text fields decode
-as UTF-8. File fields preserve their bytes.
+as UTF-8. File fields preserve their bytes. Generated boundaries are checked against
+the parts. As with HTML multipart encoding, literal percent sequences
+`%22`, `%0D` and `%0A` in names and filenames are ambiguous with
+escaped quotes and line endings. The decoder interprets these as escapes;
+use manually encoded bytes when exact handling of such names is needed.
 
 ## Transport and concurrency
 
 The adapter uses urllib3 with TLS certificate verification, streaming
 gzip/deflate decoding, and explicit handling of redirects and connection
-cleanup. Pooled and abortable connections are selected from SRFI 275-backed
-HTTP targets, with the validated origin-form request target supplied directly. Three Scheme parameters apply to each new fetch:
+cleanup. Connections are selected from immutable WHATWG HTTP targets,
+without silently rewriting their origin-form request target. Three Scheme
+parameters apply to each new fetch:
 
 | Parameter | Default | Values |
 | --- | --- | --- |
@@ -201,7 +248,12 @@ HTTP targets, with the validated origin-form request target supplied directly. T
 | `fetch-max-response-bytes` | `#f` | Nonnegative integer, or `#f` for unlimited |
 
 The response captures the byte limit at fetch time. Both direct port reads
-and whole-body helpers count bytes after decompression.
+and whole-body helpers count bytes after decompression. Native transport
+decodes gzip (including concatenated members) and zlib-wrapped deflate,
+including supported coding chains; an unsupported chain remains encoded.
+Malformed or incomplete compressed streams raise a Fetch error. Received
+Content-Length and Content-Encoding headers are not rewritten. Interim
+HTTP statuses are skipped, and protocol upgrades are unsupported.
 
 ```scheme
 (define (download-asset url max-bytes)

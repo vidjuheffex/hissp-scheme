@@ -3,9 +3,20 @@ revision = 3
 requires-python = ">=3.12, <3.15"
 
 [[package]]
+name = "idna"
+version = "3.22"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/f4/93/83426e4c44739bb1a111a50d9bbb4a6153da9626b0a662a5abf646d95a02/idna-3.22.tar.gz", hash = "sha256:136575f565152762663bf6bd8c7f11b78fc2e31c9b7bc2305c5a7bc61b7788ed", size = 227462, upload-time = "2026-12-10T23:00:32.737868Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/30/a7/caf58945e4b58d65a2e1600a58874c054186ed409c4ea39de423a0862dcb/idna-3.22-py3-none-any.whl", hash = "sha256:31a31af1332d71003834bba75d6ace36b5c68932a27e803d745d3fb0e78988e4", size = 70668, upload-time = "2026-12-10T23:00:31.536272Z" },
+]
+
+[[package]]
 name = "ocotillo-scheme"
 source = { editable = "." }
 dependencies = [
+    { name = "idna" },
+    { name = "pywhatwgurl" },
     { name = "urllib3" },
 ]
 
@@ -15,10 +26,26 @@ dev = [
 ]
 
 [package.metadata]
-requires-dist = [{ name = "urllib3", specifier = ">=2.6.3,<3" }]
+requires-dist = [
+    { name = "idna", specifier = ">=3.22,<4" },
+    { name = "pywhatwgurl", specifier = "==0.1.2" },
+    { name = "urllib3", specifier = ">=2.6.3,<3" },
+]
 
 [package.metadata.requires-dev]
 dev = [{ name = "ruff", specifier = ">=0.15.12" }]
+
+[[package]]
+name = "pywhatwgurl"
+version = "0.1.2"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "idna" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/99/4e/7f49c07dc3975cbc575d8318e746f8d727b27af22646d469d683915541c3/pywhatwgurl-0.1.2.tar.gz", hash = "sha256:762078828fd7df601b5fcc03800080f6b5d8f88e797e9bb210636d46e929a672" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/7a/88/1bf5fa63fa9f2e69946ed47a786f78e2f446b279d84492ba431386c4af51/pywhatwgurl-0.1.2-py3-none-any.whl", hash = "sha256:13f50da9fe2ea7317ae9a18473badbcfe9eb7048214534168cbaf29a0cbc53b3" },
+]
 
 [[package]]
 name = "ruff"

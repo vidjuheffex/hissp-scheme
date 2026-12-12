@@ -17,6 +17,14 @@ minor number and anything else raises the patch number.
 
 ### Added
 
+- Complete the server-side Fetch streaming contract: non-consuming readiness,
+  interim response handling, bounded gzip/deflate decoding, and validation of
+  multipart media types and boundaries. Add a standalone portable test suite.
+
+- Add Fetch deadline and combined cancellation signals
+  (`abort-signal-timeout`, `abort-signal-any`, `timeout-error?`).
+  Preserve cancellation causes across redirects, clones and body reads.
+
 - Implement SRFI 275 URI, IRI, path, normalization and utility libraries,
   with persistent updates, strict UTF-8 percent encoding and RFC 3986/3987
   parsing and resolution.
@@ -37,10 +45,16 @@ minor number and anything else raises the patch number.
 
 ### Changed
 
-- Use SRFI 275 for Fetch URL parsing, redirect resolution and origin checks,
-  and pass the same validated HTTP target to pooled and abortable transports.
-  **Breaking:** reject malformed URLs previously repaired by urllib3, legacy
-  numeric host spellings, invalid HTTP ports and non-DNS reg-names.
+- **Breaking:** `fetch` and `make-request` now accept a single optional
+  association list of named options rather than positional options.
+  Requests retain explicit configuration; per-call options take precedence.
+  Add `headers-contains?` and enforce the generated multipart Content-Type.
+
+- Use WHATWG URL for Fetch parsing, serialization, redirect resolution and
+  origin checks. Preserve the canonical request target across native transports.
+  **Breaking:** request URLs follow WHATWG serialization, including fragments,
+  omitted default ports, numeric IPv4 and encoded dot-segment normalization.
+  Public SRFI 275 behavior is unchanged.
 
 - Restore the ordinary `**` keyword in SRFI 177. **Breaking:** replace
   `(call/kw proc arg ... (** options))` with

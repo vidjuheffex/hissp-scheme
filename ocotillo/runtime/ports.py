@@ -348,6 +348,9 @@ def set_port_position(port, position):
 def _read(port, size):
     """Read exactly up to `size` items, consuming pushed-back data first."""
 
+    check_read = getattr(port, "_scheme_check_read", None)
+    if check_read is not None:
+        check_read()
     data = _take_pending(port, size)
     if data is None:
         return port.read(size)
@@ -361,6 +364,9 @@ def _read(port, size):
 def _ready(port):
     if _pending_data(port) or isinstance(port, _MEMORY_PORTS):
         return True
+    ready = getattr(port, "_scheme_ready", None)
+    if ready is not None:
+        return ready()
     try:
         readable, _, _ = select.select([port], [], [], 0)
     except (OSError, TypeError, ValueError, io.UnsupportedOperation):

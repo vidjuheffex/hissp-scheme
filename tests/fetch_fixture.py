@@ -1,6 +1,7 @@
 """Loopback HTTP origins for the Scheme Fetch suite."""
 
 import gzip
+import zlib
 import threading
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -61,6 +62,36 @@ class _Handler(BaseHTTPRequestHandler):
                 data = path.removeprefix("/together/").encode()
             except threading.BrokenBarrierError:
                 status, data = 503, b"requests did not overlap"
+        elif path == "/informational":
+            self.wfile.write(b"HTTP/1.1 100 Continue\r\n\r\n"
+                             b"HTTP/1.1 103 Early Hints\r\nLink: </a>\r\n\r\n"
+                             b"HTTP/1.1 102 Processing\r\n\r\n")
+            data = b"final"
+        elif path == "/upgrade":
+            self.wfile.write(b"HTTP/1.1 101 Switching Protocols\r\n"
+                             b"Connection: Upgrade\r\nUpgrade: example\r\n\r\n")
+            self.close_connection = True
+            return
+        elif path == "/deflate":
+            headers, data = [("Content-Encoding", "deflate")], zlib.compress(b"abc" * 1000)
+        elif path == "/stacked":
+            headers = [("Content-Encoding", "gzip, deflate")]
+            data = zlib.compress(gzip.compress(b"abc" * 1000))
+        elif path == "/unsupported-coding":
+            headers = [("Content-Encoding", "gzip, future-coding")]
+            data = b"encoded unchanged"
+        elif path == "/gzip-members":
+            headers = [("Content-Encoding", "gzip")]
+            data = gzip.compress(b"a" * 100000) + gzip.compress(b"b" * 100000)
+        elif path == "/truncated-gzip":
+            headers = [("Content-Encoding", "gzip")]
+            data = gzip.compress(b"abc" * 1000)[:-6]
+        elif path == "/truncated-deflate":
+            headers = [("Content-Encoding", "deflate")]
+            data = zlib.compress(b"abc" * 1000)[:-2]
+        elif path == "/deflate-trailing":
+            headers = [("Content-Encoding", "deflate")]
+            data = zlib.compress(b"abc") + b"trailing"
         elif path in ("/gzip", "/broken-gzip"):
             headers = [("Content-Encoding", "gzip")]
             data = gzip.compress(b"abc" * 1000) if path == "/gzip" else b"invalid gzip"
@@ -72,6 +103,8 @@ class _Handler(BaseHTTPRequestHandler):
                 ("X-Type", self.headers.get("Content-Type", "")),
                 ("X-Auth", self.headers.get("Authorization", "")),
                 ("X-Cookie", self.headers.get("Cookie", "")),
+                ("X-Proxy-Auth", self.headers.get("Proxy-Authorization", "")),
+                ("X-Accept-Encoding", self.headers.get("Accept-Encoding", "")),
             ]
         elif path == "/cross":
             status, headers = 302, [("Location", self.server.other_origin + "/echo")]
@@ -86,7 +119,7 @@ class _Handler(BaseHTTPRequestHandler):
         elif path == "/query-redirect?" or path.startswith("/target"):
             data = self.requestline.split()[1].encode("ascii")
         elif path == "/bad-redirect":
-            status, headers = 302, [("Location", "http:relative")]
+            status, headers = 302, [("Location", "http://[v1.a]/")]
         elif path.startswith("/r/"):
             status, headers = int(path[3:]), [("Location", "../echo")]
         elif path == "/loop":
@@ -127,20 +160,24 @@ class _Handler(BaseHTTPRequestHandler):
 
 
 @contextmanager
-def _origin():
+def _origin(tls=None):
     with ThreadingHTTPServer(("127.0.0.1", 0), _Handler) as server:
+        if tls is not None:
+            server.socket = tls.wrap_socket(server.socket, server_side=True)
+        scheme = "https" if tls is not None else "http"
         thread = threading.Thread(
             target=server.serve_forever, kwargs={"poll_interval": 0.02}
         )
         thread.start()
         try:
-            yield server, f"http://127.0.0.1:{server.server_port}"
+            yield server, f"{scheme}://127.0.0.1:{server.server_port}"
         finally:
             server.shutdown()
             thread.join()
 
 
-def call_with_fetch_server(proc):
+@contextmanager
+def fetch_server():
     with _origin() as (server, url), _origin() as (_, other_url):
         server.other_origin = other_url
         server.release_body = threading.Event()
@@ -154,8 +191,24 @@ def call_with_fetch_server(proc):
             return server.gates[path][0].wait(5)
 
         try:
-            return proc(url, server.release_body.set, wait_for_request)
+            yield url, server.release_body.set, wait_for_request
         finally:
             server.release_body.set()
             for _, release in server.gates.values():
                 release.set()
+
+
+def call_with_fetch_server(proc):
+    with fetch_server() as args:
+        return proc(*args)
+
+
+if __name__ == "__main__":
+    # Standalone fixture service for any Scheme implementing the draft.
+    with fetch_server() as (origin, release_body, _):
+        release_body()
+        print(origin, flush=True)
+        try:
+            threading.Event().wait()
+        except KeyboardInterrupt:
+            pass

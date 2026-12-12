@@ -6,11 +6,13 @@ import io
 import re
 import sys
 from contextlib import ExitStack
+from http.client import HTTPException
 
 import urllib3
+from urllib3.util.url import _encode_target
 from ocotillo.runtime.pairs import Pair, list_to_py, py_to_list
 
-from ocotillo.runtime import fetch_abort, fetch_form, ports
+from ocotillo.runtime import fetch_abort, fetch_form, fetch_http, ports
 from ocotillo.runtime.fetch_body import BodyPort, FetchError
 from ocotillo.runtime.fetch_url import (
     http_url_string as http_url_string,
@@ -26,7 +28,7 @@ from ocotillo.runtime.srfi180_runtime import (
 from ocotillo.runtime.text import string_q
 from ocotillo.runtime.symbols import Symbol, string_to_symbol
 
-_pool = urllib3.PoolManager()
+_pool = fetch_http.pool_manager()
 _TOKEN = re.compile(r"[!#$%&'*+.^_~|\x60a-zA-Z0-9-]+")
 _REDIRECTS = {301, 302, 303, 307, 308}
 _BODY_HEADERS = (
@@ -58,6 +60,14 @@ redirect_limit = Parameter(20, _nonnegative)
 max_response_bytes = Parameter(
     False, lambda n: False if n is False else _nonnegative(n)
 )
+
+    
+def validate_configuration(key, value):
+    if key.name == "redirect":
+        return _redirect_mode(value)
+    if key.name == "max-response-bytes" and value is False:
+        return False
+    return _nonnegative(value)
 
 
 def _header_name(name):
@@ -99,6 +109,10 @@ def header_ref(fields, name):
     return fields.get(_header_name(name), False)
 
 
+def header_contains(fields, name):
+    return _header_name(name) in fields
+
+
 def header_values(fields, name):
     return py_to_list(fields.getlist(_header_name(name)))
 
@@ -124,9 +138,12 @@ def payload(method, body, fields):
         return False
     if method in ("GET", "HEAD"):
         raise ValueError(f"{method} requests cannot have a body")
+    mime = None
     if isinstance(body, fetch_form.FormData):
+        if "content-type" in fields:
+            raise ValueError("form-data generates its own Content-Type")
         data, mime = body.encode()
-        fields.setdefault("content-type", mime)
+        fields["content-type"] = mime
     elif string_q(body):
         fields.setdefault("content-type", "text/plain;charset=UTF-8")
         data = body.encode("utf-8")
@@ -134,33 +151,38 @@ def payload(method, body, fields):
         data = bytes(body)
     elif ports.binary_port_q(body) and ports.input_port_open_q(body):
         # The caller owns the upload port, including its Scheme peek buffer.
-        return BodyPort.open(lambda n: ports._read(body, n), lambda: None)
+        return BodyPort.open(lambda n: ports._read(body, n), lambda: None,
+                             ready=lambda: isinstance(body, io.BytesIO) or sys.platform == "emscripten")
     else:
         raise TypeError(
             "expected a string, bytevector, form data, or open binary input port"
         )
     stream = io.BytesIO(data)
-    return BodyPort.open(stream.read, stream.close, replay=data)
+    return BodyPort.open(stream.read, stream.close, replay=data, multipart_type=mime)
+
+
+def validate_payload(method, body, fields):
+    if body is False:
+        return
+    if method in ("GET", "HEAD"):
+        raise ValueError(f"{method} requests cannot have a body")
+    if body.multipart_type is not None:
+        if fields.getlist("content-type") != [body.multipart_type]:
+            raise ValueError("form-data Content-Type must match the generated boundary")
 
 
 def _response_port(raw, resources, limit, signal):
     remaining = limit
 
-    read_some = raw.read1
+    read_some = fetch_http.body_reader(raw)
 
     def read(size):
-        nonlocal remaining, read_some
+        nonlocal remaining
         if remaining is not False:
             size = min(size, remaining + 1)
         try:
-            try:
-                data = read_some(size, decode_content=True)
-            except NotImplementedError:
-                # urllib3's response in a browser (Emscripten) has no read1.
-                # The browser has the whole body by then, so read won't wait.
-                read_some = raw.read
-                data = read_some(size, decode_content=True)
-        except (urllib3.exceptions.HTTPError, OSError) as error:
+            data = read_some(size)
+        except (HTTPException, urllib3.exceptions.HTTPError, OSError, FetchError) as error:
             if signal is not None:
                 signal.check()
             raise FetchError(f"could not read response body: {error}") from error
@@ -172,13 +194,16 @@ def _response_port(raw, resources, limit, signal):
             remaining -= len(data)
         return data
 
-    port = BodyPort.open(read, resources.close, signal=signal)
+    port = BodyPort.open(read, resources.close, signal=signal,
+                         ready=lambda: sys.platform == "emscripten",
+                         interrupt=lambda: fetch_http.interrupt_response(raw))
     if signal is not None:
         signal.track(port.source)
     return port
 
 
-def send(url, method, fields, body, signal, received):
+def send(url, method, fields, body, signal, received,
+         redirect=None, hops=None, size=None):
     """Fetch headers and transfer ownership of the final connection to its body."""
     fields = fields.copy()
     for name in ("host", "content-length", "transfer-encoding"):
@@ -191,9 +216,9 @@ def send(url, method, fields, body, signal, received):
             "accept-encoding", "identity" if "range" in fields else "gzip, deflate"
         )
     mode, limit, size_limit = (
-        redirect_mode().name,
-        redirect_limit(),
-        max_response_bytes(),
+        (redirect_mode() if redirect is None else _redirect_mode(redirect)).name,
+        redirect_limit() if hops is None else _nonnegative(hops),
+        max_response_bytes() if size is None else size,
     )
     signal = None if signal is False else signal
     if signal is not None:
@@ -206,41 +231,61 @@ def send(url, method, fields, body, signal, received):
             streamed = not isinstance(upload, bytes)
         redirects = 0
         while True:
+            # Port zero is valid URL metadata, but never substitute a default port.
+            if url.port == 0:
+                raise FetchError("cannot connect to HTTP port zero")
             with ExitStack() as transport:
                 if signal is None:
                     try:
-                        pool = _pool.connection_from_host(
-                            url.host, port=url.port, scheme=url.scheme
-                        )
-                        raw = pool.urlopen(
-                            method,
-                            url.request_target,
-                            body=upload,
-                            headers=fields,
-                            redirect=False,
-                            retries=False,
-                            preload_content=False,
-                        )
-                    except (urllib3.exceptions.HTTPError, OSError) as error:
+                        # The pool API rewrites some valid WHATWG targets.
+                        # Retain pooling only when its encoding step is a no-op.
+                        if _encode_target(url.request_target) == url.request_target:
+                            pool = _pool.connection_from_host(
+                                url.host, port=url.port, scheme=url.scheme
+                            )
+                            raw = pool.urlopen(
+                                method,
+                                url.request_target,
+                                body=upload,
+                                headers=fields,
+                                redirect=False,
+                                retries=False,
+                                preload_content=False,
+                            )
+                            transport.callback(raw.release_conn)
+                        else:
+                            # Use the same lower-level connection API as cancellation.
+                            cls = fetch_http.connection_class(url.scheme)
+                            connection = cls(url.connection_host, url.port, timeout=None)
+                            transport.callback(connection.close)
+                            # urllib3 injects its browser connection classes in Pyodide.
+                            target = (url.response_url if sys.platform == "emscripten"
+                                      else url.request_target)
+                            connection.request(
+                                method, target, upload, fields, preload_content=False
+                            )
+                            raw = connection.getresponse()
+                    except (HTTPException, urllib3.exceptions.HTTPError, OSError) as error:
                         raise FetchError(f"request failed: {error}") from error
-                    transport.callback(raw.release_conn)
                     transport.callback(raw.close)
                 else:
                     raw = fetch_abort.open_response(
                         transport, signal, method, url, fields, upload
                     )
+                if not 200 <= raw.status <= 599:
+                    raise FetchError(f"unsupported final HTTP status {raw.status}")
                 locations = raw.headers.getlist("location")
                 if raw.status in _REDIRECTS and mode == "error":
                     raise FetchError("redirect disallowed by fetch-redirect-mode")
                 if raw.status not in _REDIRECTS or mode == "manual" or not locations:
                     port = False
-                    if method != "HEAD" and raw.status not in (101, 103, 204, 205, 304):
+                    if method != "HEAD" and raw.status not in (204, 205, 304):
                         port = _response_port(
                             raw, transport.pop_all(), size_limit, signal
                         )
                         transport.callback(port.close)
                     response = received(
-                        url.url, raw.status, raw.reason, redirects > 0, raw.headers, port
+                        url.response_url, raw.status, raw.reason or "", redirects > 0, raw.headers, port
                     )
                     if port is not False:
                         transport.pop_all()  # The Scheme response now owns the port.
@@ -276,7 +321,11 @@ def clone_body(port):
 
 
 def body_form(port, fields):
-    return fetch_form.decode_form(body_bytevector(port), fields.get("content-type"))
+    data = body_bytevector(port)
+    try:
+        return fetch_form.decode_form(data, fields.getlist("content-type"))
+    except (TypeError, ValueError) as error:
+        raise FetchError(f"invalid form body: {error}") from error
 
 
 def body_used(port):
