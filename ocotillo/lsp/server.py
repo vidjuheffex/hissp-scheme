@@ -222,14 +222,15 @@ class Server:
                       "method": "textDocument/publishDiagnostics", "params": params})
         self.published[uri] = params
 
-    def refresh_diagnostics(self, path):
+    def refresh_diagnostics(self, path, snapshot=None):
         if not self.publish_diagnostics or self.outgoing is None:
             return
         doc = self.documents.get(path)
         if doc is None:
             return
         try:
-            snapshot = self.snapshot(path)
+            if snapshot is None:
+                snapshot = self.snapshot(path)
         except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as error:
             # An unavailable analyzer is not a compiler error. Clear stale
             # diagnostics, log the actual failure, and retain the server.
@@ -410,7 +411,7 @@ class Server:
                 return self.completion(path, position)
             snapshot = self.snapshot(path)
             if self.publish_diagnostics:
-                self.refresh_diagnostics(path)
+                self.refresh_diagnostics(path, snapshot)
             return snapshot.query(method.split("/")[-1], uri, position, params)
         raise RPCError(-32601, f"method not supported: {method}")
 

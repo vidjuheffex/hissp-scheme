@@ -334,9 +334,9 @@ class ProjectAnalysis:
                 complete = False
                 openings = reader.recovered_lists
                 offset = openings[0]
+                noun = "parenthesis" if len(openings) == 1 else "parentheses"
                 self.diagnose(str(path),
-                              f"Unclosed list: missing {len(openings)} closing parenthesis"
-                              + ("." if len(openings) == 1 else "es."),
+                              f"Unclosed list: missing {len(openings)} closing {noun}.",
                               source.span(offset, offset + 1),
                               code="incomplete-input")
             forms, positions, ranges = tuple(forms), dict(reader.positions), dict(reader.ranges)
@@ -618,10 +618,12 @@ class ProjectAnalysis:
         env = ModuleEnv.of(vars(self.entry))
         result = []
         seen = set()
-        for event in sorted(self.occurrences, key=lambda e: (e.span.start, e.name)):
+        file = str(self.path)
+        candidates = (event for event in self.occurrences
+                      if event.span.file == file and event.role in ("reference", "write"))
+        for event in sorted(candidates, key=lambda e: (e.span.start, e.name)):
             key = event.key
-            if (event.span.file != str(self.path) or event.role not in ("reference", "write")
-                    or not isinstance(key, tuple) or key[0] is not env
+            if (not isinstance(key, tuple) or key[0] is not env
                     or key in self.info or key[1] in env.globals or key[1] in env.defined):
                 continue
             if (event.span.start, event.span.end) in seen:
