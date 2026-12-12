@@ -42,7 +42,9 @@ def run(path, argv=None, *, library_path=(), build_dir=None, prebuilt=None,
     # As for a Python script, modules beside the program can be imported.
     sys.path.insert(0, str(file.parent))
     sys.argv = [str(path), *(argv or ())]
-    Session(vars(module), filename=str(file)).run(source)
+    Session(
+        vars(module), filename=str(file), source_locations=source_libraries,
+    ).run(source)
 
 
 def repl(*, library_path=(), build_dir=None, import_base=True, show_python=False):

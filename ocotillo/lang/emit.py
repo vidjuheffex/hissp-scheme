@@ -583,8 +583,10 @@ class Emitter:
         """Give a syntax tree the source line of the form it came from."""
         position = node.pos
         if position is not None and self.locate is not None:
-            tree.lineno = tree.end_lineno = self.locate(position)[0]
-            tree.col_offset = tree.end_col_offset = NO_COLUMN
+            where = self.locate(position)
+            if where is not None:
+                tree.lineno = tree.end_lineno = where[0]
+                tree.col_offset = tree.end_col_offset = NO_COLUMN
         return tree
 
     # -- Constants ----------------------------------------------------------

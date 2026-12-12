@@ -49,12 +49,15 @@ adapter and program, for example:
 }
 ```
 
-Breakpoints in program files and directly written library code use Scheme
-filenames and executable line numbers. The adapter currently exposes Python
-frame and variable names, and stepping may enter runtime helpers. Included
-fragments do not yet have independent runtime source locations. This is
-line-level debugging, not Scheme expression evaluation or expression-level
-stepping. Proper tail calls do not retain the frames they replace.
+Breakpoints in programs, libraries and their directly written top-level
+included forms use the original Scheme filenames and executable line numbers.
+This includes `include-ci` and forms in included library declarations. A
+single Python code object has one filename: an include inside a procedure
+cannot yet expose separate line locations for both files in that procedure.
+Macro-generated forms also do not necessarily have their own executable
+locations. The adapter currently exposes Python frame and variable names,
+and stepping may enter runtime helpers. This is line-level debugging,
+not Scheme expression evaluation or expression-level stepping. Proper tail calls do not retain the frames they replace.
 The debugger is optional and is not part of the browser build.
 
 ### Running a program
