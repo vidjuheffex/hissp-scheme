@@ -9,6 +9,17 @@ minor number and anything else raises the patch number.
 
 ## [Unreleased]
 
+### Added
+
+- Add the experimental `ocotillo lsp` stdio language server. Share the real
+  Scheme compiler's lexical binding and macro expansion rules with source
+  analysis, including hygienic occurrence tracking, hover, definition and
+  implementation navigation, document references and highlights, diagnostics,
+  expression/import completion and signature help. Resolve source-visible
+  Python APIs and conservative receiver types without importing workspace
+  modules or executing application code. Run analysis in a bounded worker.
+  See [editor setup and limitations](docs/lsp.md).
+
 ## [0.6.2] - 2026-12-11
 
 ### Fixed

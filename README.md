@@ -66,6 +66,14 @@ A program imports the libraries in the `.sld` files beside it, and nothing
 has to be built first. [The command and the REPL](docs/repl.md) covers
 projects, where libraries are looked for, and where they're compiled to.
 
+## Editor support
+
+Start the experimental language server with `ocotillo lsp`. It uses
+Ocotillo's own reader, expander and binding identities to provide hover,
+definitions, references, completion, signature help and diagnostics for
+Scheme, including source-visible Python APIs. See the
+[language server guide](docs/lsp.md) for Emacs/Eglot setup and limitations.
+
 ## Using Python
 
 Import `(scheme python)` to reach into Python with dots:

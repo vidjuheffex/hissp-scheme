@@ -137,3 +137,13 @@ and full Python package/type discovery are deferred. Remaining work is release
 hardening: audit execution boundaries and cache/resource behavior, integrate
 tests into regular CI, validate supported Python versions and the installed
 wheel, document editor setup and limitations, and smoke-test actual projects.
+
+
+## Release integration
+
+The research artifacts above document the original experiment, not the final
+public interface. The supported entry point for the first experimental
+release is `ocotillo lsp`; see [the editor guide](../../docs/lsp.md).
+`make test-lsp` now runs the regression suites in regular CI for all supported
+CPython versions, and the existing installed-wheel check exercises the actual
+stdio command. Performance measurements remain in the research workflow.

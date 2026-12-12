@@ -18,6 +18,18 @@ To run the focused [Fetch and futures](fetch.md) suites, transport tests, and 10
 coverage check for both libraries and the Fetch runtime, run
 `uv run --with coverage python tests/cover_fetch_futures.py`.
 
+The language server's compiler-analysis and stdio regression suites run with:
+
+```sh
+make test-lsp
+```
+
+They cover source provenance, hygienic binding identity, no-execution
+boundaries, cache invalidation, diagnostics, completion, signature help and
+worker failure recovery. The fixtures retain their original location under
+`research/compiler-analysis` to keep the architectural experiments and
+performance baselines reproducible.
+
 ## Versions and releases
 
 Releases follow [Semantic Versioning](https://semver.org), and
@@ -144,10 +156,12 @@ is an internal build artifact, not a stable public metadata format.
 ## Continuous integration
 
 GitHub Actions runs `make test` on Python 3.12, 3.13, and 3.14 and exercises
-the built REPL in Chromium on pull requests and pushes to `main`. It also
+the language-server regression suites on all three versions, and the built
+REPL in Chromium on pull requests and pushes to `main`. It also
 builds the wheel, installs it outside the checkout in an environment that
 can't be written, and runs `tests/check_wheel.py` with it, which starts the
-REPL and runs programs as an installed `ocotillo` would. Successful
+REPL, runs programs, and exercises the LSP over stdio as an installed
+`ocotillo` would. Successful
 runs on `main` deploy the tested artifact to GitHub Pages. With the local
 server running, use Chromium to exercise the same page.
 

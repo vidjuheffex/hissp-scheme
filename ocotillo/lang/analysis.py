@@ -1,4 +1,4 @@
-"""Experimental compiler-backed source index (research branch only).
+"""Compiler-backed source index for the experimental language server.
 
 Drive the real expander with declarations and inert values. Never execute
 the application, load its Python modules, or run its procedural macros.

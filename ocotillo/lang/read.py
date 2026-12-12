@@ -637,7 +637,10 @@ class _LocatedReader(_Reader):
         try:
             datum = super()._item(char)
         except IncompleteInput:
-            if char == "(":
+            # Keep the written ancestry of unfinished abbreviations too.
+            # A partial quoted list must not become an executable-looking
+            # expression for editor queries.
+            if char in ("(", "'", "`", ","):
                 outer.append(Occurrence(None, start, self.source.offset(), char,
                                         tuple(children), complete=False))
             raise
@@ -771,7 +774,7 @@ class SyntaxSourceReader(SourceReader):
 class LocatedSourceReader(SourceReader):
     """Yield written occurrences instead of bare datums, for source tools.
 
-    On IncompleteInput, partial is the unfinished list, if any, containing
+    On IncompleteInput, partial is the unfinished written form, if any, containing
     the complete occurrences already read. The error still propagates.
     """
 

@@ -322,7 +322,7 @@ class Server:
         result = self.worker.analyze(request)
         if any(stamp != file_stamp(Path(file))
                for file, stamp in result["stamps"].items()):
-            raise RuntimeError("a source file changed during completion; retry the request")
+            raise RuntimeError("a source file changed during editor query; retry the request")
         self.completions[key] = result
         self.completions.move_to_end(key)
         while len(self.completions) > MAX_SNAPSHOTS:
