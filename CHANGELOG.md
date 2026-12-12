@@ -9,6 +9,8 @@ minor number and anything else raises the patch number.
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-12-11
+
 ### Fixed
 
 - Decode URL-encoded form fields from bytes in WHATWG order: split fields,
@@ -382,7 +384,8 @@ First release.
 - The feature identifiers `ocotillo` and `ocotillo-0.1.0`, and
   `scheme-repl --version`.
 
-[Unreleased]: https://github.com/vidjuheffex/ocotillo/compare/v0.6.1...HEAD
+[Unreleased]: https://github.com/vidjuheffex/ocotillo/compare/v0.6.2...HEAD
+[0.6.2]: https://github.com/vidjuheffex/ocotillo/compare/v0.6.1...v0.6.2
 [0.6.1]: https://github.com/vidjuheffex/ocotillo/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/vidjuheffex/ocotillo/compare/v0.5.12...v0.6.0
 [0.5.12]: https://github.com/vidjuheffex/ocotillo/compare/v0.5.11...v0.5.12
