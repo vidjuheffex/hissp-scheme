@@ -33,10 +33,6 @@ jobs:
       - run: make test
         env:
           UV_LOCKED: "true"
-      - name: Inspect Fetch and futures coverage (migration diagnostic)
-        if: matrix.python == '3.12'
-        continue-on-error: true
-        run: uv run --locked --with coverage python tests/cover_fetch_futures.py
 
   browser:
     name: Build and test browser REPL
