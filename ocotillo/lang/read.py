@@ -383,7 +383,7 @@ class _Reader:
         while True:
             item = self.item()
             if item is EOF:
-                if self.close_incomplete_list(start - 1):
+                if self.close_incomplete_list(start):
                     break
                 raise self.end_of_file("list")
             if item is _CLOSE:
@@ -711,7 +711,7 @@ class _SyntaxReader(_Reader):
         if self.close_budget <= 0:
             return False
         self.close_budget -= 1
-        self.recovered_lists.append(opening)
+        self.recovered_lists.append(opening - 1)
         return True
 
     def _item(self, char):
