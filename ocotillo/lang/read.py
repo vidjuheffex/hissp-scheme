@@ -372,7 +372,7 @@ class _Reader:
             token = token.casefold()
         return string_to_symbol(token)
 
-    def close_incomplete_list(self):
+    def close_incomplete_list(self, opening):
         # Normal read/compile behavior is unchanged.
         return False
 
@@ -383,7 +383,7 @@ class _Reader:
         while True:
             item = self.item()
             if item is EOF:
-                if self.close_incomplete_list():
+                if self.close_incomplete_list(start - 1):
                     break
                 raise self.end_of_file("list")
             if item is _CLOSE:
@@ -705,11 +705,13 @@ class _SyntaxReader(_Reader):
         super().__init__(*args, **kwargs)
         self.ranges = {}
         self.close_budget = 0
+        self.recovered_lists = []
 
-    def close_incomplete_list(self):
+    def close_incomplete_list(self, opening):
         if self.close_budget <= 0:
             return False
         self.close_budget -= 1
+        self.recovered_lists.append(opening)
         return True
 
     def _item(self, char):
@@ -732,9 +734,34 @@ class SyntaxSourceReader(SourceReader):
     _reader_type = _SyntaxReader
 
     def __init__(self, text, filename=None, *, fold_case=False, keep_case=None,
-                 close_lists=0):
+                 close_lists=0, recover_delimiters=False):
         super().__init__(text, filename, fold_case=fold_case, keep_case=keep_case)
         self._reader.close_budget = close_lists
+        self.recover_delimiters = recover_delimiters
+        self.read_errors = []
+
+    def __next__(self):
+        if not self.recover_delimiters:
+            return super().__next__()
+        # item() returns a delimiter sentinel only at the outer read
+        # boundary. A nested malformed datum still raises normally.
+        while True:
+            datum = self._reader.item()
+            if datum is EOF:
+                raise StopIteration
+            if datum is _CLOSE or datum is _DOT:
+                self.read_errors.append(self._reader.error(
+                    "unexpected )" if datum is _CLOSE else "unexpected ."
+                ))
+                # Bound error recovery even for a long run of bad tokens.
+                if len(self.read_errors) >= 64:
+                    raise self.read_errors[-1]
+                continue
+            return datum
+
+    @property
+    def recovered_lists(self):
+        return self._reader.recovered_lists
 
     @property
     def ranges(self):

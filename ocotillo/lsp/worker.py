@@ -105,10 +105,14 @@ def index_snapshot(project):
             event["import"]["range"] = range_to_lsp(event["import"]["range"])
 
     diagnostics = []
-    for diagnostic in project.diagnostics:
+    for diagnostic in project.diagnostics + project.unresolved_diagnostics():
         location = range_to_lsp(diagnostic["range"])
+        if location is None and (source := sources.get(diagnostic["file"])) is not None:
+            location = range_to_lsp({"file": diagnostic["file"], "start": 0,
+                                     "end": min(1, len(source.text))})
         diagnostics.append({
             "file": diagnostic["file"], "message": diagnostic["message"],
+            "code": diagnostic["code"], "severity": diagnostic["severity"],
             "location": location,
         })
 

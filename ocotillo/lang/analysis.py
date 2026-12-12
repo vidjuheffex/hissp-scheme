@@ -18,7 +18,7 @@ from types import ModuleType, SimpleNamespace
 from ocotillo import libraries, names
 from ocotillo.lang import derived, expand, ir, module
 from ocotillo.lang.python_sources import PythonSources
-from ocotillo.lang.read import SyntaxSourceReader
+from ocotillo.lang.read import IncompleteInput, SyntaxSourceReader
 from ocotillo.lang.source_cache import file_stamp
 from ocotillo.lang.source_info import Binding as Info, Source
 from ocotillo.lang.syntax import (
@@ -82,14 +82,20 @@ class AnalysisExpander(expand.Expander):
             self.project.step()
             yield from super().toplevel(form)
         except (SyntaxError, RecursionError) as error:
-            # Recover at compiler top-level form boundaries, not by inventing
-            # scopes for syntax the expander could not understand.
-            self.project.diagnose(self.filename, str(error),
-                                  self.project.span_of(form))
+            # Never synthesize a binding or scope after a malformed declaration.
+            self.project.expansion_error(self.filename, error, form)
 
-    def expand(self, *args, **kwargs):
+    def expand(self, form, env, tail=False, loop=None, written=None):
         self.project.step()
-        return super().expand(*args, **kwargs)
+        try:
+            return super().expand(form, env, tail, loop, written)
+        except (SyntaxError, RecursionError) as error:
+            # The compiler already established this expression's environment.
+            # A placeholder IR value allows later sibling expressions to be
+            # inspected without inventing a lexical frame or executing code.
+            self.project.expansion_error(self.filename, error,
+                                         written if written is not None else form)
+            return ir.Const(())
 
     def head_expand(self, form, env):
         self.project.step()
@@ -184,6 +190,7 @@ class ProjectAnalysis:
         self.definitions = defaultdict(set)
         self.diagnostics = []
         self.complete = True
+        self.uncertain = False
         self.declared_python = set()
         self.conditional = partial(derived.cond_expand, library_available=self.library_available)
         self.trusted = {*_DERIVED.values(), self.conditional, expand._define_kw}
@@ -204,19 +211,59 @@ class ProjectAnalysis:
             self.entry, env = self.new_module(label)
             self.run_forms(env, self.path, forms, positions)
         except AnalysisLimit as error:
-            self.diagnose(str(self.path), str(error))
+            self.diagnose(str(self.path), str(error), code="analysis-limit", severity=2)
+        except (AnalysisGap, OSError, UnicodeError) as error:
+            self.diagnose(str(self.path), str(error), code="analysis-gap", severity=3)
+        except SyntaxError as error:
+            self.expansion_error(str(self.path), error, None)
 
     def step(self, count=1):
         self.remaining -= count
         if self.remaining < 0:
             raise AnalysisLimit("source analysis work limit reached")
 
-    def diagnose(self, file, message, span=None):
+    def diagnose(self, file, message, span=None, *, code="syntax-error", severity=1):
         self.complete = False
-        self.diagnostics.append({
-            "file": file, "message": message,
+        if code in ("analysis-gap", "analysis-limit", "import-unavailable"):
+            self.uncertain = True
+        # Diagnostics from a macro's template belong to its written file.
+        # Never attribute another source file's coordinates to the entry.
+        if span is not None and span.file is not None:
+            file = span.file
+        if len(self.diagnostics) >= 128:
+            return
+        item = {
+            "file": file, "message": message[:2000],
             "range": self.location(span) if span else None,
-        })
+            "code": code, "severity": severity,
+        }
+        if item not in self.diagnostics:
+            self.diagnostics.append(item)
+
+    def expansion_error(self, file, error, form):
+        span = self.span_of(form)
+        if isinstance(error, AnalysisGap):
+            code, severity = "analysis-gap", 3
+        elif isinstance(error, RecursionError):
+            code, severity = "analysis-limit", 2
+        else:
+            code, severity = "syntax-error", 2 if self.uncertain else 1
+        self.diagnose(file, str(error), span, code=code, severity=severity)
+
+    def reader_error(self, source, error):
+        span = None
+        if isinstance(error, SyntaxError) and error.lineno and error.offset:
+            try:
+                offset = source.offset(error.lineno, error.offset)
+                span = source.span(offset, min(offset + 1, len(source.text)))
+            except ValueError:
+                pass
+        code = ("incomplete-input" if isinstance(error, IncompleteInput)
+                else "analysis-limit" if isinstance(error, RecursionError)
+                else "read-error")
+        severity = 2 if code == "analysis-limit" else 1
+        self.diagnose(str(source.path), getattr(error, "msg", str(error)),
+                      span, code=code, severity=severity)
 
     def span_of(self, datum):
         span = identifier_span(datum)
@@ -266,7 +313,8 @@ class ProjectAnalysis:
         else:
             reader = SyntaxSourceReader(
                 source.text, str(path), fold_case=fold_case, keep_case=keep_case,
-                close_lists=64 if self.completion is not None and path == self.path else 0,
+                close_lists=64 if path == self.path else 0,
+                recover_delimiters=path == self.path,
             )
             forms = []
             complete = True
@@ -275,9 +323,22 @@ class ProjectAnalysis:
                     self.step()
                     forms.append(form)
             except (SyntaxError, RecursionError) as error:
-                # Preserve the complete prefix of an unfinished buffer.
+                # Other malformed reads retain only their successfully
+                # parsed prefix. Do not guess where a string/datum ends.
                 complete = False
-                self.diagnose(str(path), str(error))
+                self.reader_error(source, error)
+            for error in reader.read_errors:
+                complete = False
+                self.reader_error(source, error)
+            if reader.recovered_lists:
+                complete = False
+                openings = reader.recovered_lists
+                offset = openings[0]
+                self.diagnose(str(path),
+                              f"Unclosed list: missing {len(openings)} closing parenthesis"
+                              + ("." if len(openings) == 1 else "es."),
+                              source.span(offset, offset + 1),
+                              code="incomplete-input")
             forms, positions, ranges = tuple(forms), dict(reader.positions), dict(reader.ranges)
             if use_cache and complete:
                 cache.put(cache_key, source.text, (forms, positions, ranges))
@@ -477,7 +538,10 @@ class ProjectAnalysis:
             try:
                 plan = module._import_plan(spec, origins=True, provider=self.provider)
             except (SyntaxError, ImportError, NameError, OSError, ValueError, TypeError) as error:
-                self.diagnose(expander.filename, str(error), span)
+                # Missing source/export metadata is not proof that the
+                # runtime cannot load this import.
+                self.diagnose(expander.filename, str(error), span,
+                              code="import-unavailable", severity=2)
                 continue
             plans.append((spec, plan))
             values, macros, provider = plan
@@ -536,7 +600,41 @@ class ProjectAnalysis:
                 try:
                     self.stage(expander, node)
                 except (SyntaxError, ImportError, NameError, OSError) as error:
-                    self.diagnose(str(path), str(error), self.span_of(form))
+                    if isinstance(error, (AnalysisGap, SyntaxError)):
+                        self.expansion_error(str(path), error, form)
+                    else:
+                        self.diagnose(str(path), str(error), self.span_of(form),
+                                      code="analysis-gap", severity=3)
+
+    def unresolved_diagnostics(self):
+        """Conservative lint, not a proof of a runtime NameError.
+
+        Only written references to an unknown Scheme global in the entry
+        module are eligible. Python and incomplete analysis are excluded.
+        Forward definitions are checked after the entire source is staged.
+        """
+        if not self.complete or self.completion is not None:
+            return []
+        env = ModuleEnv.of(vars(self.entry))
+        result = []
+        seen = set()
+        for event in sorted(self.occurrences, key=lambda e: (e.span.start, e.name)):
+            key = event.key
+            if (event.span.file != str(self.path) or event.role not in ("reference", "write")
+                    or not isinstance(key, tuple) or key[0] is not env
+                    or key in self.info or key[1] in env.globals or key[1] in env.defined):
+                continue
+            if (event.span.start, event.span.end) in seen:
+                continue
+            seen.add((event.span.start, event.span.end))
+            result.append({
+                "file": str(self.path), "range": self.location(event.span),
+                "message": f"Unresolved Scheme binding: {event.name}",
+                "code": "unresolved-binding", "severity": 2,
+            })
+            if len(result) >= 128:
+                break
+        return result
 
     def describe(self, key, seen=None):
         seen = set() if seen is None else seen
