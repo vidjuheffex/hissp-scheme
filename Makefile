@@ -4,6 +4,7 @@ test:
 	uv run python -m ocotillo.test
 	uv run python -m unittest discover -s tests -p 'test_*.py'
 	$(MAKE) test-lsp
+	uv run --locked --with debugpy==1.8.20 python tests/debugger_probe.py
 
 # Keep compiler-analysis fixtures isolated from the runtime test process.
 test-lsp:
