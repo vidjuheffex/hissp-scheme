@@ -1091,6 +1091,38 @@ class Expander:
 
     # -- Top level ----------------------------------------------------------
 
+    def observe(self, identifier, binding, role, env):
+        """Optional consumer of the compiler's actual binding decisions."""
+
+    def invoke_macro(self, binding, form, env, *, assignment=False):
+        """Expansion effect boundary; source analysis may restrict this."""
+        return binding.assign(form, env) if assignment else binding.expand(form, env)
+
+    def python_value(self, module, attributes):
+        return _python_value(module, attributes)
+
+    def conditional_declarations(self, clauses):
+        from ocotillo.lang import derived
+
+        return derived.cond_expand_body(clauses, "define-library cond-expand")
+
+    def import_node(self, specs):
+        return ir.Import(tuple(import_spec(spec) for spec in specs))
+
+    def read_include(self, path, fold_case, keep_case):
+        from ocotillo.lang.read import read_source
+
+        return read_source(source_text(path), str(path), fold_case=fold_case,
+                           keep_case=keep_case)
+
+    def syntax_declaration(self, identifier, name, macro, node, parameter):
+        if macro is None:
+            return ir.DefineSyntax(name, transformer=node, parameter=parameter)
+        return ir.DefineSyntax(
+            name, rules=macro.encoded(self.module),
+            identifier=macro.__class__ is IdentifierSyntax, parameter=parameter,
+        )
+
     def toplevel(self, form):
         """Yield the nodes of a top-level form, each to be evaluated before the next.
 
@@ -1157,8 +1189,6 @@ class Expander:
 
     def _library(self, form):
         """Yield the nodes of `(define-library name declaration ...)`."""
-        from ocotillo.lang import derived
-
         parts = list_items(form.cdr, "define-library")
         if not parts:
             raise SyntaxError("define-library requires a library name")
@@ -1182,7 +1212,7 @@ class Expander:
                     exports.append(spec)
             elif operator == "import":
                 if body:
-                    yield ir.Import(tuple(import_spec(spec) for spec in body))
+                    yield self.import_node(body)
             elif operator == "begin":
                 for item in body:
                     yield from self.toplevel(item)
@@ -1193,7 +1223,7 @@ class Expander:
                 for item in self.include_forms(declaration):
                     yield from declare(item)
             elif operator == "cond-expand":
-                for item in derived.cond_expand_body(body, "define-library cond-expand"):
+                for item in self.conditional_declarations(body):
                     yield from declare(item)
             else:
                 raise SyntaxError(f"unsupported define-library clause: {operator}")
@@ -1226,7 +1256,12 @@ class Expander:
         head = form.car
         kind = head.__class__
         if identifier_q(head):
-            return self.access(head) or lookup(head, env)
+            binding = self.access(head) or lookup(head, env)
+            if binding.__class__ is Special or binding.__class__ in _MACROS:
+                self.observe(head, binding, "syntax-use", env)
+            elif binding.__class__ is tuple and binding[0] == "method":
+                self.observe(head, binding, "reference", env)
+            return binding
         if kind is Special or kind in _MACROS:
             return head
         return None
@@ -1306,7 +1341,9 @@ class Expander:
                     return form, None
             else:
                 return form, None
-            form = binding.expand(form, env)
+            if identifier_q(form):
+                self.observe(form, binding, "syntax-use", env)
+            form = self.invoke_macro(binding, form, env)
 
     def _keyword(self, identifier, env):
         """The macro that `identifier` alone is a use of, or None."""
@@ -1385,22 +1422,28 @@ class Expander:
     def _reference(self, identifier, env, tail=False, loop=None):
         how = self.access(identifier)
         if how is not None:
+            self.observe(identifier, how, "reference", env)
             return self._python(identifier, how, env)
         binding = lookup(identifier, env)
         kind = binding.__class__
         if kind is ir.Variable:
             self._check_local_scope(identifier, binding, env)
             binding.references += 1
+            self.observe(identifier, binding, "reference", env)
             return ir.LocalRef(binding)
         if kind is Global:
+            self.observe(identifier, binding, "reference", env)
             return self._global(identifier, binding, env)
         # A syntax keyword where a variable is expected. A module can have a
         # variable of the same name.
         if self._variable_instead(identifier, binding, env):
+            self.observe(identifier, Global(self.module, _python_name(identifier)),
+                         "reference", env)
             return ir.GlobalRef(_python_name(identifier))
         if kind in _MACROS:
             # The keyword alone is a macro use.
-            return self.expand(binding.expand(identifier, env), env, tail, loop)
+            self.observe(identifier, binding, "syntax-use", env)
+            return self.expand(self.invoke_macro(binding, identifier, env), env, tail, loop)
         raise SyntaxError(f"{source(identifier)}: syntax keyword used as a variable")
 
     def _global(self, identifier, binding, env):
@@ -1451,9 +1494,9 @@ class Expander:
                 arguments = [self.expand(item, env) for item in items[2:]]
                 return ir.MethodCall(target, binding[1], arguments)
             if binding[0] == "python":
-                value = _python_value(binding[1], binding[2])
+                value = self.python_value(binding[1], binding[2])
         elif head.__class__ is ir.PyRef:
-            value = _python_value(head.module, head.attributes)
+            value = self.python_value(head.module, head.attributes)
         elif head.__class__ is Pair and len(items) > 1:
             # ((lambda (x ...) body ...) value ...) binds without a call.
             inner, inner_binding = self.head_expand(head, env)
@@ -1572,6 +1615,7 @@ class Expander:
                         )
                     variable = ir.Variable(root(identifier))
                     frame.bind(identifier, variable)
+                    self.observe(identifier, variable, "definition", frame)
                     variables.append(variable)
                     items.append((form, variable, value, False, None))
             elif binding is DEFINE_SYNTAX or binding is DEFINE_SYNTAX_PARAMETER:
@@ -1580,6 +1624,7 @@ class Expander:
                 if binding is DEFINE_SYNTAX_PARAMETER:
                     macro = SyntaxParameter(macro.name, macro)
                 frame.define_macro(identifier, macro, spec, True)
+                self.observe(identifier, macro, "definition", frame)
             else:
                 expressions = True
                 items.append(
@@ -1673,6 +1718,7 @@ class Expander:
                 module.upcoming[name] = remaining - 1
             else:
                 del module.upcoming[name]
+        self.observe(identifier, Global(module, name), "definition", module)
         return name, options
 
     def _syntax_definition(self, form, keyword):
@@ -1736,17 +1782,10 @@ class Expander:
             name = names.rename_keyword(str(identifier))
         macro, node = self._transformer_parts(spec, module, source(identifier))
         parameter = keyword is DEFINE_SYNTAX_PARAMETER
-        if macro is None:
-            return ir.DefineSyntax(name, transformer=node, parameter=parameter)
-        # A template's assignment is made where the macro is used, which can
-        # be in another module. The variable is this module's all the same.
-        module.assigned |= _written_assignments(spec)
-        return ir.DefineSyntax(
-            name,
-            rules=macro.encoded(module),
-            identifier=macro.__class__ is IdentifierSyntax,
-            parameter=parameter,
-        )
+        if macro is not None:
+            # A template's assignment is made where the macro is used.
+            module.assigned |= _written_assignments(spec)
+        return self.syntax_declaration(identifier, name, macro, node, parameter)
 
     # -- Procedures and binding forms ---------------------------------------
 
@@ -1776,6 +1815,7 @@ class Expander:
             raise SyntaxError(f"duplicate binding: {source(identifier)}")
         variable = ir.Variable(root(identifier))
         frame.bind(identifier, variable)
+        self.observe(identifier, variable, "definition", frame)
         return variable
 
     def _bind_keyword(self, identifier, frame):
@@ -1819,8 +1859,6 @@ class Expander:
 
     def include_forms(self, form, fold_case=False):
         """The forms of the files that an `include` form names."""
-        from ocotillo.lang.read import read_source
-
         name = "include-ci" if fold_case else "include"
         paths = list_items(form.cdr, name)
         if not paths:
@@ -1836,9 +1874,7 @@ class Expander:
                 if not self.filename:
                     raise SyntaxError("cannot resolve include without a current source file")
                 path = Path(self.filename).resolve().parent / path
-            forms.extend(
-                read_source(source_text(path), str(path), fold_case=fold_case, keep_case=keep)
-            )
+            forms.extend(self.read_include(path, fold_case, keep))
         return forms
 
 
@@ -2186,12 +2222,15 @@ def _set(x, form, env, tail, loop):
     if how is None and not identifier_q(target):
         raise SyntaxError(f"set! requires a variable, got {source(target)}")
     if how is not None:
+        x.observe(target, how, "write", env)
         return x._set_python(target, how, x.expand(value, env), env)
     binding = lookup(target, env)
     kind = binding.__class__
     if kind in _MACROS:
         # The keyword of a variable transformer: the macro says what's assigned.
-        return x.expand(binding.assign(form, env), env, tail, loop)
+        x.observe(target, binding, "write", env)
+        return x.expand(x.invoke_macro(binding, form, env, assignment=True), env, tail, loop)
+    x.observe(target, binding, "write", env)
     value = x.expand(value, env)
     if kind is ir.Variable:
         x._check_local_scope(target, binding, env)
@@ -2428,6 +2467,7 @@ def _local_syntax(recursive):
             )
         for binding, (identifier, macro) in zip(bindings, macros):
             frame.define_macro(identifier, macro, binding.cdr.car, recursive)
+            x.observe(identifier, macro, "definition", frame)
         return x.body(list_items(parts.cdr, f"{name} body"), frame, tail, loop)
 
     return handler
@@ -2487,7 +2527,7 @@ def _import(x, form, env, tail, loop):
     specs = list_items(form.cdr, "import")
     if not specs:
         raise SyntaxError("import requires at least one import set")
-    return ir.Import(tuple(import_spec(spec) for spec in specs))
+    return x.import_node(specs)
 
 
 def _define_library(x, form, env, tail, loop):

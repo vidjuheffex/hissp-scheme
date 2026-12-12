@@ -693,18 +693,23 @@ class SourceReader:
 
 
 class _SyntaxReader(_Reader):
-    """Read compiler syntax with individual identifier occurrences."""
+    """Read compiler syntax with individual identifier and list occurrences."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.ranges = {}
 
     def _item(self, char):
+        from ocotillo.lang.syntax import SourceSpan, WrittenIdentifier
+
         start = self.source.offset() - 1
         datum = super()._item(char)
-        if type(datum) is Symbol and char != "#":
-            from ocotillo.lang.syntax import SourceSpan, WrittenIdentifier
-
+        if (type(datum) is Symbol and char != "#") or type(datum) is Pair:
             line, column = self.source.location(start)
-            return WrittenIdentifier(datum, SourceSpan(
-                self.source.filename, start, self.source.offset(), line, column
-            ))
+            span = SourceSpan(self.source.filename, start, self.source.offset(), line, column)
+            if type(datum) is Symbol:
+                return WrittenIdentifier(datum, span)
+            self.ranges.setdefault(id(datum), (datum, span))
         return datum
 
 
@@ -712,6 +717,10 @@ class SyntaxSourceReader(SourceReader):
     """Opt-in compiler input; not an alternative Scheme datum reader."""
 
     _reader_type = _SyntaxReader
+
+    @property
+    def ranges(self):
+        return self._reader.ranges
 
 
 class LocatedSourceReader(SourceReader):

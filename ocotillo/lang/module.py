@@ -194,13 +194,21 @@ def _import_bindings(spec, only, module, origins):
     return values, macros, library
 
 
-def _import_plan(spec, module=None, *, origins=False):
+def _import_plan(spec, module=None, *, origins=False, provider=None):
     """The values and macros of one import set, keyed by local variable name, and the module.
 
-    The values are as `_import_tables` has them.
+    The values are as `_import_tables` has them. A source-analysis client
+    may supply a metadata module instead of importing a runtime module.
     """
+    def load(spec, only, module):
+        if module is None and provider is not None:
+            module = provider(spec, only)
+            if module is None:
+                raise ImportError(f"source unavailable for {spec!r}")
+        return _import_bindings(spec, only, module, origins)
+
     if isinstance(spec, str) or _library_module_name(spec) is not None:
-        return _import_bindings(spec, None, module, origins)
+        return load(spec, None, module)
 
     if not isinstance(spec, tuple) or not spec:
         raise SyntaxError("import spec must be a module name or import set")
@@ -214,9 +222,11 @@ def _import_plan(spec, module=None, *, origins=False):
         raise SyntaxError(f"import set {names.demunge(operator)} requires a nested import set")
 
     if operator == "only" and isinstance(spec[1], str):
-        value_exports, macro_exports, module = _import_bindings(spec[1], spec[2:], module, origins)
+        value_exports, macro_exports, module = load(spec[1], spec[2:], module)
     else:
-        value_exports, macro_exports, module = _import_plan(spec[1], module, origins=origins)
+        value_exports, macro_exports, module = _import_plan(
+            spec[1], module, origins=origins, provider=provider
+        )
 
     def exported_name(identifier):
         if not isinstance(identifier, str):
@@ -310,12 +320,17 @@ def install_import(env, *specs):
 
     Every import set is resolved before any binding is installed.
     """
+    plans = [(spec, _import_plan(spec, origins=True)) for spec in specs]
+    _install_import_plans(env, plans)
+
+
+def _install_import_plans(env, plans):
+    """Install resolved import plans without loading any additional modules."""
     module = ModuleEnv.of(env)
     values = {}
     macros = {}
     libraries_imported = []
-    for spec in specs:
-        value_exports, macro_exports, library = _import_plan(spec, origins=True)
+    for spec, (value_exports, macro_exports, library) in plans:
         values.update(value_exports)
         macros.update(macro_exports)
         if EXPORT_TABLE in vars(library):
