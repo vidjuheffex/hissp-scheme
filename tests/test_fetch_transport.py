@@ -1,20 +1,95 @@
 """Deterministic transport tests for timing and ownership at the Python boundary."""
 
 import io
+import os
+import shutil
+import ssl
+import subprocess
+import tempfile
 import threading
 import unittest
+from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 from unittest.mock import Mock, patch
 
 import urllib3
 
+from fetch_fixture import _origin, fetch_server
 from ocotillo.runtime import fetch_abort, fetch_form, fetch_runtime, fetch_http, ports
 from ocotillo.runtime.fetch_body import BodyPort, FetchError
 from ocotillo.runtime.fetch_url import parse_http_url, resolve_http_url
 
 
 class FetchTransportTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("openssl"), "requires openssl for loopback TLS certificate")
+    def test_https_verifies_chain_and_hostname_on_both_transports(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            key, cert = root / "key.pem", root / "cert.pem"
+            subprocess.run([
+                "openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
+                "-keyout", str(key), "-out", str(cert), "-days", "1",
+                "-subj", "/CN=127.0.0.1", "-addext", "subjectAltName=IP:127.0.0.1",
+            ], check=True, capture_output=True)
+            context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            context.load_cert_chain(cert, key)
+
+            def request(url, signal):
+                return fetch_runtime.send(
+                    parse_http_url(url), "GET", urllib3.HTTPHeaderDict(), False,
+                    signal, lambda *response: response,
+                )
+
+            with _origin(context) as (_, origin):
+                for signalled in (False, True):
+                    def signal():
+                        return fetch_abort.AbortSignal() if signalled else False
+
+                    with self.subTest(signalled=signalled):
+                        with fetch_http.pool_manager() as pool:
+                            with patch.object(fetch_runtime, "_pool", pool):
+                                with self.assertRaises(FetchError):
+                                    request(origin + "/level", signal())
+                        with patch.dict(os.environ, {"SSL_CERT_FILE": str(cert)}):
+                            with fetch_http.pool_manager() as pool:
+                                with patch.object(fetch_runtime, "_pool", pool):
+                                    result = request(origin + "/level", signal())
+                                    self.assertEqual(result[1], 200)
+                                    self.assertIn(b'"level":4', result[-1].consume())
+                                    with self.assertRaises(FetchError):
+                                        request(origin.replace("127.0.0.1", "localhost") + "/level", signal())
+
+    def test_deadline_during_body_consumption(self):
+        with fetch_server() as (origin, _, wait_for_request):
+            signal = fetch_abort.timeout_signal(2)
+            response = fetch_runtime.send(
+                parse_http_url(origin + "/wait-body"), "GET", urllib3.HTTPHeaderDict(),
+                False, signal, lambda *args: args,
+            )
+            self.assertTrue(wait_for_request("/wait-body"))
+            self.assertEqual(response[1], 200)
+            port = response[-1]
+            with self.assertRaises(fetch_abort.TimeoutError):
+                port.consume()
+            self.assertTrue(port.closed)
+            self.assertFalse(signal.active)
+
+    def test_closing_a_network_readiness_probe_releases_transport(self):
+        with fetch_server() as (origin, _, wait_for_request):
+            response = fetch_runtime.send(
+                parse_http_url(origin + "/wait-body"), "GET", urllib3.HTTPHeaderDict(),
+                False, False, lambda *args: args,
+            )
+            self.assertTrue(wait_for_request("/wait-body"))
+            port = response[-1]
+            self.assertFalse(ports.u8_ready_q(port))
+            source = port.source
+            port.close()
+            with source.changed:
+                self.assertTrue(source.changed.wait_for(lambda: not source.reading, 3))
+                self.assertIsNone(source.read)
+
     def test_multipart_boundary_collision_and_media_types(self):
         form = fetch_form.FormData()
         file = fetch_form.FormFile("x.bin", bytearray(b"\r\n--collision\r\nx"),

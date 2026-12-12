@@ -160,14 +160,17 @@ class _Handler(BaseHTTPRequestHandler):
 
 
 @contextmanager
-def _origin():
+def _origin(tls=None):
     with ThreadingHTTPServer(("127.0.0.1", 0), _Handler) as server:
+        if tls is not None:
+            server.socket = tls.wrap_socket(server.socket, server_side=True)
+        scheme = "https" if tls is not None else "http"
         thread = threading.Thread(
             target=server.serve_forever, kwargs={"poll_interval": 0.02}
         )
         thread.start()
         try:
-            yield server, f"http://127.0.0.1:{server.server_port}"
+            yield server, f"{scheme}://127.0.0.1:{server.server_port}"
         finally:
             server.shutdown()
             thread.join()
@@ -193,6 +196,7 @@ def fetch_server():
             server.release_body.set()
             for _, release in server.gates.values():
                 release.set()
+
 
 def call_with_fetch_server(proc):
     with fetch_server() as args:
