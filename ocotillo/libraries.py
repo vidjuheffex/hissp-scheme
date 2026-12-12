@@ -645,7 +645,9 @@ def _compile(module, library, file, *, write_cache=True):
     from ocotillo.lang.module import compile_library
 
     with recording() as record:
-        python = compile_library(module, library.path, library.declaration)
+        python = compile_library(
+            module, library.path, library.declaration, source_locations=not write_cache,
+        )
     if cache:
         # Where the cache can't be written, the library is compiled on each run.
         with suppress(OSError):

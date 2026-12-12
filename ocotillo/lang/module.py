@@ -500,11 +500,12 @@ class Unit:
 class Session:
     """A compiler for successive sources evaluated in one module's globals."""
 
-    def __init__(self, env=None, *, filename=None, qualname=None):
+    def __init__(self, env=None, *, filename=None, qualname=None, source_locations=False):
         if env is None:
             env = {"__name__": qualname or "__main__"}
         self.env = env
         self.filename = filename
+        self.source_locations = source_locations
         self.module = ModuleEnv.of(env)
         self._emitter = Emitter(self.module)
         self._evaluation_emitter = Emitter(self.module, immediate=True)
@@ -589,12 +590,17 @@ class Session:
         emitter.locate = reader.position
         module = self.module
         filename = self.filename or DEFAULT_FILENAME
-        expander = Expander(
-            module,
-            filename=self.filename,
-            positions=reader.positions,
-            evaluate=lambda node: self._value(node, filename),
-        )
+        evaluate = lambda node: self._value(node, filename)
+        if self.source_locations:
+            from ocotillo.lang.debug_source import SourceExpander
+
+            expander = SourceExpander(
+                module, reader, filename=self.filename, evaluate=evaluate,
+            )
+        else:
+            expander = Expander(
+                module, filename=self.filename, positions=reader.positions, evaluate=evaluate,
+            )
         outer = module.upcoming
         whole = forms.__class__ is list
         if whole:
@@ -608,6 +614,13 @@ class Session:
                 value = False
                 try:
                     for node in expander.toplevel(form):
+                        unit_filename, unit_line = filename, line
+                        if self.source_locations:
+                            unit_reader, offset = expander.resolve(node.pos)
+                            unit_filename = unit_reader.filename or filename
+                            if offset is not None:
+                                unit_line = unit_reader.position(offset)[0]
+                            emitter.locate = partial(expander.locate, unit_reader)
                         statements = emitter.statements(node)
                         tree = ast.Module(statements, [])
                         value = (
@@ -625,7 +638,7 @@ class Session:
                         else:
                             run = tree
                         try:
-                            code = _code(run, name or filename, "exec", line)
+                            code = _code(run, name or unit_filename, "exec", unit_line)
                         except BaseException:
                             emitter.discard()
                             raise
@@ -635,19 +648,27 @@ class Session:
                 except SyntaxError as error:
                     if error.lineno is None and self.filename:
                         offset = expander.offset
-                        where = reader.position(offset) if offset is not None else location
+                        error_reader = reader
+                        if self.source_locations:
+                            error_reader, offset = expander.resolve(offset)
+                        where = error_reader.position(offset) if offset is not None else location
                         if where:
-                            error.filename = self.filename
+                            error.filename = error_reader.filename or self.filename
                             error.lineno, error.offset = where
-                            error.text = reader.line(where[0])
+                            error.text = error_reader.line(where[0])
                     raise
                 finally:
                     # A recorded position is good while its list is alive.
                     if not whole:
                         reader.forget()
+                        if self.source_locations:
+                            expander.forget_includes()
         finally:
             module.upcoming = outer
             reader.forget()
+            if self.source_locations:
+                expander.forget_includes()
+                emitter.locate = reader.position
 
 
 # Where an interactive form's value is kept until the form has finished, and
@@ -726,7 +747,7 @@ def evaluate_scheme_file(path, env):
     Session(env).execute(source_text(path), str(path))
 
 
-def compile_library(module, path, declaration=None):
+def compile_library(module, path, declaration=None, *, source_locations=False):
     """Compile a library's source in `module`'s namespace. Returns the Python it makes.
 
     While it's compiled, the module's `__file__` is the source, which
@@ -735,7 +756,9 @@ def compile_library(module, path, declaration=None):
     """
     env = vars(module)
     env["__file__"] = str(path)
-    session = Session(env, filename=str(path), qualname=module.__name__)
+    session = Session(
+        env, filename=str(path), qualname=module.__name__, source_locations=source_locations,
+    )
     reader = SourceReader(source_text(path), str(path))
     forms = list(reader)
     if declaration is not None:

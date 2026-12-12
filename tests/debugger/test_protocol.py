@@ -143,6 +143,63 @@ class DebuggerTests(unittest.TestCase):
             self.finish(client, thread)
             self.assertEqual(self.cache_contents(), before)
 
+    def test_step_into_a_program_include(self):
+        helper = self.root / "helper.scm"
+        helper.write_text("; procedure in another file\n(define (plus-one value)\n  (+ value 1))\n",
+                          encoding="utf8")
+        self.script.write_text(
+            PROGRAM.replace("(define (plus-one value)\n  (+ value 1))",
+                            '(include "helper.scm")\n; keep the original line numbers'),
+            encoding="utf8",
+        )
+        client = self.launch(self.script, 5)
+        thread, _ = self.stopped(client, self.script, 5, "outer", "breakpoint")
+        client.request("setBreakpoints", source={"path": str(self.script)}, breakpoints=[])
+        client.request("stepIn", threadId=thread)
+        thread, frames = self.stopped(client, helper, 3, "plus__one", "step")
+        self.assertEqual(frames[1]["source"]["path"], str(self.script))
+        self.assertEqual(self.locals(client, frames[0])["value"], "7")
+        client.request("stepOut", threadId=thread)
+        thread, _ = self.stopped(client, self.script, 5, "outer", "step")
+        self.finish(client, thread)
+
+    def test_library_fragments_have_distinct_files_even_on_the_same_line(self):
+        fragment = self.root / "fragment.scm"
+        helper = self.root / "helper.scm"
+        declarations = self.root / "declarations.scm"
+        self.library.write_text(
+            '(define-library (probe lib)\n'
+            '  (export library-value)\n'
+            '  (import (scheme base))\n'
+            '  (include-library-declarations "declarations.scm"))\n', encoding="utf8",
+        )
+        declarations.write_text('(include "helper.scm")\n(include-ci "fragment.scm")\n',
+                                encoding="utf8")
+        helper.write_text("; helper\n\n(define (fragment-helper value)\n  (+ value 0))\n",
+                          encoding="utf8")
+        fragment.write_text("; folded case\n\n(DEFINE (LIBRARY-VALUE INPUT)\n"
+                            "  (+ (FRAGMENT-HELPER INPUT) 100))\n", encoding="utf8")
+
+        env = {k: v for k, v in os.environ.items() if not k.startswith("OCOTILLO_")}
+        result = subprocess.run(
+            [sys.executable, "-m", "ocotillo", "--build-dir", str(self.cache),
+             str(self.script), "sample"],
+            cwd=self.root, env=env, capture_output=True, text=True, timeout=30,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        before = self.cache_contents()
+        self.assertIn(Path("probe_lib.py"), before)
+        client = self.launch(fragment, 4)
+        thread, frames = self.stopped(client, fragment, 4, "library__value", "breakpoint")
+        self.assertEqual(self.locals(client, frames[0])["input"], "8")
+        client.request("setBreakpoints", source={"path": str(fragment)}, breakpoints=[])
+        client.request("stepIn", threadId=thread)
+        thread, frames = self.stopped(client, helper, 4, "fragment__helper", "step")
+        self.assertEqual(frames[1]["source"]["path"], str(fragment))
+        self.assertEqual(self.locals(client, frames[0])["value"], "8")
+        self.finish(client, thread)
+        self.assertEqual(self.cache_contents(), before)
+
     def test_tail_call_breakpoint_preserves_execution(self):
         client = self.launch(self.script, 10)
         thread, frames = self.stopped(client, self.script, 10, "count__down", "breakpoint")
