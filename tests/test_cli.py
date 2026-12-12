@@ -85,6 +85,34 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(self.compiled(cache), first)
         self.assertFalse((self.root / "home").exists())
 
+    def test_source_libraries_leave_the_normal_cache_alone(self):
+        cache = self.project / ".scheme-build"
+        result = self.ocotillo("--source-libraries", self.program, "World")
+        self.assertEqual((result.returncode, result.stdout), (3, "HELLO, WORLD\n()"),
+                         result.stderr)
+        self.assertFalse(cache.exists())
+
+        result = self.ocotillo(self.program, "World")
+        self.assertEqual(result.returncode, 3, result.stderr)
+        first = self.compiled(cache)
+        self.assertIn("greeting.py", first)
+        result = self.ocotillo("--source-libraries", self.program, "again", "-x")
+        self.assertEqual((result.returncode, result.stdout), (3, 'HELLO, AGAIN\n("-x")'),
+                         result.stderr)
+        self.assertEqual(self.compiled(cache), first)
+        result = self.ocotillo(self.program, "again")
+        self.assertEqual(result.returncode, 3, result.stderr)
+        self.assertEqual(self.compiled(cache), first)
+
+    def test_source_libraries_require_sources(self):
+        result = self.ocotillo("--source-libraries", self.program,
+                               OCOTILLO_PREBUILT=str(self.root / "out"))
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("cannot be combined with OCOTILLO_PREBUILT", result.stderr)
+        result = self.ocotillo("--source-libraries")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("requires a program", result.stderr)
+
     def test_an_error_in_the_program_is_reported(self):
         program = self.write("broken.scm", '(import (scheme base))\n(car "x")\n')
         result = self.ocotillo(program)

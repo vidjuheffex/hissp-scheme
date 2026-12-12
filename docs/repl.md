@@ -7,12 +7,55 @@ ocotillo                           # start the REPL
 ocotillo main.scm --level forest   # run a program
 ocotillo build main.scm -o build   # compile its libraries ahead
 ocotillo lsp                       # language server
+ocotillo dap                       # debug adapter (requires debugpy)
 ```
 
 `python -m ocotillo` is the same command, and `ocotillo --help` lists its
 options.
 
 For editor configuration, see the [language server guide](lsp.md).
+
+### Debugging a program
+
+For Python debug adapters, run a program with `--source-libraries` to retain
+the Scheme filenames and line tables of its libraries, even when a normal
+compiled cache exists. This mode uses the same library discovery rules as an
+ordinary run, but neither reads nor writes the generated library cache.
+A library's Python module has its source file as `__file__` in this mode.
+It cannot be combined with `OCOTILLO_PREBUILT`, which may have no sources.
+
+Install debugpy in the same Python environment as Ocotillo:
+
+```sh
+pip install debugpy
+ocotillo dap
+```
+
+The latter command serves the Debug Adapter Protocol (DAP) on standard input
+and output; it is meant to be started by a DAP client, not a terminal REPL.
+Send a standard debugpy launch request, using the same interpreter for the
+adapter and program, for example:
+
+```json
+{
+  "request": "launch",
+  "module": "ocotillo",
+  "args": ["--source-libraries", "/path/to/main.scm", "arg"],
+  "cwd": "/path/to/project",
+  "console": "internalConsole",
+  "redirectOutput": true,
+  "justMyCode": true,
+  "subProcess": false
+}
+```
+
+Breakpoints in program files and directly written library code use Scheme
+filenames and executable line numbers. The adapter currently exposes Python
+frame and variable names, and stepping may enter runtime helpers. Included
+fragments do not yet have independent runtime source locations. This is
+line-level debugging, not Scheme expression evaluation or expression-level
+stepping. Proper tail calls do not retain the frames they replace.
+The debugger is optional and is not part of the browser build.
 
 ### Running a program
 

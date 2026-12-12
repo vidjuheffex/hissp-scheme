@@ -4,6 +4,7 @@
     ocotillo FILE [ARG ...]           run a program
     ocotillo build ENTRY ... -o DIR   compile ahead what programs import
     ocotillo lsp                     start the language server
+    ocotillo dap                     start the debug adapter (requires debugpy)
 """
 
 from __future__ import annotations
@@ -15,7 +16,8 @@ from pathlib import Path
 from ocotillo import __version__, libraries
 
 
-def run(path, argv=None, *, library_path=(), build_dir=None, prebuilt=None):
+def run(path, argv=None, *, library_path=(), build_dir=None, prebuilt=None,
+        source_libraries=False):
     """Run the Scheme program in a file as `__main__`.
 
     `argv` is the rest of the program's command line, after its own name. Its
@@ -24,12 +26,17 @@ def run(path, argv=None, *, library_path=(), build_dir=None, prebuilt=None):
     into the project's `.scheme-build` or the user's cache directory. With
     `prebuilt`, they're loaded from that directory as `ocotillo build` left
     them, without a look at their sources.
+    With source_libraries, compile libraries directly from source without reading
+    or writing their generated Python caches, retaining Scheme code locations.
     """
     from ocotillo.lang.module import Session, main_module
 
     file = Path(path).resolve(strict=True)
     source = file.read_text("utf8")
-    libraries.discover(file, library_path=library_path, build_dir=build_dir, prebuilt=prebuilt)
+    libraries.discover(
+        file, library_path=library_path, build_dir=build_dir,
+        prebuilt=prebuilt, source_libraries=source_libraries,
+    )
     module = main_module()
     module.__file__ = str(file)
     # As for a Python script, modules beside the program can be imported.
@@ -85,9 +92,11 @@ def main(argv=None):
         from ocotillo.lsp.server import main as lsp_main
 
         return lsp_main(argv[1:])
+    if argv[:1] == ["dap"]:
+        return _dap(argv[1:])
     parser = argparse.ArgumentParser(
         prog="ocotillo",
-        usage="%(prog)s [options] [FILE [ARG ...]]\n       %(prog)s build ENTRY ... -o DIR\n       %(prog)s lsp",
+        usage="%(prog)s [options] [FILE [ARG ...]]\n       %(prog)s build ENTRY ... -o DIR\n       %(prog)s lsp\n       %(prog)s dap",
         description="Run a Scheme program, or start the REPL without one.",
         epilog="`ocotillo build --help` describes compiling a program's libraries ahead.",
     )
@@ -100,6 +109,10 @@ def main(argv=None):
         "--show-python", action="store_true",
         help="in the REPL, print the Python each form compiles to before running it",
     )
+    parser.add_argument(
+        "--source-libraries", action="store_true",
+        help="compile libraries from source without using their caches (for debugging)",
+    )
     parser.add_argument("file", nargs="?", metavar="FILE", help="the program to run")
     parser.add_argument(
         "args", nargs=argparse.REMAINDER, metavar="ARG", help="the program's command line"
@@ -107,6 +120,8 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         if args.file is None:
+            if args.source_libraries:
+                parser.error("--source-libraries requires a program")
             repl(
                 library_path=args.library_path,
                 build_dir=args.build_dir,
@@ -118,7 +133,8 @@ def main(argv=None):
         elif not Path(args.file).is_file():
             parser.error(f"can't open {args.file}")
         else:
-            run(args.file, args.args, library_path=args.library_path, build_dir=args.build_dir)
+            run(args.file, args.args, library_path=args.library_path, build_dir=args.build_dir,
+                source_libraries=args.source_libraries)
     except libraries.Error as error:
         parser.error(str(error))
     return 0
@@ -150,3 +166,25 @@ def _build(argv):
         parser.error(str(error))
     return 0
 
+
+def _dap(argv):
+    """Serve DAP over stdio using the optional Python debug adapter."""
+    import importlib.util
+    import runpy
+
+    parser = argparse.ArgumentParser(
+        prog="ocotillo dap",
+        description="Start the debugpy adapter over standard input and output.",
+    )
+    parser.parse_args(argv)
+    if importlib.util.find_spec("debugpy") is None:
+        parser.error("debugpy is required; install it into Ocotillo's Python environment")
+    # Run the same entry point as python -m debugpy.adapter. Don't parse the
+    # Scheme program in this process, and don't write anything to stdout.
+    saved = sys.argv
+    sys.argv = ["debugpy.adapter"]
+    try:
+        runpy.run_module("debugpy.adapter", run_name="__main__", alter_sys=True)
+    finally:
+        sys.argv = saved
+    return 0

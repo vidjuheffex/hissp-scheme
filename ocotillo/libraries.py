@@ -66,7 +66,11 @@ SOURCE_LIBRARY_PREFIX = "_ocotillo_library_"
 # after them. `build_dir` is where compiled libraries are kept, and None is
 # the user's cache directory. `prebuilt` is a directory of libraries that
 # were compiled ahead and are used without being checked.
-Settings = namedtuple("Settings", "library_path package_path build_dir prebuilt")
+# Source execution is opt-in: don't read or write generated library caches.
+Settings = namedtuple(
+    "Settings", "library_path package_path build_dir prebuilt source_libraries",
+    defaults=(False,),
+)
 
 
 _settings: Settings | None = None
@@ -83,7 +87,8 @@ def settings():
 
 
 def configure(
-    *, library_path=None, package_path=None, build_dir=_UNCHANGED, prebuilt=_UNCHANGED
+    *, library_path=None, package_path=None, build_dir=_UNCHANGED, prebuilt=_UNCHANGED,
+    source_libraries=_UNCHANGED,
 ):
     """Change the settings given, and tell this process's children of them.
 
@@ -103,12 +108,16 @@ def configure(
             return unchanged
         return None if path is None else Path(path).resolve()
 
-    _settings = chosen = Settings(
+    chosen = Settings(
         directories(library_path, current.library_path),
         directories(package_path, current.package_path),
         directory(build_dir, current.build_dir),
         directory(prebuilt, current.prebuilt),
+        current.source_libraries if source_libraries is _UNCHANGED else source_libraries,
     )
+    if chosen.source_libraries and chosen.prebuilt is not None:
+        raise Error("source library execution cannot be combined with OCOTILLO_PREBUILT")
+    _settings = chosen
     exported = {
         "OCOTILLO_LIBRARY_PATH": os.pathsep.join(map(str, chosen.library_path)),
         "OCOTILLO_BUILD_DIR": chosen.build_dir,
@@ -131,7 +140,8 @@ def _inherited(name):
     return written[1] if written is not None and written[0] == value else value
 
 
-def discover(script=None, *, library_path=(), build_dir=None, prebuilt=None):
+def discover(script=None, *, library_path=(), build_dir=None, prebuilt=None,
+             source_libraries=False):
     """Choose the settings for a program, or for the working directory without one.
 
     Its own libraries are looked for in the directories given, beside the
@@ -151,6 +161,7 @@ def discover(script=None, *, library_path=(), build_dir=None, prebuilt=None):
         package_path=packages,
         build_dir=build_dir,
         prebuilt=prebuilt or _inherited("OCOTILLO_PREBUILT") or None,
+        source_libraries=source_libraries,
     )
 
 
@@ -472,7 +483,14 @@ class _Loader:
 
 
 def _module_spec(library):
-    prebuilt = settings().prebuilt
+    chosen = settings()
+    if chosen.source_libraries:
+        if library.path is None:
+            raise ImportError(f"no Scheme source for {library.name}", name=library.name)
+        return importlib.util.spec_from_file_location(
+            library.name, library.path, loader=_Loader(library),
+        )
+    prebuilt = chosen.prebuilt
     file = None if prebuilt is None else prebuilt / f"{library.name}.py"
     if file is None or not file.is_file():
         file = build_dir() / f"{library.name}.py"
@@ -547,6 +565,9 @@ def _load(module, library):
     file = Path(module.__spec__.origin)
     _loading.add(name)
     try:
+        if settings().source_libraries:
+            _keys[name] = _compile(module, library, file, write_cache=False)
+            return
         if file.parent == settings().prebuilt:
             _run(module, file)
             return
@@ -618,9 +639,9 @@ def _key(module):
     return key
 
 
-def _compile(module, library, file):
+def _compile(module, library, file, *, write_cache=True):
     # This comes first: it has to see the compiler's files before they're loaded.
-    cache = _compiler_as_written()
+    cache = write_cache and _compiler_as_written()
     from ocotillo.lang.module import compile_library
 
     with recording() as record:
