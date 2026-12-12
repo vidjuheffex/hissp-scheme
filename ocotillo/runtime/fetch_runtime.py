@@ -61,6 +61,14 @@ max_response_bytes = Parameter(
     False, lambda n: False if n is False else _nonnegative(n)
 )
 
+    
+def validate_configuration(key, value):
+    if key.name == "redirect":
+        return _redirect_mode(value)
+    if key.name == "max-response-bytes" and value is False:
+        return False
+    return _nonnegative(value)
+
 
 def _header_name(name):
     if not string_q(name) or not _TOKEN.fullmatch(str(name)):
@@ -101,6 +109,10 @@ def header_ref(fields, name):
     return fields.get(_header_name(name), False)
 
 
+def header_contains(fields, name):
+    return _header_name(name) in fields
+
+
 def header_values(fields, name):
     return py_to_list(fields.getlist(_header_name(name)))
 
@@ -126,9 +138,12 @@ def payload(method, body, fields):
         return False
     if method in ("GET", "HEAD"):
         raise ValueError(f"{method} requests cannot have a body")
+    mime = None
     if isinstance(body, fetch_form.FormData):
+        if "content-type" in fields:
+            raise ValueError("form-data generates its own Content-Type")
         data, mime = body.encode()
-        fields.setdefault("content-type", mime)
+        fields["content-type"] = mime
     elif string_q(body):
         fields.setdefault("content-type", "text/plain;charset=UTF-8")
         data = body.encode("utf-8")
@@ -142,7 +157,17 @@ def payload(method, body, fields):
             "expected a string, bytevector, form data, or open binary input port"
         )
     stream = io.BytesIO(data)
-    return BodyPort.open(stream.read, stream.close, replay=data)
+    return BodyPort.open(stream.read, stream.close, replay=data, multipart_type=mime)
+
+
+def validate_payload(method, body, fields):
+    if body is False:
+        return
+    if method in ("GET", "HEAD"):
+        raise ValueError(f"{method} requests cannot have a body")
+    if body.multipart_type is not None:
+        if fields.getlist("content-type") != [body.multipart_type]:
+            raise ValueError("form-data Content-Type must match the generated boundary")
 
 
 def _response_port(raw, resources, limit, signal):
@@ -180,7 +205,8 @@ def _response_port(raw, resources, limit, signal):
     return port
 
 
-def send(url, method, fields, body, signal, received):
+def send(url, method, fields, body, signal, received,
+         redirect=None, hops=None, size=None):
     """Fetch headers and transfer ownership of the final connection to its body."""
     fields = fields.copy()
     for name in ("host", "content-length", "transfer-encoding"):
@@ -193,9 +219,9 @@ def send(url, method, fields, body, signal, received):
             "accept-encoding", "identity" if "range" in fields else "gzip, deflate"
         )
     mode, limit, size_limit = (
-        redirect_mode().name,
-        redirect_limit(),
-        max_response_bytes(),
+        (redirect_mode() if redirect is None else _redirect_mode(redirect)).name,
+        redirect_limit() if hops is None else _nonnegative(hops),
+        max_response_bytes() if size is None else size,
     )
     signal = None if signal is False else signal
     if signal is not None:
@@ -298,7 +324,11 @@ def clone_body(port):
 
 
 def body_form(port, fields):
-    return fetch_form.decode_form(body_bytevector(port), fields.get("content-type"))
+    data = body_bytevector(port)
+    try:
+        return fetch_form.decode_form(data, fields.get("content-type"))
+    except (TypeError, ValueError) as error:
+        raise FetchError(f"invalid form body: {error}") from error
 
 
 def body_used(port):

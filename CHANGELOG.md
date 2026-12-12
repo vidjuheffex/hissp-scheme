@@ -37,6 +37,11 @@ minor number and anything else raises the patch number.
 
 ### Changed
 
+- **Breaking:** `fetch` and `make-request` now accept a single optional
+  association list of named options rather than positional options.
+  Requests retain explicit configuration; per-call options take precedence.
+  Add `headers-contains?` and enforce the generated multipart Content-Type.
+
 - Use WHATWG URL for Fetch parsing, serialization, redirect resolution and
   origin checks. Preserve the canonical request target across native transports.
   **Breaking:** request URLs follow WHATWG serialization, including fragments,

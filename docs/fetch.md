@@ -13,9 +13,10 @@ as the comparison baseline.
 (define (save-score url score)
   (let ((out (open-output-string)))
     (json-write (list (cons 'score score)) out)
-    (let ((r (fetch (make-request url "POST"
-                     '(("content-type" . "application/json"))
-                     (get-output-string out)))))
+    (let ((r (fetch url
+                `((method . "POST")
+                  (headers . (("content-type" . "application/json")))
+                  (body . ,(get-output-string out))))))
       (if (response-ok? r)
           (response-json r)
           (error "Score upload failed" (response-status r) (response-text r))))))
@@ -26,7 +27,7 @@ as the comparison baseline.
 
 ## Requests and responses
 
-- `(fetch url-or-request [signal])` takes an absolute HTTP(S) URL string or a request
+- `(fetch url-or-request [options])` takes an absolute HTTP(S) URL string or a request
   record. It returns a response record as soon as the final headers arrive.
   Requests default to GET. HTTP statuses, including 404 and 500, are available
   through `response-status`. `response-ok?` recognizes statuses 200 through 299.
@@ -36,19 +37,19 @@ as the comparison baseline.
   names and support for repeated fields. Fetched response headers are
   immutable. Request bodies accept UTF-8 strings, bytevectors, form data, or binary
   input ports. GET and HEAD reject a supplied body.
-- `(make-request url [method [headers [body [signal]]]])` accepts a method
-  string, a headers record or list of dotted string pairs, a body, and an
-  abort signal. Use `#f` for an absent body or signal. The request copies
-  the headers and snapshots bytevectors and form data. A string body gets
-  a default Content-Type of `text/plain;charset=UTF-8`. A binary
-  upload port is single-use and the caller owns its lifetime. The transport
-  sets Host, Content-Length and Transfer-Encoding.
+- `(make-request url [options])` accepts the same options association list
+  as `fetch`, but constructs a request without sending it. Unknown and
+  duplicate options are errors. The request copies headers and snapshots
+  bytevectors and form data. A string body gets a default Content-Type of
+  `text/plain;charset=UTF-8`. The caller retains ownership of binary upload
+  ports. The transport sets Host, Content-Length and Transfer-Encoding.
 - Use `request?`, `request-url`, `request-method`, and `request-headers` to
   inspect requests. Responses provide `response?`, `response-url`,
   `response-redirected?`, `response-status-text`, and `response-headers`.
 - `make-headers` accepts an optional association list. `headers-ref` returns
   the combined field value or `#f` when absent. `headers-values` returns
-  each value separately. `headers->alist` preserves repeated fields.
+  each value separately. `headers-contains?` tests for presence, even when
+  the value is empty. `headers->alist` preserves repeated fields.
   Use `headers?`, `headers-set!`, `headers-append!`, and `headers-delete!`
   to inspect the type or edit request headers.
 - Follow redirects by default, up to 20 hops. Support a configurable limit,
@@ -69,12 +70,30 @@ as the comparison baseline.
   request blocks until the whole body has arrived. A request with an abort
   signal has not been tried there.
 
+## Request options
+
+Both constructors take a proper association list with symbol keys.
+
+| Option | Value | Default |
+| --- | --- | --- |
+| `method` | HTTP method string | `"GET"` |
+| `headers` | Headers record or alist | Empty headers |
+| `body` | String, bytevector, form data, binary input port, or `#f` | `#f` |
+| `signal` | Abort signal or `#f` | `#f` |
+| `redirect` | `'follow`, `'manual`, `'error` | `(fetch-redirect-mode)` |
+| `redirect-limit` | Nonnegative exact integer | `(fetch-redirect-limit)` |
+| `max-response-bytes` | Nonnegative exact integer or `#f` | `(fetch-max-response-bytes)` |
+
+Per-call options override stored request options, which override dynamic
+parameter defaults at fetch time. Headers and bodies are replaced rather
+than merged. An inherited body retains its one-shot state; replacing it
+does not consume the original. The original request's metadata is unchanged.
+
 ## URL syntax and origins
 
 Fetch follows the [WHATWG URL Standard, December 8, 2026 revision](https://github.com/whatwg/url/blob/a08ef586d5425254f5555838ab91ef80445b5843/url.bs)
 for parsing, serialization, international hostnames, origins and relative
 redirect references. It uses the pure-Python `pywhatwgurl` parser.
-SRFI 275 remains a separate, RFC-based library and is unchanged.
 
 Initial requests require a URL parseable without a base, with an HTTP or
 HTTPS scheme and no nonempty username or password. A validation error
@@ -140,7 +159,8 @@ a Fetch error. [Fetch body cloning](https://fetch.spec.whatwg.org/#concept-body-
 
 (define controller (make-abort-controller))
 (define download
-  (future (response-text (fetch level-url (abort-controller-signal controller)))))
+  (future
+    (response-text (fetch level-url `((signal . ,(abort-controller-signal controller)))))))
 
 ;; When the player leaves the loading screen:
 (abort! controller)
@@ -164,11 +184,13 @@ to that call.
 (define form (make-form-data))
 (form-data-append! form "level" "four")
 (form-data-append! form "asset" (make-form-file "tiles.bin" tile-bytes))
-(define uploaded (fetch (make-request upload-url "POST" '() form)))
+(define uploaded (fetch upload-url `((method . "POST") (body . ,form))))
 ```
 
 Pass a form as the request body to generate a multipart Content-Type with
-its matching boundary. `form-data-append!` preserves duplicate names.
+its matching boundary. Do not supply a Content-Type header with a form-data
+body or change the generated header before sending the request.
+`form-data-append!` preserves duplicate names.
 `form-data-set!` replaces all entries for a name at its first position,
 and `form-data-delete!` removes them. `form-data-ref` returns the first
 value or `#f`. `form-data-values` returns all values for a name and

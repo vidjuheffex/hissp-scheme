@@ -10,7 +10,7 @@
   (define (url path) (string-append origin path))
   (define (get path) (fetch (url path)))
   (define (request path method headers body)
-    (make-request (url path) method headers body))
+    (make-request (url path) `((method . ,method) (headers . ,headers) (body . ,body))))
   (define (content r name) (headers-ref (response-headers r) name))
   (define (parse-body text) (request-json (request "/echo" "POST" '() text)))
 
@@ -64,7 +64,7 @@
       (test-assert "null response body" (and (not (response-body r))
         (equal? (response-bytevector r) (bytevector)) (invalid-response-json? r))))
     (test-equal "HEAD has a null body" #f
-      (response-body (fetch (make-request (url "/level") "HEAD"))))
+      (response-body (fetch (make-request (url "/level") '((method . "HEAD"))))))
 
     (let* ((headers (make-headers '(("X-Test" . " a "))))
            (r (request "/echo" "post" headers "λ")))
@@ -117,26 +117,26 @@
         (list (content r "x-method") (response-text r))))
     (test-assert "ambiguous redirect fails" (raises-fetch-error? (lambda () (get "/two-locations"))))
     (test-equal "custom methods preserve case" "Custom"
-      (request-method (make-request (url "/echo") "Custom")))
+      (request-method (make-request (url "/echo") '((method . "Custom")))))
     (let ((r (fetch (request "/cross" "GET" '(("authorization" . "private") ("cookie" . "a=b")) #f))))
       (test-equal "cross-origin redirect removes credentials" '("" "")
         (list (content r "x-auth") (content r "x-cookie")))
       (close-port (response-body r)))
     (for-each
       (lambda (signal)
-        (let ((r (fetch (url "/url/redirect") signal)))
+        (let ((r (fetch (url "/url/redirect") `((signal . ,signal)))))
           (test-equal "relative redirects preserve empty query and escaped separators"
             "/target//a%2fb?" (response-text r))
           (test-equal "response URL uses the wire target"
             (url "/target//a%2fb?") (response-url r)))
         (test-equal "query-only redirect replaces rather than inherits the query"
-          "/query-redirect?" (response-text (fetch (url "/query-redirect?old") signal)))
+          "/query-redirect?" (response-text (fetch (url "/query-redirect?old") `((signal . ,signal)))))
         (test-equal "Unicode is encoded and encoded dot segments are resolved"
           "/target/caf%C3%A9/%61?"
-          (response-text (fetch (url "/target/café/a/%2e%2e/%61?") signal)))
+          (response-text (fetch (url "/target/café/a/%2e%2e/%61?") `((signal . ,signal)))))
         (for-each
           (lambda (path)
-            (let ((r (fetch (url (string-append path "#fragment")) signal)))
+            (let ((r (fetch (url (string-append path "#fragment")) `((signal . ,signal)))))
               (test-equal "WHATWG target is transmitted without rewriting"
                 path (response-text r))
               (test-equal "response URL excludes the fragment"
@@ -144,11 +144,11 @@
           '("/target/%FF" "/target/%GG" "/target/a%2fb?" "/target/x|y"
             "/target/a[1]" "/target/%2f?raw=%GG"))
         (test-assert "invalid host is rejected before following"
-          (raises-fetch-error? (lambda () (fetch (url "/bad-redirect") signal))))
+          (raises-fetch-error? (lambda () (fetch (url "/bad-redirect") `((signal . ,signal))))))
         (let ((same (fetch (request "/same-reference" "GET"
-                            '(("authorization" . "private") ("cookie" . "a=b")) #f) signal))
+                            '(("authorization" . "private") ("cookie" . "a=b")) #f) `((signal . ,signal))))
               (cross (fetch (request "/cross-reference" "GET"
-                             '(("authorization" . "private") ("cookie" . "a=b")) #f) signal)))
+                             '(("authorization" . "private") ("cookie" . "a=b")) #f) `((signal . ,signal)))))
           (test-equal "same-origin network-path reference retains credentials"
             '("private" "a=b") (list (content same "x-auth") (content same "x-cookie")))
           (test-equal "cross-origin network-path reference strips credentials"
@@ -192,14 +192,63 @@
         (raises-fetch-error? (lambda () (fetch "https://example.test:0/"))))
       (test-equal "backslash is a WHATWG special-scheme separator"
         "https://example.test/evil.test/" (request-url (make-request "https://example.test\\evil.test/")))
-      (test-error "invalid method token" #t (make-request (url "/") "bad method"))
-      (test-error "forbidden method" #t (make-request (url "/") "tRaCe"))
+      (test-error "invalid method token" #t (make-request (url "/") '((method . "bad method"))))
+      (test-error "forbidden method" #t (make-request (url "/") '((method . "tRaCe"))))
       (test-error "text input port upload" #t (request "/echo" "PUT" '() (open-input-string "x")))
       (test-error "excess request options" #t (make-request (url "/") "GET" '() #f #f #f))
-      (test-error "invalid signal" #t (make-request (url "/") "GET" '() #f #t))
+      (test-error "invalid signal" #t (make-request (url "/") '((signal . #t))))
       (test-error "unexpected fetch options" #t (fetch (url "/") #f #f))
       (test-error "transport owns Content-Length" #t
         (fetch (request "/echo" "POST" '(("Content-Length" . "50")) "x"))))
+
+    (test-group "named options"
+      (test-error "unknown option" #t (make-request (url "/") '((bogus . #t))))
+      (test-error "duplicate option" #t (make-request (url "/") '((method . "GET") (method . "POST"))))
+      (test-error "malformed option" #t (make-request (url "/") '(method)))
+      (test-error "improper options" #t (make-request (url "/") '((method . "GET") . tail)))
+      (test-error "bad redirect" #t (make-request (url "/") '((redirect . bogus))))
+      (test-error "bad redirect limit" #t (make-request (url "/") '((redirect-limit . -1))))
+      (test-error "bad maximum size" #t (make-request (url "/") '((max-response-bytes . #t))))
+      (let* ((opts (list (cons 'method "POST") (cons 'body "original")
+                         (cons 'redirect 'manual)))
+             (r (make-request (url "/echo") opts)))
+        (set-cdr! (car opts) "GET")
+        (test-equal "request snapshots option values" "POST" (request-method r))
+        (test-equal "body replacement does not claim original" "new"
+          (response-text (fetch r '((body . "new")))))
+        (test-assert "original remains unused" (not (request-body-used? r)))
+        (test-error "inherited body incompatible with GET" #t (fetch r '((method . "GET"))))
+        (test-equal "explicit false body clears it" ""
+          (response-text (fetch r '((method . "GET") (body . #f)))))
+        (test-equal "inherited body is consumed" "original" (response-text (fetch r)))
+        (test-assert "inherited body used" (request-body-used? r)))
+      (let ((r (make-request (url "/loop") '((redirect . manual)))))
+        (parameterize ((fetch-redirect-mode 'error))
+          (let ((response (fetch (request-clone r))))
+            (test-equal "stored configuration beats parameter" 302 (response-status response))
+            (close-port (response-body response))))
+        (test-assert "per-call configuration beats stored configuration"
+          (raises-fetch-error? (lambda () (fetch r '((redirect . error)))))))
+      (let ((r (make-request (url "/loop"))))
+        (parameterize ((fetch-redirect-mode 'manual))
+          (let ((response (fetch r)))
+            (test-equal "parameter default resolved at fetch time" 302 (response-status response))
+            (close-port (response-body response)))))
+      (let ((h (make-headers '(("Set-Cookie" . "a=1") ("set-cookie" . "b=2") ("x" . "")))))
+        (test-assert "empty field present" (headers-contains? h "X"))
+        (test-assert "missing field absent" (not (headers-contains? h "missing")))
+        (test-equal "combined cookie lookup" "a=1, b=2" (headers-ref h "set-cookie"))
+        (test-equal "individual cookie lookup" '("a=1" "b=2") (headers-values h "SET-COOKIE")))
+      (let* ((form (make-form-data))
+             (r (request "/echo" "POST" '() form))
+             (copy (request-clone r)))
+        (test-error "explicit multipart type" #t
+          (request "/echo" "POST" '(("content-type" . "multipart/form-data")) form))
+        (headers-delete! (request-headers r) "content-type")
+        (test-error "multipart header deletion" #t (fetch r))
+        (test-error "multipart header override" #t (fetch copy '((headers . ()))))
+        (test-assert "failed multipart validation leaves body unused" (not (request-body-used? copy)))
+        (test-assert "clone retains matching boundary" (form-data? (response-form-data (fetch copy))))))
 
     (test-group "request and response clones"
       (let* ((p (open-input-bytevector (bytevector 1 2 3 4)))
@@ -288,14 +337,14 @@
 
     (test-group "cancellation"
       (let* ((controller (make-abort-controller))
-             (r (fetch (url "/text") (abort-controller-signal controller)))
+             (r (fetch (url "/text") `((signal . ,(abort-controller-signal controller)))))
              (port (response-body r)))
         (peek-u8 port)
         (abort! controller)
         (test-assert "abort discards bytes buffered by peek-u8"
           (guard (e (else (abort-error? e))) (read-u8 port) #f)))
       (let* ((controller (make-abort-controller)) (signal (abort-controller-signal controller))
-             (r (make-request (url "/wait-headers") "GET" '() #f signal))
+             (r (make-request (url "/wait-headers") `((signal . ,signal))))
              (job (async (fetch (request-clone r)))))
         (test-assert "signal and controller predicates" (and (abort-controller? controller)
           (abort-signal? signal) (eq? (request-signal r) signal) (not (abort-signal-aborted? signal))))
@@ -308,14 +357,14 @@
           (and (abort-signal-aborted? signal)
                (guard (e (else (abort-error? e))) (fetch r) #f))))
       (let* ((controller (make-abort-controller))
-             (r (fetch (url "/wait-body") (abort-controller-signal controller)))
+             (r (fetch (url "/wait-body") `((signal . ,(abort-controller-signal controller)))))
              (copy (response-clone r))
              (reader (async (response-text copy))))
         (abort! controller)
         (test-assert "abort reaches a waiting body reader" (guard (e (else (abort-error? e))) (await reader) #f))
         (test-assert "abort reaches unread body branches" (guard (e (else (abort-error? e))) (response-text r) #f)))
       (let* ((signal (abort-controller-signal (make-abort-controller)))
-             (r (fetch (make-request (url "/r/307") "POST" '() "payload" signal))))
+             (r (fetch (make-request (url "/r/307") `((method . "POST") (body . "payload") (signal . ,signal))))))
         (test-equal "live signal follows redirects and reads the body" "payload" (response-text r))))
 
     (let* ((r (get "/gzip")) (p (response-body r)))

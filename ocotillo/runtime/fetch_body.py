@@ -82,19 +82,20 @@ class _Source:
 class BodyPort(io.BufferedIOBase):
     """One branch of a Fetch body, shared by direct reads and body helpers."""
 
-    def __init__(self, source, buffer, replay, signal):
+    def __init__(self, source, buffer, replay, signal, multipart_type):
         super().__init__()
         self.source = source
         self.buffer = buffer
         self.replay = replay
+        self.multipart_type = multipart_type
         self.signal = signal
         self.used = False
         self.lock = threading.RLock()
         source.buffers[self] = buffer
 
     @classmethod
-    def open(cls, read, close, replay=None, signal=None):
-        return cls(_Source(read, close), deque(), replay, signal)
+    def open(cls, read, close, replay=None, signal=None, multipart_type=None):
+        return cls(_Source(read, close), deque(), replay, signal, multipart_type)
 
     def readable(self):
         return True
@@ -106,7 +107,8 @@ class BodyPort(io.BufferedIOBase):
     def clone(self):
         with self.lock, self.source.changed:
             self._require_unused()
-            return BodyPort(self.source, self.buffer.copy(), self.replay, self.signal)
+            return BodyPort(self.source, self.buffer.copy(), self.replay, self.signal,
+                            self.multipart_type)
 
     def close(self):
         with self.lock, self.source.changed:
