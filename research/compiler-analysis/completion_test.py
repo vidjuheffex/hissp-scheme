@@ -85,8 +85,22 @@ class CompletionTests(unittest.TestCase):
   (define intermediate 5)
   (let ((index 1))
     (+ in¦""")
-        self.assertEqual(set(items), {"input-value", "intermediate", "index"})
+        self.assertEqual(
+            {label for label, item in items.items() if item["detail"] == "local binding"},
+            {"input-value", "intermediate", "index"},
+        )
+        self.assertIn("integer?", items)
+        self.assertIn("inexact", items)
         self.assertEqual(items["input-value"]["detail"], "local binding")
+
+    def test_letrec_initializers_and_current_procedure_use_actual_bindings(self):
+        prefix = "(import (scheme base))\n"
+        for form in ("letrec", "letrec*"):
+            with self.subTest(form=form):
+                items = self.candidates(prefix + f"({form} ((abc-a (lambda () abc-¦)) (abc-b 42)) abc-a)")
+                self.assertEqual(set(items), {"abc-a", "abc-b"})
+        items = self.candidates(prefix + "(define (abc-recursive n) (abc-re¦")
+        self.assertEqual(set(items), {"abc-recursive"})
 
     def test_shadowing_keeps_only_the_innermost_binding(self):
         items = self.candidates(

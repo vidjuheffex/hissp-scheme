@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
+from uuid import uuid4
 
 from ocotillo import names
 from ocotillo.lang import expand
@@ -206,9 +207,9 @@ def complete(request, *, source_cache=None):
     offset = offset_at(original, request["completion"])
     start, end = token_range(text, offset)
     prefix = text[start:offset]
-    marker = "ocotillo-completion-probe"
+    marker = "ocotillo-completion-probe-" + uuid4().hex
     while marker in text:
-        marker += "-x"
+        marker = "ocotillo-completion-probe-" + uuid4().hex
     # Don't replace hash syntax or ordinary numeric tokens with identifiers.
     if (prefix.startswith("#") or (prefix and prefix[0].isdigit())
             or text[start:end].startswith("#")):
