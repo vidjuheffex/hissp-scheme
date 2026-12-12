@@ -1,0 +1,39 @@
+name: Research - Scheme language server compatibility
+
+on:
+  push:
+    branches: ["audit/scheme-langserver-ocotillo"]
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [control, hybrid, hybrid-stub, ocotillo]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Fetch pinned scheme-langserver 2.3.0
+        run: |
+          curl -fL --retry 3 --max-time 120 \
+            https://github.com/ufo5260987423/scheme-langserver/releases/download/2.3.0/scheme-langserver-x86_64-linux-glibc \
+            -o "$RUNNER_TEMP/scheme-langserver"
+          echo "107a291c60229d82698834085d2e43497208bed48f7091f43eeb52bed39d8126  $RUNNER_TEMP/scheme-langserver" | sha256sum --check
+          chmod +x "$RUNNER_TEMP/scheme-langserver"
+          "$RUNNER_TEMP/scheme-langserver" --version
+      - name: Probe actual LSP responses
+        run: |
+          python3 research/langserver/probe.py "$RUNNER_TEMP/scheme-langserver" \
+            --scenario ${{ matrix.scenario }} --output "$RUNNER_TEMP/langserver-results"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: langserver-${{ matrix.scenario }}
+          path: ${{ runner.temp }}/langserver-results
+          if-no-files-found: warn
