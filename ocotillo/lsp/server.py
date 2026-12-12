@@ -304,15 +304,18 @@ class Server:
         return snapshot
 
     def completion(self, path, position):
-        key = path, point(position)
+        return self.editor_query(path, position, "completion")
+
+    def editor_query(self, path, position, kind):
+        key = kind, path, point(position)
         cached = self.completions.get(key)
         if cached is not None and all(
                 stamp == file_stamp(Path(file))
                 for file, stamp in cached["stamps"].items()):
             self.completions.move_to_end(key)
-            return cached["completion"]
+            return cached[kind]
         request = self.analysis_request(path)
-        request["completion"] = position
+        request[kind] = position
         encoded = json.dumps(request, ensure_ascii=False).encode("utf-8")
         if len(encoded) > 8 * 1024 * 1024:
             raise ValueError("analysis request exceeds size limit")
@@ -324,7 +327,7 @@ class Server:
         self.completions.move_to_end(key)
         while len(self.completions) > MAX_SNAPSHOTS:
             self.completions.popitem(last=False)
-        return result["completion"]
+        return result[kind]
 
     def initialize(self, params=None):
         if self.initialized:
@@ -342,6 +345,8 @@ class Server:
                 "textDocumentSync": {"openClose": True, "change": 1, "save": {"includeText": False}},
                 "hoverProvider": True,
                 "completionProvider": {"resolveProvider": False, "triggerCharacters": ["."]},
+                "signatureHelpProvider": {"triggerCharacters": [" ", "("],
+                                          "retriggerCharacters": [" "]},
                 "definitionProvider": True,
                 "implementationProvider": True,
                 "referencesProvider": True,
@@ -402,13 +407,16 @@ class Server:
             raise RPCError(-32600, "server has shut down")
         if method in ("textDocument/hover", "textDocument/definition",
                       "textDocument/implementation", "textDocument/references",
-                      "textDocument/documentHighlight", "textDocument/completion"):
+                      "textDocument/documentHighlight", "textDocument/completion",
+                      "textDocument/signatureHelp"):
             uri = params["textDocument"]["uri"]
             path = path_from_uri(uri)
             position = params["position"]
             point(position)
             if method == "textDocument/completion":
                 return self.completion(path, position)
+            if method == "textDocument/signatureHelp":
+                return self.editor_query(path, position, "signatureHelp")
             snapshot = self.snapshot(path)
             if self.publish_diagnostics:
                 self.refresh_diagnostics(path, snapshot)

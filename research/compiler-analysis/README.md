@@ -111,3 +111,29 @@ The analysis expander now observes the compiler's actual `MethodCall` IR, rather
 ## Receiver binding hints
 
 The analysis pass now also follows the actual compiler IR variable identities for single-initializer module definitions, parallel/sequential lexical bindings and sequential internal definitions. Aliases of known values and constructors imported as immutable Python bindings are supported. The pass never guesses lambda/named-let parameters or forward references; assignments anywhere in expanded code, repeated definitions and import rebinding conservatively invalidate dependent hints. Opaque expansion, missing imports or malformed source suppress binding-based inference (bounded EOF list recovery still permits completion); direct literal/constructor metadata remains independent. The pass examines the entry module, not arbitrary exported Scheme values in other modules. It does not prove runtime types, analyze arbitrary returns, or model runtime mutation via Python/eval. This is advisory editor metadata; execution compilation is unchanged.
+
+
+## Signature help and import completion — 0.7.0 feature freeze
+
+Signature help uses actual compiler-observed call sites and the located reader's
+written argument positions. Scheme procedures, statically known Python functions,
+constructors, receiver methods, and compiler-recognized call/kw forms can expose
+their signatures, documentation and active parameter. Python parameter metadata
+is parsed without evaluation; missing/dynamic signatures remain unavailable.
+Library completion discovers bundled and source-visible project/package libraries
+under bounded filesystem limits, including numeric SRFI components. Bare Python
+imports suggest top-level source-visible module names. Export completion uses
+the existing compiler import planner for only, except and the old name in rename,
+including nested import transformations. It does not suggest fabricated exports
+or execute package providers. Both requests reuse the bounded worker and separate
+position-query cache. Incomplete or opaque source may limit results.
+
+The intended first public LSP release is an experimental command in 0.7.0.
+Feature scope is frozen here: hover, definitions/implementations, references,
+document highlights, diagnostics, expression/import completion, signature help
+and conservative Python receiver metadata. Rename, workspace-wide indexing,
+semantic tokens, general type inference, executable procedural macro analysis,
+and full Python package/type discovery are deferred. Remaining work is release
+hardening: audit execution boundaries and cache/resource behavior, integrate
+tests into regular CI, validate supported Python versions and the installed
+wheel, document editor setup and limitations, and smoke-test actual projects.

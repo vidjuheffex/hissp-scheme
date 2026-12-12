@@ -38,6 +38,9 @@ jobs:
       - name: Test compiler-backed completion via the LSP
         run: uv run --locked python research/compiler-analysis/completion_test.py
 
+      - name: Test signature help and import completion
+        run: uv run --locked python research/compiler-analysis/editor_queries_test.py
+
       - name: Test error recovery and Flymake-compatible diagnostics
         run: uv run --locked python research/compiler-analysis/diagnostics_test.py
 

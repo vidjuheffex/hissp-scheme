@@ -8,7 +8,7 @@ implementation of lexical scope, import transformations, or macro hygiene.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from uuid import uuid4
 
@@ -99,6 +99,12 @@ class Probe:
     marker: str
     candidates: dict | None = None
     blocked: bool = False
+    import_specs: list = field(default_factory=list)
+
+    def observe_import(self, project, spec):
+        span = project.span_of(spec)
+        if span is not None and span.file == self.file and span.start <= self.start < span.end:
+            self.import_specs.append(spec)
 
     def matches(self, identifier, span):
         return (span.file == self.file and span.start == self.start
@@ -238,9 +244,10 @@ def complete(request, *, source_cache=None):
     marker = lead + "ocotillo-completion-probe-" + uuid4().hex
     while marker in text:
         marker = lead + "ocotillo-completion-probe-" + uuid4().hex
-    # Don't replace hash syntax or ordinary numeric tokens with identifiers.
-    if (prefix.startswith("#") or (prefix and prefix[0].isdigit())
-            or text[start:end].startswith("#")):
+    # Numeric components of a library name can be completed. Numeric
+    # expressions elsewhere still never get identifier suggestions.
+    numeric = bool(prefix and prefix[0].isdigit())
+    if prefix.startswith("#") or text[start:end].startswith("#"):
         return {"completion": {"isIncomplete": False, "items": []},
                 "stamps": {str(path): stamp}}
 
@@ -252,7 +259,13 @@ def complete(request, *, source_cache=None):
         completion=probe,
     )
     range_ = {"start": lsp_position(original, start), "end": lsp_position(original, end)}
-    items = probe.items(project, range_)
+    from ocotillo.lang.editor_queries import complete_import
+
+    imported = complete_import(project, probe, range_)
+    if imported is not None:
+        return {"completion": imported,
+                "stamps": project.stamps | project.python.stamps | {str(path): stamp}}
+    items = [] if numeric else probe.items(project, range_)
     # Describing candidates can discover more Python source dependencies.
     stamps = project.stamps | project.python.stamps
     stamps[str(path)] = stamp

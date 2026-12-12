@@ -128,6 +128,10 @@ def analyze(request, cache=None):
         from ocotillo.lang.completion import complete
 
         return complete(request, source_cache=cache)
+    if "signatureHelp" in request:
+        from ocotillo.lang.editor_queries import signature_help
+
+        return signature_help(request, source_cache=cache)
     project = ProjectAnalysis(
         request["path"], text=request.get("text"), overlays=request.get("overlays"),
         library_path=request.get("library_path", ()), source_cache=cache,

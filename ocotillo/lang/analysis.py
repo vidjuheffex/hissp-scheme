@@ -124,7 +124,17 @@ class AnalysisExpander(expand.Expander):
         if (type(binding) is tuple and binding[0] == "method"
                 and type(node) is ir.MethodCall):
             self.project.observe_method(form.car, node, self.module)
+        if self.project.signature and type(node) in (ir.Call, ir.MethodCall):
+            self.project.observe_call(form, form.car,
+                                      "method" if type(node) is ir.MethodCall else "ordinary")
         return node
+
+    def head_binding(self, form, env):
+        binding = super().head_binding(form, env)
+        if (self.project.signature and binding is expand.CORE["call/kw"]
+                and type(form.cdr) is expand.Pair):
+            self.project.observe_call(form, form.cdr.car, "keyword")
+        return binding
 
     def python_value(self, module, attributes):
         # The optimizer's normal getattr can invoke a dynamic attribute hook.
@@ -147,6 +157,9 @@ class AnalysisExpander(expand.Expander):
         return forms
 
     def import_node(self, specs):
+        if self.project.completion is not None:
+            for spec in specs:
+                self.project.completion.observe_import(self.project, spec)
         node = super().import_node(specs)
         self.imports[node] = tuple(self.project.span_of(spec) for spec in specs)
         return node
@@ -175,9 +188,11 @@ class ProjectAnalysis:
     """
 
     def __init__(self, path, *, text=None, library_path=(), work_limit=250_000,
-                 overlays=None, source_cache=None, completion=None):
+                 overlays=None, source_cache=None, completion=None, signature=False):
         self.path = Path(path).resolve()
         self.completion = completion
+        self.signature = signature
+        self.call_sites = defaultdict(set)
         self.configuration = libraries.source_settings(self.path, library_path=library_path)
         self.source_cache = source_cache
         self.python = PythonSources(self.path, source_cache=source_cache)
@@ -510,6 +525,34 @@ class ProjectAnalysis:
             return ("dynamic-python", binding[0], str(binding[1:]))
         return binding
 
+    def observe_call(self, form, identifier, kind):
+        span = self.span_of(form)
+        head = identifier_span(identifier)
+        if (span is not None and head is not None and span.file == str(self.path)
+                and head.file == span.file and span.start < head.start < span.end):
+            self.call_sites[span.start].add((head.start, head.end, kind))
+
+    def note_procedure(self, key, value):
+        item = self.info.get(key)
+        if item is None:
+            return False
+        if (type(value) is ir.Call and type(value.function) is ir.PyRef
+                and value.function.module == "ocotillo.runtime.keywords"
+                and value.function.attributes == ("scheme_keyword_procedure",)
+                and len(value.arguments) == 1):
+            value = value.arguments[0]
+        if type(value) is not ir.Lambda:
+            return False
+        item.kind = "procedure"
+        parameters = [v.name.name for v in value.parameters]
+        if value.rest is not None:
+            parameters += [".", value.rest.name.name]
+        if value.keywords:
+            parameters.append("(" + " ".join(v.name.name for v in value.keywords) + ")")
+        item.signature = "(" + " ".join([item.name, *parameters]) + ")"
+        item.documentation = item.documentation or value.doc
+        return True
+
     def receiver_type(self, node):
         """Only literals and direct, source-known Python constructor calls."""
         if type(node) in (ir.Const, ir.Python):
@@ -634,13 +677,8 @@ class ProjectAnalysis:
             item = self.info.get(key)
             value = node.value
             self.aliases.pop(key, None)
-            if type(value) is ir.Lambda and item is not None:
-                item.kind = "procedure"
-                parameters = [v.name.name for v in value.parameters]
-                if value.rest is not None:
-                    parameters += [".", value.rest.name.name]
-                item.signature = "(" + " ".join([item.name, *parameters]) + ")"
-                item.documentation = item.documentation or value.doc
+            if self.note_procedure(key, value):
+                pass
             elif type(value) in (ir.GlobalRef, ir.PyRef):
                 target = (self.global_reference(value, env) if type(value) is ir.GlobalRef
                           else ("python", value.module, ".".join(value.attributes)))

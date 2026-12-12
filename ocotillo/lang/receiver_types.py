@@ -88,6 +88,7 @@ class ReceiverTypes:
 
     def bind(self, local, variable, value, env):
         if not variable.assigned:
+            self.project.note_procedure(variable, value)
             hint = self.hint(value, env, local)
             if hint is not None:
                 local[variable] = hint
@@ -102,6 +103,7 @@ class ReceiverTypes:
             scoped = local.copy()
             for variable, value in zip(node.variables, node.values):
                 if not variable.assigned:
+                    self.project.note_procedure(variable, value)
                     hint = self.hint(value, env, local)
                     if hint is not None:
                         scoped[variable] = hint
