@@ -18,6 +18,7 @@ from types import ModuleType, SimpleNamespace
 from ocotillo import libraries, names
 from ocotillo.lang import derived, expand, ir, module
 from ocotillo.lang.python_sources import PythonSources, literal_type
+from ocotillo.lang.receiver_types import ReceiverTypes
 from ocotillo.lang.read import IncompleteInput, SyntaxSourceReader
 from ocotillo.lang.source_cache import file_stamp
 from ocotillo.lang.source_info import Binding as Info, Source
@@ -122,7 +123,7 @@ class AnalysisExpander(expand.Expander):
         # No additional evaluation or independent interpretation of syntax.
         if (type(binding) is tuple and binding[0] == "method"
                 and type(node) is ir.MethodCall):
-            self.project.observe_method(form.car, node)
+            self.project.observe_method(form.car, node, self.module)
         return node
 
     def python_value(self, module, attributes):
@@ -180,6 +181,7 @@ class ProjectAnalysis:
         self.configuration = libraries.source_settings(self.path, library_path=library_path)
         self.source_cache = source_cache
         self.python = PythonSources(self.path, source_cache=source_cache)
+        self.receiver_types = ReceiverTypes(self)
         self.stamps = {}
         self.remaining = work_limit
         self.sources = {}
@@ -218,6 +220,7 @@ class ProjectAnalysis:
             declared = self.declared_library(forms)
             label = library_label(declared) if declared is not None else str(self.path)
             self.entry, env = self.new_module(label)
+            self.receiver_types.entry = env
             self.run_forms(env, self.path, forms, positions)
         except AnalysisLimit as error:
             self.diagnose(str(self.path), str(error), code="analysis-limit", severity=2)
@@ -225,14 +228,21 @@ class ProjectAnalysis:
             self.diagnose(str(self.path), str(error), code="analysis-gap", severity=3)
         except SyntaxError as error:
             self.expansion_error(str(self.path), error, None)
+        try:
+            self.receiver_types.finish()
+        except AnalysisLimit as error:
+            self.diagnose(str(self.path), str(error), code="analysis-limit", severity=2)
 
     def step(self, count=1):
         self.remaining -= count
         if self.remaining < 0:
             raise AnalysisLimit("source analysis work limit reached")
 
-    def diagnose(self, file, message, span=None, *, code="syntax-error", severity=1):
+    def diagnose(self, file, message, span=None, *, code="syntax-error", severity=1,
+                 recovered_list=False):
         self.complete = False
+        if not recovered_list:
+            self.receiver_types.inference_safe = False
         if code in ("analysis-gap", "analysis-limit", "import-unavailable"):
             self.uncertain = True
         # Diagnostics from a macro's template belong to its written file.
@@ -347,7 +357,7 @@ class ProjectAnalysis:
                 self.diagnose(str(path),
                               f"Unclosed list: missing {len(openings)} closing {noun}.",
                               source.span(offset, offset + 1),
-                              code="incomplete-input")
+                              code="incomplete-input", recovered_list=True)
             forms, positions, ranges = tuple(forms), dict(reader.positions), dict(reader.ranges)
             if use_cache and complete:
                 cache.put(cache_key, source.text, (forms, positions, ranges))
@@ -519,11 +529,16 @@ class ProjectAnalysis:
         self.info[key] = item
         return key
 
-    def observe_method(self, identifier, node):
-        span = identifier_span(identifier)
-        if span is None:
+    def observe_method(self, identifier, node, env):
+        if identifier_span(identifier) is None:
             return
-        receiver = self.receiver_type(node.value)
+        if env is self.receiver_types.entry:
+            self.receiver_types.observe(identifier, node)
+        else:
+            self.emit_method(identifier, node, self.receiver_type(node.value))
+
+    def emit_method(self, identifier, node, receiver):
+        span = identifier_span(identifier)
         if self.completion is not None and self.completion.matches(identifier, span):
             self.completion.observe_method(self, identifier, receiver)
             return
@@ -533,6 +548,8 @@ class ProjectAnalysis:
         self.occurrences.add(Occurrence(root(identifier).name, span, "reference", key))
 
     def observe(self, identifier, binding, role, env):
+        if role == "write" and type(binding) is Global:
+            self.receiver_types.invalid.add(self.key_for(binding))
         span = identifier_span(identifier)
         if span is None:
             return
@@ -594,9 +611,11 @@ class ProjectAnalysis:
                      if provider not in self.python_modules else provider.__name__)
             site = ImportSite(label, span)
             for name, (_, origin) in values.items():
+                self.receiver_types.rebind(env, name)
                 key = self.origin_key(*origin)
                 self.imported[(env, name, key)] = site
             for name, macro in macros.items():
+                self.receiver_types.rebind(env, name)
                 self.imported[(env, name, macro)] = site
         # The existing compiler installs the plans, including its import-set
         # collision policy. The analysis doesn't implement it independently.
@@ -643,6 +662,7 @@ class ProjectAnalysis:
         for form in forms:
             for node in expander.toplevel(form):
                 try:
+                    self.receiver_types.stage(env, node)
                     self.stage(expander, node)
                 except (SyntaxError, ImportError, NameError, OSError) as error:
                     if isinstance(error, (AnalysisGap, SyntaxError)):

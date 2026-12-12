@@ -309,6 +309,62 @@ __all__ = ["Widget"]
         self.assertEqual(binding["definition"]["range"]["start"], {"line": 3, "character": 8})
         self.assertFalse(module.with_suffix(".ran").exists())
 
+    def test_receiver_inference_for_globals_and_lexical_bindings(self):
+        prefix = "(import (scheme base) (scheme python))\n"
+        self.assertIn(".read_text", self.candidates(prefix +
+            '(define path (pathlib..Path "README.md"))\n(.read_t¦ path)'))
+        self.assertIn(".upper", self.candidates(prefix +
+            '(define text "hello")\n(define alias text)\n(.upp¦ alias)'))
+        self.assertIn(".read_text", self.candidates(prefix +
+            '(import (only pathlib Path))\n(define p (Path "."))\n(.read_t¦ p)'))
+        self.assertIn(".upper", self.candidates(prefix +
+            '(let ((text "hello")) (.upp¦ text))'))
+        self.assertIn(".upper", self.candidates(prefix +
+            '(let* ((text "hello") (alias text)) (.upp¦ alias))'))
+        self.assertIn(".upper", self.candidates(prefix +
+            '(define (f) (define text "hello") (.upp¦ text))'))
+        self.assertIn(".upper", self.candidates(prefix +
+            '(let ((text "hello")) (lambda () (.upp¦ text)))'))
+        self.assertIn(".upper", self.candidates(prefix +
+            '(define text "hello")\n(.upp¦ text'))
+        self.assertFalse(self.candidates(prefix +
+            '(define text "hello")\n(let ((text 42)) (.upp¦ text))'))
+        self.assertIn(".bit_length", self.candidates(prefix +
+            '(define text "hello")\n(let ((text 42)) (.bit_l¦ text))'))
+        self.assertFalse(self.candidates(prefix +
+            '(let ((text "hello") (alias text)) (.upp¦ alias))'))
+        self.assertFalse(self.candidates(prefix +
+            '(define text "hello")\n(define (f text) (.upp¦ text))'))
+        self.assertFalse(self.candidates(prefix +
+            '(.upp¦ text)\n(define text "hello")'))
+        result = analyze({"path": str(self.path), "text": prefix +
+                          '(define path (pathlib..Path "."))\n(.read_text path)'})
+        event = next(event for event in result["occurrences"] if event["name"] == ".read_text")
+        binding = result["bindings"][event["binding"]]
+        self.assertEqual(binding["status"], "resolved")
+        self.assertIsNotNone(binding["definition"])
+
+    def test_receiver_inference_invalidates_mutated_and_redefined_bindings(self):
+        prefix = "(import (scheme base) (scheme python))\n"
+        for body in (
+            '(define text "hello")\n(.upp¦ text)\n(set! text 1)',
+            '(define text "hello")\n(.upp¦ text)\n(define text 1)',
+            '(define text "hello")\n(define alias text)\n(set! text 1)\n(.upp¦ alias)',
+            '(define text "hello")\n(define (mutate) (set! text 1))\n(.upp¦ text)',
+            '(let ((text "hello")) (.upp¦ text) (set! text 1))',
+            '(let ((text "hello")) (lambda () (set! text 1)) (.upp¦ text))',
+            '(let ((text "hello")) (let ((alias text)) (set! text 1) (.upp¦ alias)))',
+            '(define (f text) (.upp¦ text))',
+            '(define text "hello")\n(.upp¦ text)\n"unfinished',
+            '(define text "hello")\n(.upp¦ text)\n(import (missing lib))',
+        ):
+            with self.subTest(body=body):
+                self.assertFalse(self.candidates(prefix + body))
+        # An unrelated local with the same spelling cannot invalidate the
+        # compiler identity of the outer variable.
+        self.assertIn(".upper", self.candidates(prefix +
+            '(let ((text "hello")) (let ((text 1)) (set! text 2)) (.upp¦ text))'))
+
     def test_no_completion_in_non_expression_data_and_binding_names(self):
         prefix = "(import (scheme base) (concurrency futures))\n"
         for expression in (
