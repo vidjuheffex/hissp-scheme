@@ -188,6 +188,10 @@ class Server:
         self.worker = WorkerClient(timeout)
         self.initialized = False
         self.shutdown_requested = False
+        self.publish_diagnostics = False
+        self.diagnostic_versions = False
+        self.outgoing = None
+        self.published = {}
 
     def invalidate(self, path=None):
         # Completion probes are separate from real document snapshots.
@@ -204,6 +208,58 @@ class Server:
     def close(self):
         self.worker.close()
         self.invalidate()
+        self.published.clear()
+
+    def publish(self, uri, diagnostics, version=None):
+        if not self.publish_diagnostics or self.outgoing is None:
+            return
+        params = {"uri": uri, "diagnostics": diagnostics}
+        if self.diagnostic_versions and version is not None:
+            params["version"] = version
+        if self.published.get(uri) == params:
+            return
+        write_message(self.outgoing, {"jsonrpc": "2.0",
+                      "method": "textDocument/publishDiagnostics", "params": params})
+        self.published[uri] = params
+
+    def refresh_diagnostics(self, path):
+        if not self.publish_diagnostics or self.outgoing is None:
+            return
+        doc = self.documents.get(path)
+        if doc is None:
+            return
+        try:
+            snapshot = self.snapshot(path)
+        except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as error:
+            # An unavailable analyzer is not a compiler error. Clear stale
+            # diagnostics, log the actual failure, and retain the server.
+            print(f"Ocotillo diagnostics: {error}", file=sys.stderr)
+            self.publish(doc.uri, [], doc.version)
+            return
+        items = []
+        for diagnostic in snapshot.data["diagnostics"]:
+            location = diagnostic["location"]
+            if location is None or path_from_uri(location["uri"]) != path:
+                continue
+            items.append({
+                "range": location["range"],
+                "message": diagnostic["message"],
+                "code": diagnostic["code"],
+                "severity": diagnostic["severity"],
+                "source": "ocotillo",
+            })
+        self.publish(doc.uri, unique(items), doc.version)
+
+    def refresh_affected_diagnostics(self, path):
+        # Refresh the edited file immediately. Clear invalidated dependent
+        # diagnostics rather than blocking each edit on an entire workspace.
+        # They are republished when the client queries or saves those files.
+        if not self.publish_diagnostics:
+            return
+        for name, doc in self.documents.items():
+            if name != path and name not in self.snapshots:
+                self.publish(doc.uri, [], doc.version)
+        self.refresh_diagnostics(path)
 
     def put(self, path, uri, text, version):
         if not isinstance(text, str) or len(text) > MAX_DOCUMENT:
@@ -269,10 +325,15 @@ class Server:
             self.completions.popitem(last=False)
         return result["completion"]
 
-    def initialize(self):
+    def initialize(self, params=None):
         if self.initialized:
             raise ValueError("server already initialized")
         self.initialized = True
+        capabilities = (params or {}).get("capabilities", {})
+        diagnostics = capabilities.get("textDocument", {}).get("publishDiagnostics")
+        self.publish_diagnostics = isinstance(diagnostics, dict)
+        self.diagnostic_versions = (self.publish_diagnostics
+                                    and diagnostics.get("versionSupport", False))
         return {
             "serverInfo": {"name": "Ocotillo (experimental)", "version": __version__},
             "capabilities": {
@@ -292,7 +353,9 @@ class Server:
             return
         if method == "textDocument/didOpen":
             doc = params["textDocument"]
-            self.put(path_from_uri(doc["uri"]), doc["uri"], doc["text"], doc.get("version"))
+            path = path_from_uri(doc["uri"])
+            self.put(path, doc["uri"], doc["text"], doc.get("version"))
+            self.refresh_affected_diagnostics(path)
         elif method == "textDocument/didChange":
             doc = params["textDocument"]
             path = path_from_uri(doc["uri"])
@@ -304,19 +367,30 @@ class Server:
             if current and version is not None and current.version is not None and version <= current.version:
                 return
             self.put(path, doc["uri"], changes[0]["text"], version)
+            self.refresh_affected_diagnostics(path)
         elif method == "textDocument/didClose":
-            self.documents.pop(path_from_uri(params["textDocument"]["uri"]), None)
+            uri = params["textDocument"]["uri"]
+            self.documents.pop(path_from_uri(uri), None)
+            self.publish(uri, [])
+            self.published.pop(uri, None)
             self.invalidate()
-        elif method in ("textDocument/didSave", "workspace/didChangeWatchedFiles",
+            for doc in self.documents.values():
+                self.publish(doc.uri, [], doc.version)
+        elif method == "textDocument/didSave":
+            self.invalidate()
+            self.refresh_affected_diagnostics(path_from_uri(params["textDocument"]["uri"]))
+        elif method in ("workspace/didChangeWatchedFiles",
                         "workspace/didChangeConfiguration", "workspace/didChangeWorkspaceFolders"):
             self.invalidate()
+            for doc in self.documents.values():
+                self.publish(doc.uri, [], doc.version)
         # Ignore notifications for unimplemented features and cancellation.
-        # This initial synchronous server bounds request time, but does not
-        # implement concurrent cancellation or unsolicited diagnostics.
+        # Diagnostics share the bounded synchronous worker. The client
+        # controls edit debounce; no concurrent compiler state is needed.
 
     def request(self, method, params):
         if method == "initialize":
-            return self.initialize()
+            return self.initialize(params)
         if not self.initialized:
             raise RPCError(-32002, "server not initialized")
         if method == "shutdown":
@@ -334,14 +408,19 @@ class Server:
             point(position)
             if method == "textDocument/completion":
                 return self.completion(path, position)
-            return self.snapshot(path).query(method.split("/")[-1], uri, position, params)
+            snapshot = self.snapshot(path)
+            if self.publish_diagnostics:
+                self.refresh_diagnostics(path)
+            return snapshot.query(method.split("/")[-1], uri, position, params)
         raise RPCError(-32601, f"method not supported: {method}")
 
     def serve(self, incoming, outgoing):
+        self.outgoing = outgoing
         try:
             return self._serve(incoming, outgoing)
         finally:
             self.close()
+            self.outgoing = None
 
     def _serve(self, incoming, outgoing):
         while True:
