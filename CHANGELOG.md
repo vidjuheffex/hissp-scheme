@@ -9,6 +9,8 @@ minor number and anything else raises the patch number.
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-12
+
 ### Added
 
 - Add the `ocotillo lsp` stdio language server. Share the real
@@ -395,7 +397,8 @@ First release.
 - The feature identifiers `ocotillo` and `ocotillo-0.1.0`, and
   `scheme-repl --version`.
 
-[Unreleased]: https://github.com/vidjuheffex/ocotillo/compare/v0.6.2...HEAD
+[Unreleased]: https://github.com/vidjuheffex/ocotillo/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/vidjuheffex/ocotillo/compare/v0.6.2...v0.7.0
 [0.6.2]: https://github.com/vidjuheffex/ocotillo/compare/v0.6.1...v0.6.2
 [0.6.1]: https://github.com/vidjuheffex/ocotillo/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/vidjuheffex/ocotillo/compare/v0.5.12...v0.6.0
