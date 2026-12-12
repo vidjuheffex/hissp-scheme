@@ -10,6 +10,7 @@ import os
 import sys
 import tokenize
 from copy import copy
+from dataclasses import replace
 from pathlib import Path
 
 from ocotillo import package_dir
@@ -33,15 +34,38 @@ def native_binding(name, origin, value):
     return Binding(name, kind, origin, "python", signature=signature, documentation=doc)
 
 
-def literal_method(value, name):
-    """Only a literal receiver of a known builtin type can be resolved."""
+# Never introspect an arbitrary runtime instance or workspace class.
+_LITERAL_TYPES = (str, int, float, bool, bytes, bytearray)
+
+
+def literal_type(value):
     cls = type(value)
-    if cls not in (str, int, float, bool, bytes, bytearray):
+    return cls if cls in _LITERAL_TYPES else None
+
+
+def builtin_method(cls, name):
+    if cls not in _LITERAL_TYPES:
         return None
     method = inspect.getattr_static(cls, name, None)
     if not inspect.ismethoddescriptor(method):
         return None
-    return native_binding(name, "builtins." + cls.__name__, method)
+    qualified = cls.__name__ + "." + name
+    result = native_binding(qualified, "builtins", method)
+    try:
+        signature = inspect.signature(method)
+        parameters = tuple(signature.parameters.values())
+        if parameters and parameters[0].kind in (
+                inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD):
+            signature = signature.replace(parameters=parameters[1:])
+        result.signature = qualified + str(signature)
+    except (ValueError, TypeError):
+        result.signature = None
+    return result
+
+
+def literal_method(value, name):
+    """Only a literal receiver of a known builtin type can be resolved."""
+    return builtin_method(literal_type(value), name)
 
 
 def module_source(module, roots):
@@ -127,6 +151,9 @@ def class_binding(node, module, source, prefix=""):
                 qualified, "variable" if property_ else "procedure",
                 module, "python", source.python_location(child, child.name),
                 signature, ast.get_docstring(child),
+                instance_signature=(None if property_ else function_signature(
+                    child, qualified, drop_receiver=("staticmethod",) not in decorators
+                    and child.name != "__new__")),
             )
             if child.name in ("__init__", "__new__") and not property_:
                 constructor[child.name] = child
@@ -170,10 +197,46 @@ class PythonSources:
         self.stamps = {}
 
     def method(self, value, name):
-        key = type(value), name
+        return self.receiver_method(literal_type(value), name)
+
+    def constructor_type(self, module, name):
+        """A written class used directly as a constructor, or a known builtin."""
+        binding = self._unalias(self.attribute(module, name))
+        if binding is None or binding.kind != "class":
+            return None
+        if binding.members is not None:
+            return binding
+        if binding.origin == "builtins":
+            cls = _NATIVE["builtins"].get(binding.name)
+            if cls in _LITERAL_TYPES:
+                return cls
+        return None
+
+    def receiver_method(self, receiver, name):
+        """Bound-method metadata for an explicitly identified receiver type."""
+        if receiver is None:
+            return None
+        key = receiver, name
         if key not in self.methods:
-            self.methods[key] = literal_method(value, name)
+            if receiver in _LITERAL_TYPES:
+                item = builtin_method(receiver, name)
+            else:
+                record = self._namespace(receiver)
+                member = record[0].get(name) if record is not None else None
+                item = (replace(member, signature=member.instance_signature)
+                        if member is not None and member.instance_signature is not None
+                        else None)
+            self.methods[key] = item
         return self.methods[key]
+
+    def receiver_method_names(self, receiver):
+        if receiver is None:
+            return ()
+        if receiver in _LITERAL_TYPES:
+            # These exact types are interpreter-owned; no user hooks run.
+            return tuple(dict.fromkeys(name for cls in receiver.__mro__ for name in vars(cls)))
+        record = self._namespace(receiver)
+        return tuple(record[0]) if record is not None else ()
 
     def module(self, module):
         """Return (all written bindings, public attribute names) or None."""

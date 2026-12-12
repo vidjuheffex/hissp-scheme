@@ -109,3 +109,5 @@ class Binding:
     members: dict[str, Binding] | None = None
     bases: tuple[tuple[str, ...] | None, ...] = ()
     python_module: str | None = None
+    # Signature of a written method when accessed through an instance.
+    instance_signature: str | None = None

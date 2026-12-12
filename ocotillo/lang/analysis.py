@@ -17,7 +17,7 @@ from types import ModuleType, SimpleNamespace
 
 from ocotillo import libraries, names
 from ocotillo.lang import derived, expand, ir, module
-from ocotillo.lang.python_sources import PythonSources
+from ocotillo.lang.python_sources import PythonSources, literal_type
 from ocotillo.lang.read import IncompleteInput, SyntaxSourceReader
 from ocotillo.lang.source_cache import file_stamp
 from ocotillo.lang.source_info import Binding as Info, Source
@@ -115,6 +115,15 @@ class AnalysisExpander(expand.Expander):
             return super().invoke_macro(binding, form, env, assignment=assignment)
         finally:
             expand.macro_work.reset(token)
+
+    def _application(self, form, binding, env, tail, loop):
+        node = super()._application(form, binding, env, tail, loop)
+        # The real compiler supplies the receiver IR and method spelling.
+        # No additional evaluation or independent interpretation of syntax.
+        if (type(binding) is tuple and binding[0] == "method"
+                and type(node) is ir.MethodCall):
+            self.project.observe_method(form.car, node)
+        return node
 
     def python_value(self, module, attributes):
         # The optimizer's normal getattr can invoke a dynamic attribute hook.
@@ -491,9 +500,45 @@ class ProjectAnalysis:
             return ("dynamic-python", binding[0], str(binding[1:]))
         return binding
 
+    def receiver_type(self, node):
+        """Only literals and direct, source-known Python constructor calls."""
+        if type(node) in (ir.Const, ir.Python):
+            return literal_type(node.value)
+        if type(node) is ir.Call and type(node.function) is ir.PyRef:
+            function = node.function
+            return self.python.constructor_type(function.module, ".".join(function.attributes))
+        return None
+
+    def method_key(self, receiver, name):
+        self.step()
+        item = self.python.receiver_method(receiver, name)
+        if item is None:
+            return None
+        # The declaring class identifies an inherited method as well.
+        key = ("python-method", item.origin, item.name)
+        self.info[key] = item
+        return key
+
+    def observe_method(self, identifier, node):
+        span = identifier_span(identifier)
+        if span is None:
+            return
+        receiver = self.receiver_type(node.value)
+        if self.completion is not None and self.completion.matches(identifier, span):
+            self.completion.observe_method(self, identifier, receiver)
+            return
+        key = self.method_key(receiver, node.method)
+        if key is None:
+            key = self.key_for(("method", node.method))
+        self.occurrences.add(Occurrence(root(identifier).name, span, "reference", key))
+
     def observe(self, identifier, binding, role, env):
         span = identifier_span(identifier)
         if span is None:
+            return
+        if type(binding) is tuple and binding[0] == "method":
+            # The head observation precedes receiver expansion. Record the
+            # method exactly once, using the actual MethodCall IR instead.
             return
         if self.completion is not None and self.completion.matches(identifier, span):
             # The synthetic occurrence never enters the real document index.

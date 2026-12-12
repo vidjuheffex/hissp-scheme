@@ -250,6 +250,65 @@ __all__ = ["Widget"]
         self.assertIn("pathlib..Path.cwd", items)
         self.assertTrue(items["pathlib..Path.cwd"]["detail"].endswith("cwd()"))
 
+    def test_literal_receiver_methods(self):
+        prefix = "(import (scheme base) (scheme python))\n"
+        items = self.candidates(prefix + '(.upp¦ "hello")')
+        self.assertEqual(set(items), {".upper"})
+        self.assertEqual(items[".upper"]["detail"], "str.upper()")
+        self.assertEqual(items[".upper"]["kind"], 3)
+        self.assertIn(".bit_length", self.candidates(prefix + "(.bit_l¦ 42)"))
+        result = analyze({"path": str(self.path), "text": prefix + '(.upper "hello")'})
+        event = next(event for event in result["occurrences"] if event["name"] == ".upper")
+        binding = result["bindings"][event["binding"]]
+        self.assertEqual(binding["status"], "resolved")
+        self.assertEqual(binding["signature"], "str.upper()")
+        self.assertIn("uppercase", binding["documentation"].lower())
+        self.assertEqual(sum(event["name"] == ".upper" for event in result["occurrences"]), 1)
+        self.assertFalse(self.candidates(prefix + '(.upp¦ unknown)'))
+        self.assertFalse(self.candidates(prefix + '(.upp¦)'))
+        self.assertFalse(self.candidates(prefix + '(.upp¦ \'symbol)'))
+        self.assertFalse(self.candidates(prefix + "'(.upp¦ \"hello\")"))
+        self.assertFalse(self.candidates("(import (scheme base))\n" + '(.upp¦ "hello")'))
+
+    def test_constructor_receiver_and_inherited_methods(self):
+        module = self.root.joinpath("helper.py")
+        module.write_text(
+            'from pathlib import Path\nPath(__file__).with_suffix(".ran").touch()\n'
+            'class Base:\n'
+            '    def read_text(self, encoding: str = "utf-8") -> str:\n'
+            '        """Read text."""\n'
+            '        return ""\n'
+            '    @classmethod\n    def build(cls, value): return cls()\n'
+            '    @staticmethod\n    def scale(value): return value\n'
+            '    @property\n    def data(self): return ""\n'
+            'class Widget(Base): pass\n',
+            encoding="utf-8",
+        )
+        self.root.joinpath("api.py").write_text(
+            "from helper import Widget as Public\n", encoding="utf-8",
+        )
+        prefix = "(import (scheme base) (scheme python))\n"
+        items = self.candidates(prefix + "(.read_t¦ (api..Public))")
+        self.assertEqual(set(items), {".read_text"})
+        self.assertEqual(items[".read_text"]["detail"],
+                         "Base.read_text(encoding: str='utf-8') -> str")
+        self.assertEqual(items[".read_text"]["documentation"]["value"], "Read text.")
+        self.assertEqual(self.candidates(prefix + "(.bui¦ (api..Public))")[".build"]["detail"],
+                         "Base.build(value)")
+        self.assertEqual(self.candidates(prefix + "(.sca¦ (api..Public))")[".scale"]["detail"],
+                         "Base.scale(value)")
+        self.assertFalse(self.candidates(prefix + "(.dat¦ (api..Public))"))
+        self.assertFalse(self.candidates(prefix + "(.read_t¦ (unknown))"))
+        self.assertIn(".read_text", self.candidates(prefix + '(.read_t¦ (pathlib..Path "."))'))
+        self.assertIn(".upper", self.candidates(prefix + '(.upp¦ (builtins..str 42))'))
+        result = analyze({"path": str(self.path),
+                          "text": prefix + "(.read_text (api..Public))"})
+        event = next(event for event in result["occurrences"] if event["name"] == ".read_text")
+        binding = result["bindings"][event["binding"]]
+        self.assertEqual(binding["definition"]["uri"], module.as_uri())
+        self.assertEqual(binding["definition"]["range"]["start"], {"line": 3, "character": 8})
+        self.assertFalse(module.with_suffix(".ran").exists())
+
     def test_no_completion_in_non_expression_data_and_binding_names(self):
         prefix = "(import (scheme base) (concurrency futures))\n"
         for expression in (

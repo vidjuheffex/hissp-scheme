@@ -145,6 +145,27 @@ class Probe:
                 binding = lookup(symbol, env)
                 available[label] = project.key_for(binding)
 
+        self.offer(available)
+
+    def observe_method(self, project, identifier, receiver):
+        if type(identifier) is not WrittenIdentifier:
+            self.blocked = True
+            return
+        if self.blocked:
+            return
+        prefix = self.prefix[1:]
+        available = {}
+        for name in project.python.receiver_method_names(receiver):
+            project.step()
+            if (not name.isidentifier() or not name.startswith(prefix)
+                    or (name.startswith("_") and not prefix.startswith("_"))):
+                continue
+            key = project.method_key(receiver, name)
+            if key is not None:
+                available["." + name] = key
+        self.offer(available)
+
+    def offer(self, available):
         if self.candidates is None:
             self.candidates = available
         else:
@@ -210,9 +231,13 @@ def complete(request, *, source_cache=None):
     offset = offset_at(original, request["completion"])
     start, end = token_range(text, offset)
     prefix = text[start:offset]
-    marker = "ocotillo-completion-probe-" + uuid4().hex
+    # Method completion needs a syntactically real dot-method head so
+    # the compiler expands its receiver normally. Outside dot-syntax this
+    # remains an ordinary Scheme identifier, as the written prefix would.
+    lead = "." if prefix.startswith(".") and "." not in prefix[1:] else ""
+    marker = lead + "ocotillo-completion-probe-" + uuid4().hex
     while marker in text:
-        marker = "ocotillo-completion-probe-" + uuid4().hex
+        marker = lead + "ocotillo-completion-probe-" + uuid4().hex
     # Don't replace hash syntax or ordinary numeric tokens with identifiers.
     if (prefix.startswith("#") or (prefix and prefix[0].isdigit())
             or text[start:end].startswith("#")):
