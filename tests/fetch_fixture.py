@@ -59,7 +59,7 @@ FRAMING_RESPONSES = {
         b"Set-Cookie: a=1 \r\nSet-Cookie: b=2\t\r\n", b"abc"),
     "headers-invalid-name": _raw_response(b"Content-Length : 3\r\n", b"abc"),
     "headers-control": _raw_response(b"X-Value: a\x00b\r\n", b""),
-    "headers-fold-without-field": _raw_response(b" folded\r\n", b""),
+    "headers-fold-without-field": b"HTTP/1.1 200 OK\r\n folded\r\nConnection: close\r\n\r\n",
     "headers-incomplete": b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\n",
     "headers-lf": b"HTTP/1.1 200 OK\nConnection: close\nContent-Length: 3\n\nabc",
     "headers-long": _raw_response(b"X-Long: " + b"a" * 65536 + b"\r\n"),

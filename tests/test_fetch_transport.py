@@ -107,6 +107,14 @@ class FetchTransportTests(unittest.TestCase):
             response.begin()
             self.assertEqual(response.read1(0), b"")
             self.assertEqual(response.read1(1), b"a")
+        sock.makefile.return_value = io.BytesIO(FRAMING_RESPONSES["chunk-valid"])
+        with fetch_http._FinalResponse(sock, method="GET") as response:
+            response.begin()
+            self.assertEqual(response.read1(1), b"a")
+            self.assertEqual(response.read1(2), b"bc")
+            self.assertEqual(response.read1(1), b"d")
+            self.assertEqual(response.read1(1), b"e")
+            self.assertEqual(response.read1(1), b"")
         old_limit = sys.get_int_max_str_digits()
         try:
             sys.set_int_max_str_digits(640)
