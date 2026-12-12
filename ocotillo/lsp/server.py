@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import subprocess
 import sys
 from collections import OrderedDict, defaultdict
@@ -48,6 +49,12 @@ def unique(items):
             seen.add(key)
             result.append(item)
     return result
+
+
+def prose(value):
+    """Escape workspace-authored Markdown/HTML, including command links."""
+    value = value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    return re.sub(r"([\\`*_\[\]()#!|~])", r"\\\1", value)
 
 
 def binding_locations(binding):
@@ -99,21 +106,21 @@ class Snapshot:
                 while fence in signature:
                     fence += "~"
                 section = f"{fence}{language}\n{signature}\n{fence}\n\n"
-                section += f"{binding['kind']} · {binding['origin']}"
+                section += prose(f"{binding['kind']} · {binding['origin']}")
                 sites = list(dict.fromkeys(event["import"]["library"] for event in events
                                            if event["import"] is not None))
                 if sites:
-                    section += "\n\nImported from " + ", ".join(sites)
+                    section += "\n\nImported from " + prose(", ".join(sites))
                 if binding["status"] != "resolved":
                     section += f"\n\nSource analysis: {binding['status']}."
                 if binding["documentation"]:
                     # Workspace-controlled strings are plain documentation,
                     # not raw HTML or executable editor commands.
-                    text = binding["documentation"].replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+                    text = prose(binding["documentation"])
                     section += "\n\n" + text
                 if "implementation" in binding:
                     target = binding["implementation"]
-                    section += f"\n\nImplementation: {target['origin']} · {target['name']}"
+                    section += "\n\nImplementation: " + prose(f"{target['origin']} · {target['name']}")
                 sections.append(section)
             if not self.data["complete"]:
                 sections.append("Partial analysis; some bindings may be unavailable.")
@@ -154,7 +161,7 @@ class Snapshot:
                     highlights.append({"range": event["range"], "kind": kind})
             for event in selected:
                 site = event["import"]
-                if site and site["range"] and site["range"]["uri"] == uri:
+                if site and site["range"] and path_from_uri(site["range"]["uri"]) == path_from_uri(uri):
                     highlights.append({"range": site["range"]["range"], "kind": 1})
             # If the same range is both read and write (macro duplication),
             # retain the strongest kind rather than duplicate highlights.
