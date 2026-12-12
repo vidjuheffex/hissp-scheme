@@ -78,6 +78,15 @@ declarations and selected interpreter-owned builtins. Receiver hints follow
 some single initializers and aliases; they are conservative editor metadata,
 not a static type system or proof of runtime dispatch.
 
+A .scm fragment included by a single source library or program is analyzed
+in that owner's compiler environment, preserving the fragment's own source
+positions. Discovery follows direct, literal top-level include and include-ci
+forms (including those in a top-level begin) in bounded project/source
+search directories. It uses unsaved Scheme buffers when available. If more
+than one context is found, or the search cannot establish one safely, the
+server reports incomplete context instead of guessing imports. Dynamically
+generated, conditional, and indirect include ownership is not inferred.
+
 References and highlights are local to the analyzed document; a definition
 may live in another file. Diagnostics cover recognized syntax and unresolved
 Scheme names where analysis is sufficiently complete. They are not a

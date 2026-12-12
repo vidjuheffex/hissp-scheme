@@ -16,7 +16,7 @@ from pathlib import Path
 from types import ModuleType, SimpleNamespace
 
 from ocotillo import libraries, names
-from ocotillo.lang import derived, expand, ir, module
+from ocotillo.lang import derived, expand, include_context, ir, module
 from ocotillo.lang.python_sources import PythonSources, literal_type
 from ocotillo.lang.receiver_types import ReceiverTypes
 from ocotillo.lang.read import IncompleteInput, SyntaxSourceReader
@@ -150,6 +150,9 @@ class AnalysisExpander(expand.Expander):
         )
 
     def read_include(self, path, fold_case, keep_case):
+        if (Path(path).resolve() == self.project.path
+                and self.module is self.project.receiver_types.entry):
+            self.project.entry_includes += 1
         forms, positions = self.project.read_forms(
             path, fold_case=fold_case, keep_case=keep_case
         )
@@ -193,6 +196,9 @@ class ProjectAnalysis:
         self.completion = completion
         self.signature = signature
         self.call_sites = defaultdict(set)
+        self.entry_includes = 0
+        self.context_owner = None
+        self.context_unavailable = False
         self.configuration = libraries.source_settings(self.path, library_path=library_path)
         self.source_cache = source_cache
         self.python = PythonSources(self.path, source_cache=source_cache)
@@ -233,10 +239,40 @@ class ProjectAnalysis:
         try:
             forms, positions = self.read_forms(self.path)
             declared = self.declared_library(forms)
-            label = library_label(declared) if declared is not None else str(self.path)
+            analysis_path = self.path
+            if (self.path.suffix == ".scm" and declared is None
+                    and not include_context.explicit_context(forms, self.step)):
+                owner, reason = include_context.discover(self)
+                if reason is not None:
+                    self.context_unavailable = True
+                    self.diagnose(str(self.path), reason, code="include-context", severity=3)
+                elif owner is not None:
+                    self.context_owner = owner
+                    analysis_path = owner
+                    # The fragment executes in its owner's project and Python
+                    # search context, not in a newly created independent module.
+                    self.configuration = libraries.source_settings(owner, library_path=library_path)
+                    self.python = PythonSources(owner, source_cache=source_cache)
+                    forms, positions = self.read_forms(owner)
+                    declared = self.declared_library(forms)
+                elif any(include_context.operator(form) in (
+                        "define", "define-syntax", "lambda", "let", "let*", "letrec",
+                        "letrec*", "set!", "begin") for form in forms):
+                    # Without imports, a standalone R7RS program lacks the
+                    # binding context too. Do not manufacture an implicit prelude.
+                    self.diagnose(str(self.path),
+                                  "No enclosing include context or explicit imports found.",
+                                  code="include-context", severity=3)
+            label = library_label(declared) if declared is not None else str(analysis_path)
             self.entry, env = self.new_module(label)
             self.receiver_types.entry = env
-            self.run_forms(env, self.path, forms, positions)
+            if not self.context_unavailable:
+                self.run_forms(env, analysis_path, forms, positions)
+                if self.context_owner is not None and self.entry_includes != 1:
+                    self.context_unavailable = True
+                    self.diagnose(str(self.path),
+                                  "Could not establish one active include context.",
+                                  code="include-context", severity=3)
         except AnalysisLimit as error:
             self.diagnose(str(self.path), str(error), code="analysis-limit", severity=2)
         except (AnalysisGap, OSError, UnicodeError) as error:
@@ -247,6 +283,15 @@ class ProjectAnalysis:
             self.receiver_types.finish()
         except AnalysisLimit as error:
             self.diagnose(str(self.path), str(error), code="analysis-limit", severity=2)
+        if self.context_unavailable:
+            # A repeated or inactive include must not expose one arbitrarily
+            # chosen lexical binding or speculative completion.
+            self.occurrences = {event for event in self.occurrences
+                                if event.span.file != str(self.path)}
+            self.call_sites.clear()
+            if self.completion is not None:
+                self.completion.blocked = True
+                self.completion.import_specs.clear()
 
     def step(self, count=1):
         self.remaining -= count

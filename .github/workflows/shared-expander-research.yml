@@ -41,6 +41,9 @@ jobs:
       - name: Test signature help and import completion
         run: uv run --locked python research/compiler-analysis/editor_queries_test.py
 
+      - name: Test included source buffers in their compiler context
+        run: uv run --locked python research/compiler-analysis/include_context_test.py
+
       - name: Test error recovery and Flymake-compatible diagnostics
         run: uv run --locked python research/compiler-analysis/diagnostics_test.py
 

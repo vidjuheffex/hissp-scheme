@@ -147,3 +147,17 @@ release is `ocotillo lsp`; see [the editor guide](../../docs/lsp.md).
 `make test-lsp` now runs the regression suites in regular CI for all supported
 CPython versions, and the existing installed-wheel check exercises the actual
 stdio command. Performance measurements remain in the research workflow.
+
+
+## Included source buffers
+
+The editor keeps its requested document separate from the compiler entry
+module. Importless .scm fragments with a unique direct literal include owner
+are expanded from that owner using the existing compiler, including its
+imports, source order and reader options. Source coordinates, diagnostics,
+completion and signature queries remain anchored to the edited fragment.
+Bounded discovery reads only source files in project/library roots and stamps
+candidate files and directories. Multiple or unverified owners are reported
+as partial context rather than selecting arbitrary bindings. No runtime
+library is loaded. Conditional, generated and transitive include ownership
+remain outside this initial discovery contract.
