@@ -82,6 +82,13 @@ class PythonSources:
             [Path(entry).resolve().parent, *(Path(path or ".").resolve() for path in sys.path)]
         ))
         self.cache = {}
+        self.methods = {}
+
+    def method(self, value, name):
+        key = type(value), name
+        if key not in self.methods:
+            self.methods[key] = literal_method(value, name)
+        return self.methods[key]
 
     def module(self, module):
         """Return (all written bindings, public attribute names) or None."""

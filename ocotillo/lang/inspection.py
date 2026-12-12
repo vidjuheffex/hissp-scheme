@@ -13,7 +13,7 @@ from pathlib import Path
 from ocotillo import libraries, names
 from ocotillo.lang.expand import CORE, import_spec
 from ocotillo.lang.module import _import_plan, _python_name, library_module_name
-from ocotillo.lang.python_sources import PythonSources, literal_method
+from ocotillo.lang.python_sources import PythonSources
 from ocotillo.lang.read import IncompleteInput, LocatedSourceReader
 from ocotillo.lang.source_info import Binding, Source, Span
 from ocotillo.lang.syntax import interop
@@ -102,6 +102,7 @@ class Inspector:
         self.dot = Binding("dot-syntax", "syntax", "ocotillo.lang.dot_syntax",
                            syntax="dot-syntax")
         self.forms = self.read(self.source)
+        self.documents[(self.path, False)] = self.source, self.forms
         self.sequence(self.source, self.forms, self.module_scope(str(self.path)), True)
 
     def module_scope(self, origin):
@@ -334,7 +335,7 @@ class Inspector:
             visible = Visible(binding) if binding is not None else None
             reason = "Python attribute is not statically available"
         elif how[0] == "method":
-            binding = literal_method(receiver.datum, how[1]) if receiver is not None else None
+            binding = self.python.method(receiver.datum, how[1]) if receiver is not None else None
             visible = Visible(binding) if binding is not None else None
             reason = "Python method requires a known receiver type"
         else:

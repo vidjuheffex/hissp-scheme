@@ -108,9 +108,6 @@ def main():
             "the wheel has no LICENSE file",
         )
 
-        output = run("ocotillo", input="(+ 1 2)\n")
-        check("scm> 3\n" in output, f"the REPL printed:\n{output}")
-
         # Source inspection must work from the wheel without running a program
         # or creating a Scheme compilation cache.
         inspect_program = write("plain/inspect.scm", """(import (scheme base) (concurrency futures))
@@ -121,7 +118,11 @@ def main():
         check(inspected["binding"]["name"] == "touch", "inspect binding")
         check(Path(inspected["binding"]["definition"]["file"]).is_relative_to(package),
               "inspect did not use installed source")
-        check(not home.exists(), "source inspection created the user's cache")
+        check(not compiled(home), "source inspection created the user's cache")
+        check(not (root / "plain/.scheme-build").exists(), "inspection wrote a project cache")
+
+        output = run("ocotillo", input="(+ 1 2)\n")
+        check("scm> 3\n" in output, f"the REPL printed:\n{output}")
 
         # A program with two libraries, outside any project.
         write("plain/words.sld", WORDS)
