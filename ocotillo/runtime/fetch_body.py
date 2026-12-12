@@ -205,10 +205,14 @@ class BodyPort(io.BufferedIOBase):
                     )
                     self.at_eof = True
                     return data
-                data = self.source.chunk(self.buffer, size)
-                if not data:
-                    self.at_eof = True
-                return data
+                data = bytearray()
+                while len(data) < size:
+                    chunk = self.source.chunk(self.buffer, size - len(data))
+                    if not chunk:
+                        self.at_eof = True
+                        break
+                    data.extend(chunk)
+                return bytes(data)
             except BaseException:
                 self.close()
                 raise

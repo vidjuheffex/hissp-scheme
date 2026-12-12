@@ -1,5 +1,7 @@
 """Deterministic transport tests for timing and ownership at the Python boundary."""
 
+import gc
+import gzip
 import io
 import os
 import shutil
@@ -8,6 +10,7 @@ import subprocess
 import tempfile
 import threading
 import unittest
+import weakref
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
@@ -89,6 +92,135 @@ class FetchTransportTests(unittest.TestCase):
             with source.changed:
                 self.assertTrue(source.changed.wait_for(lambda: not source.reading, 3))
                 self.assertIsNone(source.read)
+
+    def test_abandoned_deadline_callbacks_do_not_retain_signals(self):
+        # Exercise the race in which a timer callback has already started
+        # when the final reference to its signal disappears.
+        for elapsed in (0.5, 2.0):
+            with self.subTest(elapsed=elapsed):
+                with (
+                    patch.object(fetch_abort.time, "monotonic",
+                                 side_effect=[0.0, 0.0, elapsed]),
+                    patch.object(fetch_abort.threading, "Timer") as timer,
+                ):
+                    signal = fetch_abort.timeout_signal(1)
+                    reference = weakref.ref(signal)
+                    callback = timer.return_value.function
+                    del signal
+                    gc.collect()
+                    self.assertIsNone(reference())
+                    timer.return_value.cancel.assert_called_once()
+                    callback()
+
+    def test_signalled_streamed_upload(self):
+        source = io.BytesIO(b"streamed")
+        body = BodyPort.open(source.read, lambda: None)
+        with fetch_server() as (origin, _, _):
+            response = fetch_runtime.send(
+                parse_http_url(origin + "/echo"), "POST", urllib3.HTTPHeaderDict(),
+                body, fetch_abort.AbortSignal(), lambda *args: args,
+            )
+            self.assertEqual(response[-1].consume(), b"streamed")
+            self.assertFalse(source.closed)
+            self.assertTrue(body.closed)
+
+    def test_aborting_uncancellable_lookahead_discards_late_bytes(self):
+        started, release, closed = threading.Event(), threading.Event(), threading.Event()
+
+        def read(size):
+            started.set()
+            if not release.wait(5):
+                raise AssertionError("lookahead was not released")
+            return b"x"
+
+        signal = fetch_abort.AbortSignal()
+        with BodyPort.open(read, closed.set, signal=signal) as port:
+            signal.track(port.source)
+            self.assertFalse(ports.u8_ready_q(port))
+            self.assertTrue(started.wait(5))
+            signal.abort()
+            self.assertTrue(ports.u8_ready_q(port))
+            release.set()
+            self.assertTrue(closed.wait(5))
+            with port.source.changed:
+                self.assertTrue(port.source.changed.wait_for(lambda: not port.source.reading, 5))
+                self.assertFalse(port.buffer)
+            with self.assertRaises(fetch_abort.AbortError):
+                port.read(1)
+
+    def test_readiness_lock_contention_and_failed_thread_start(self):
+        stream = io.BytesIO(b"abc")
+        entered, release = threading.Event(), threading.Event()
+        with BodyPort.open(stream.read, stream.close) as port:
+            def hold_lock():
+                with port.source.changed:
+                    entered.set()
+                    return release.wait(5)
+
+            with ThreadPoolExecutor(1) as workers:
+                job = workers.submit(hold_lock)
+                try:
+                    self.assertTrue(entered.wait(5))
+                    self.assertFalse(ports.u8_ready_q(port))
+                finally:
+                    release.set()
+                self.assertTrue(job.result(5))
+
+            with patch.object(threading, "Thread") as thread:
+                thread.return_value.start.side_effect = RuntimeError("cannot start")
+                with self.assertRaisesRegex(RuntimeError, "cannot start"):
+                    ports.u8_ready_q(port)
+            self.assertFalse(port.source.reading)
+            self.assertEqual(port.read(3), b"abc")
+
+    def test_fixed_length_reads_and_memory_readiness(self):
+        # Short socket reads and lookahead must not truncate read-bytevector.
+        chunks = iter((b"a", b"b", b"c", b""))
+        with BodyPort.open(lambda size: next(chunks), lambda: None) as port:
+            self.assertEqual(ports.read_bytevector(2, port), bytearray(b"ab"))
+            self.assertEqual(ports.read_bytevector(2, port), bytearray(b"c"))
+            self.assertTrue(ports.u8_ready_q(port))
+            self.assertEqual(port.read(1), b"")
+        stream = io.BytesIO(b"abc")
+        with BodyPort.open(stream.read, stream.close, replay=b"abc") as port:
+            self.assertTrue(ports.u8_ready_q(port))
+            self.assertFalse(port.used)
+            self.assertEqual(port.consume(), b"abc")
+
+    def test_mime_parameter_edges_and_quoted_commas(self):
+        self.assertEqual(fetch_form._mime_type("text/plain; bare"), ("text/plain", {}))
+        self.assertEqual(fetch_form._mime_type('text/plain; a="unterminated'),
+                         ("text/plain", {"a": "unterminated"}))
+        self.assertEqual(fetch_form._mime_type('text/plain; a="x"ignored; z=y'),
+                         ("text/plain", {"a": "x", "z": "y"}))
+        self.assertEqual(fetch_form._mime_type("text/plain; bad name=x; z=\x00"),
+                         ("text/plain", {}))
+        self.assertEqual(list(fetch_form._split_values(r'text/plain; p="a\",b", text/plain')),
+                         [r'text/plain; p="a\",b"', " text/plain"])
+
+    def test_no_interrupt_after_response_has_closed(self):
+        sock = Mock()
+        sock.makefile.return_value = io.BytesIO(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n")
+        response = fetch_http._FinalResponse(sock)
+        response.close()
+        response.interrupt()
+        sock.shutdown.assert_not_called()
+        fetch_http.interrupt_response(Mock(_original_response=None))
+
+    def test_decoder_without_immediate_output_and_browser_identity(self):
+        encoded = gzip.compress(b"payload")
+        self.assertEqual(b"".join(fetch_http._decoded_chunks(
+            iter((encoded[:2], encoded[2:])), "gzip")), b"payload")
+        raw = Mock(headers={"content-encoding": "identity"})
+        raw.read1.return_value = b"x"
+        self.assertEqual(fetch_http.body_reader(raw)(1), b"x")
+        raw.read1.assert_called_once_with(1, decode_content=False)
+        raw.read1.reset_mock()
+        with patch.object(fetch_http.sys, "platform", "emscripten"):
+            with fetch_http.pool_manager() as pool:
+                self.assertIs(pool.pool_classes_by_scheme["http"], urllib3.HTTPConnectionPool)
+            self.assertEqual(fetch_http.body_reader(raw)(1), b"x")
+            raw.read1.assert_called_once_with(1, decode_content=True)
 
     def test_multipart_boundary_collision_and_media_types(self):
         form = fetch_form.FormData()

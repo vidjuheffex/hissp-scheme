@@ -422,6 +422,9 @@
     (parameterize ((fetch-max-response-bytes 3000))
       (test-equal "exact decoded size limit" 3000 (bytevector-length (response-bytevector (get "/gzip")))))
     (parameterize ((fetch-max-response-bytes 10))
+      (test-equal "explicit false size overrides dynamic default" 3000
+        (bytevector-length (response-bytevector
+          (fetch (url "/gzip") '((max-response-bytes . #f))))))
       (test-assert "decoded limit on whole body" (raises-fetch-error? (lambda () (response-text (get "/gzip")))))
       (let ((p (response-body (get "/gzip"))))
         (test-equal "stream reads up to limit" 10 (bytevector-length (read-bytevector 10 p)))
