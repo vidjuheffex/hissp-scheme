@@ -1,0 +1,24 @@
+name: Research - shared expander analysis
+
+on:
+  push:
+    branches: ["audit/shared-expander-analysis"]
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
+        with:
+          version: latest-known
+          require-checksums: true
+          python-version: '3.12'
+      - name: Test expansion with declaration metadata only
+        run: uv run --locked python research/compiler-analysis/probe.py
