@@ -57,5 +57,14 @@ jobs:
           version: latest-known
           require-checksums: true
           python-version: '3.12'
-      - name: Compare normal compiler and runtime to release 0.6.2
-        run: uv run --locked python research/compiler-analysis/performance.py --baseline .baseline
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: a47f9ba7f07989db26ad1a5fdcfdf8bd502f8cb8
+          path: .lsp-baseline
+          persist-credentials: false
+      - name: Compare normal compiler and runtime to both baselines
+        run: uv run --locked python research/compiler-analysis/performance.py --baseline .baseline --previous .lsp-baseline
+      - name: Install previous LSP in a separate environment
+        run: uv sync --locked --project .lsp-baseline
+      - name: Compare actual editor request latency
+        run: uv run --locked python research/compiler-analysis/lsp_performance.py --baseline .lsp-baseline

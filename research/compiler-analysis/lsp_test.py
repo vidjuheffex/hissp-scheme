@@ -18,9 +18,9 @@ from ocotillo.lsp.server import Server
 
 
 class Client:
-    def __init__(self, root):
+    def __init__(self, root, python=sys.executable):
         self.process = subprocess.Popen(
-            [sys.executable, "-I", "-B", "-m", "ocotillo", "lsp"],
+            [str(python), "-I", "-B", "-m", "ocotillo", "lsp"],
             cwd=root, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
         )

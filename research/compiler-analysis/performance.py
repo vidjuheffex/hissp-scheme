@@ -108,14 +108,16 @@ def worker(root, cache):
     print(json.dumps(result))
 
 
-def parent(baseline):
+def parent(baseline, previous=None):
     with tempfile.TemporaryDirectory(prefix="ocotillo-performance-") as tmp:
         root = Path(tmp)
-        samples = {"main": [], "research": []}
+        variants = [("main", baseline), ("research", ROOT)]
+        if previous is not None:
+            variants.insert(1, ("previous", previous))
+        samples = {label: [] for label, _ in variants}
         for trial in range(3):
-            pair = [("main", baseline), ("research", ROOT)]
-            if trial % 2:
-                pair.reverse()
+            offset = trial % len(variants)
+            pair = variants[offset:] + variants[:offset]
             for label, checkout in pair:
                 env = {name: value for name, value in os.environ.items()
                        if not name.startswith("OCOTILLO_") and name != "PYTHONPATH"}
@@ -136,10 +138,10 @@ def parent(baseline):
                 values.append(result)
             return statistics.median(values)
 
-        def compare(path):
-            base = median("main", path)
+        def compare(path, reference="main"):
+            base = median(reference, path)
             branch = median("research", path)
-            return {"main_ms": round(base, 3), "research_ms": round(branch, 3),
+            return {"reference_ms": round(base, 3), "research_ms": round(branch, 3),
                     "change_percent": round(100 * (branch / base - 1), 2)}
 
         def same_python(path):
@@ -170,6 +172,14 @@ def parent(baseline):
             item["runtime"]["change_percent"] for item in report["workloads"].values()), 2)
         report["median_compile_change_percent"] = round(statistics.median(
             item["compile"]["change_percent"] for item in report["workloads"].values()), 2)
+        if previous is not None:
+            report["previous_lsp_comparison"] = {
+                "macro_compile": compare(["macros", "compile_ms"], "previous"),
+                "cold_base": compare(["cold_base_ms"], "previous"),
+                "median_compile_change_percent": round(statistics.median(
+                    compare(["workloads", name, "compile_ms"], "previous")["change_percent"]
+                    for name in NAMES), 2),
+            }
         print("PERFORMANCE " + json.dumps(report, sort_keys=True), flush=True)
 
 
@@ -177,10 +187,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--worker", nargs=2, type=Path)
     parser.add_argument("--baseline", type=Path)
+    parser.add_argument("--previous", type=Path)
     args = parser.parse_args()
     if args.worker:
         worker(*args.worker)
     elif args.baseline:
-        parent(args.baseline.resolve())
+        parent(args.baseline.resolve(), args.previous.resolve() if args.previous else None)
     else:
         parser.error("--baseline is required")
