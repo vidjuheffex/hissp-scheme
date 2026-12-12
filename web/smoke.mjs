@@ -10,6 +10,36 @@ try {
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto(process.argv[2]);
+  // Social crawlers read the static HTML; the image must also be deployed.
+  const siteURL = "https://vidjuheffex.github.io/ocotillo/";
+  const tagline = "An R7RS Scheme for the Python ecosystem.";
+  const imageURL = new URL("social-card.png", siteURL).href;
+  assert.equal(await page.locator('link[rel="canonical"]').getAttribute("href"), siteURL);
+  for (const [selector, expected] of [
+    ['meta[name="description"]', tagline],
+    ['meta[property="og:type"]', "website"],
+    ['meta[property="og:title"]', "Ocotillo"],
+    ['meta[property="og:description"]', tagline],
+    ['meta[property="og:url"]', siteURL],
+    ['meta[property="og:image"]', imageURL],
+    ['meta[property="og:image:width"]', "1200"],
+    ['meta[property="og:image:height"]', "630"],
+    ['meta[property="og:image:type"]', "image/png"],
+    ['meta[property="og:image:alt"]', "Ocotillo logo and the text: An R7RS Scheme for the Python ecosystem."],
+    ['meta[name="twitter:card"]', "summary_large_image"],
+    ['meta[name="twitter:title"]', "Ocotillo"],
+    ['meta[name="twitter:description"]', tagline],
+    ['meta[name="twitter:image"]', imageURL],
+    ['meta[name="twitter:image:alt"]', "Ocotillo logo and the text: An R7RS Scheme for the Python ecosystem."],
+  ]) {
+    assert.equal(await page.locator(selector).getAttribute("content"), expected, selector);
+  }
+  assert.deepEqual(await page.evaluate(async () => {
+    const image = new Image();
+    image.src = new URL("social-card.png", location.href).href;
+    await image.decode();
+    return [image.naturalWidth, image.naturalHeight];
+  }), [1200, 630]);
   // The manual is static and works under a GitHub Pages project subpath.
   const docs = await browser.newPage();
   const docsLink = await page.getByRole("link", { name: "Docs", exact: true }).getAttribute("href");
