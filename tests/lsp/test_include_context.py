@@ -4,8 +4,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from completion_test import marked
-from lsp_test import Client, cursor
+from lsp_client import Client, cursor, marked
 from ocotillo.lang.analysis import ProjectAnalysis
 from ocotillo.lang.completion import complete
 from ocotillo.lsp.worker import analyze

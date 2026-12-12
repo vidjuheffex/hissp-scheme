@@ -1,4 +1,4 @@
-"""Ocotillo's experimental language server (LSP over stdio)."""
+"""Ocotillo's language server (LSP over stdio)."""
 
 from __future__ import annotations
 
@@ -339,7 +339,7 @@ class Server:
         self.diagnostic_versions = (self.publish_diagnostics
                                     and diagnostics.get("versionSupport", False))
         return {
-            "serverInfo": {"name": "Ocotillo (experimental)", "version": __version__},
+            "serverInfo": {"name": "Ocotillo", "version": __version__},
             "capabilities": {
                 "positionEncoding": "utf-16",
                 "textDocumentSync": {"openClose": True, "change": 1, "save": {"includeText": False}},

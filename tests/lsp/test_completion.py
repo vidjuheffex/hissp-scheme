@@ -6,22 +6,12 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from lsp_test import Client
+from lsp_client import Client, marked
 from ocotillo.lang.completion import complete
 from ocotillo.lsp.worker import analyze
 from ocotillo.lang.read import IncompleteInput, SourceReader, SyntaxSourceReader
 from ocotillo.lang.source_cache import SourceCache
 from ocotillo.lsp.server import Server
-
-
-def marked(source):
-    """Use a fixture-only marker to describe a UTF-16 completion cursor."""
-    offset = source.index("¦")
-    assert source.count("¦") == 1
-    text = source.replace("¦", "")
-    line = text.count("\n", 0, offset)
-    prefix = text[text.rfind("\n", 0, offset) + 1:offset]
-    return text, {"line": line, "character": len(prefix.encode("utf-16-le")) // 2}
 
 
 class CompletionTests(unittest.TestCase):

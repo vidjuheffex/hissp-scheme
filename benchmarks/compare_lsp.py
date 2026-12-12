@@ -1,4 +1,4 @@
-"""End-to-end timing against the first LSP prototype using actual JSON-RPC.
+"""End-to-end editor latency comparison using actual JSON-RPC.
 
 A synthetic macro-heavy multi-library project and a small hybrid document,
 not the user's private source. Verify hover results on every request. These
@@ -16,7 +16,10 @@ import tempfile
 import time
 from pathlib import Path
 
-from lsp_test import Client, cursor
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tests" / "lsp"))
+
+from lsp_client import Client, cursor
 
 
 def fixture(root, large):
@@ -108,9 +111,9 @@ def main():
     args = parser.parse_args()
     previous = args.baseline.resolve()
     previous_python = previous / ".venv" / "bin" / "python"
-    root = Path(__file__).resolve().parents[2]
-    variants = {"previous": previous_python, "research": sys.executable}
-    for label, checkout in (("previous", previous), ("research", root)):
+    root = ROOT
+    variants = {"previous": previous_python, "current": sys.executable}
+    for label, checkout in (("previous", previous), ("current", root)):
         loaded = subprocess.check_output(
             [str(variants[label]), "-I", "-B", "-c",
              "import ocotillo; print(ocotillo.__file__)"], text=True,
@@ -124,7 +127,7 @@ def main():
             path = Path(folder) / case
             path.mkdir()
             source = fixture(path, large)
-            results = {"previous": [], "research": []}
+            results = {"previous": [], "current": []}
             for i in range(3):
                 order = list(variants)
                 if i % 2:
@@ -135,9 +138,9 @@ def main():
             report[case] = {}
             for metric in ("first", "cached", "edited", "unrelated_edit"):
                 base = statistics.median(r[metric] for r in results["previous"])
-                new = statistics.median(r[metric] for r in results["research"])
+                new = statistics.median(r[metric] for r in results["current"])
                 report[case][metric] = {
-                    "previous_ms": round(base, 3), "research_ms": round(new, 3),
+                    "previous_ms": round(base, 3), "current_ms": round(new, 3),
                     "change_percent": round(100 * (new / base - 1), 2),
                 }
     print("LSP_PERFORMANCE " + json.dumps(report, sort_keys=True), flush=True)

@@ -1,4 +1,4 @@
-"""Compare normal execution on baseline and research code, on one runner.
+"""Compare normal execution on baseline and current code, on one runner.
 
 Warm libraries outside timed sections. Alternate fresh Python processes
 using the same interpreter/dependencies, check emitted Python and workload
@@ -20,7 +20,7 @@ import tempfile
 import time
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[1]
 WORKLOADS = ROOT / "benchmarks" / "workloads"
 NAMES = sorted(path.stem for path in WORKLOADS.glob("*.py"))
 REPEATS = 5
@@ -111,7 +111,7 @@ def worker(root, cache):
 def parent(baseline, previous=None):
     with tempfile.TemporaryDirectory(prefix="ocotillo-performance-") as tmp:
         root = Path(tmp)
-        variants = [("main", baseline), ("research", ROOT)]
+        variants = [("main", baseline), ("current", ROOT)]
         if previous is not None:
             variants.insert(1, ("previous", previous))
         samples = {label: [] for label, _ in variants}
@@ -140,8 +140,8 @@ def parent(baseline, previous=None):
 
         def compare(path, reference="main"):
             base = median(reference, path)
-            branch = median("research", path)
-            return {"reference_ms": round(base, 3), "research_ms": round(branch, 3),
+            branch = median("current", path)
+            return {"reference_ms": round(base, 3), "current_ms": round(branch, 3),
                     "change_percent": round(100 * (branch / base - 1), 2)}
 
         def same_python(path):

@@ -11,7 +11,7 @@ minor number and anything else raises the patch number.
 
 ### Added
 
-- Add the experimental `ocotillo lsp` stdio language server. Share the real
+- Add the `ocotillo lsp` stdio language server. Share the real
   Scheme compiler's lexical binding and macro expansion rules with source
   analysis, including hygienic occurrence tracking, hover, definition and
   implementation navigation, document references and highlights, diagnostics,

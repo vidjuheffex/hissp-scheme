@@ -134,6 +134,7 @@ def combine(left, right):
         else:
             notifications.append(response)
     check(set(replies) == set(range(1, 8)), f"missing LSP responses: {replies}")
+    check(replies[1]["serverInfo"]["name"] == "Ocotillo", "LSP server identity")
     check("signatureHelpProvider" in replies[1]["capabilities"], "LSP initialization")
     check("exists" in replies[2]["contents"]["value"], "installed LSP receiver hover")
     check(any(item["uri"] == helper.as_uri() for item in replies[3]),

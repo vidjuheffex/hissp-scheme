@@ -68,7 +68,7 @@ projects, where libraries are looked for, and where they're compiled to.
 
 ## Editor support
 
-Start the experimental language server with `ocotillo lsp`. It uses
+Start the Ocotillo language server with `ocotillo lsp`. It uses
 Ocotillo's own reader, expander and binding identities to provide hover,
 definitions, references, completion, signature help and diagnostics for
 Scheme, including source-visible Python APIs. See the

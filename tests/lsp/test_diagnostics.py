@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from lsp_test import Client, cursor
+from lsp_client import Client, cursor
 from ocotillo.lang.analysis import ProjectAnalysis
 from ocotillo.lang.read import IncompleteInput, SourceReader, SyntaxSourceReader
 from ocotillo.lsp.worker import analyze

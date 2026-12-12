@@ -1,4 +1,4 @@
-# Language server (experimental)
+# Language server
 
 Ocotillo includes a Language Server Protocol (LSP) server for local editors.
 It uses the same reader, macro expander and binding rules as the compiler,
@@ -124,6 +124,5 @@ arbitrary Python return types and custom runtime mutation may not resolve.
 Project-wide rename and references, semantic tokens, incremental compilation
 and a general Python type checker are outside the initial release scope.
 New library overlays, unsaved Python buffers, and automatic diagnostics for
-all dependent files are also not supported. The editor integration is
-experimental; report reproducible cases with the source, editor, Python
-version, and Ocotillo version.
+all dependent files are also not supported. Report reproducible issues with
+the source, editor, Python version, and Ocotillo version.

@@ -3,7 +3,7 @@
     ocotillo                          start the REPL
     ocotillo FILE [ARG ...]           run a program
     ocotillo build ENTRY ... -o DIR   compile ahead what programs import
-    ocotillo lsp                     start the experimental language server
+    ocotillo lsp                     start the language server
 """
 
 from __future__ import annotations

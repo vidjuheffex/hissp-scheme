@@ -9,7 +9,8 @@ make test
 ```
 
 `make test` runs the local Scheme suites, the pinned Chibi cases, and the Python
-regression tests. To run just the Scheme and Chibi suites, use
+regression tests, including the language server. To run just the Scheme and
+Chibi suites, use
 `uv run python -m ocotillo.test`.
 The [Chibi exclusion guide](../tests/chibi/README.md#why-some-upstream-cases-are-excluded)
 explains which upstream cases are omitted and why.
@@ -26,9 +27,9 @@ make test-lsp
 
 They cover source provenance, hygienic binding identity, no-execution
 boundaries, cache invalidation, diagnostics, completion, signature help and
-worker failure recovery. The fixtures retain their original location under
-`research/compiler-analysis` to keep the architectural experiments and
-performance baselines reproducible.
+worker failure recovery. The suites live under `tests/lsp/` and also run
+as part of `make test`. The [benchmark guide](benchmarks.md#compiler-and-language-server-comparisons)
+describes optional performance comparisons.
 
 ## Versions and releases
 
@@ -155,9 +156,9 @@ is an internal build artifact, not a stable public metadata format.
 
 ## Continuous integration
 
-GitHub Actions runs `make test` on Python 3.12, 3.13, and 3.14 and exercises
-the language-server regression suites on all three versions, and the built
-REPL in Chromium on pull requests and pushes to `main`. It also
+GitHub Actions runs the complete `make test` suite (including language-server
+tests) on Python 3.12, 3.13, and 3.14, and exercises the built REPL in
+Chromium on pull requests and pushes to `main`. It also
 builds the wheel, installs it outside the checkout in an environment that
 can't be written, and runs `tests/check_wheel.py` with it, which starts the
 REPL, runs programs, and exercises the LSP over stdio as an installed

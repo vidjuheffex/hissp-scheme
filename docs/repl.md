@@ -6,7 +6,7 @@
 ocotillo                           # start the REPL
 ocotillo main.scm --level forest   # run a program
 ocotillo build main.scm -o build   # compile its libraries ahead
-ocotillo lsp                       # experimental editor language server
+ocotillo lsp                       # language server
 ```
 
 `python -m ocotillo` is the same command, and `ocotillo --help` lists its

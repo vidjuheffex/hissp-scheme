@@ -153,11 +153,30 @@ plain Python where it can (see `ocotillo/lang/emit.py`):
   before the import is still checked when it runs, so an unbound one
   raises instead of reaching Python's builtin.
 
+## Language server
+
+The language server shares the compiler's reader, expander, import planner,
+and binding identities rather than implementing another Scheme scope engine.
+The annotated reader records each written identifier's source span without
+changing its binding identity; hygienic macro expansion retains that
+provenance. Ordinary execution uses the standard reader and emitter.
+
+`ocotillo.lang.analysis` stages declarations into inert module environments.
+It does not evaluate application expressions, load workspace Python modules,
+or invoke arbitrary procedural transformers. Python source metadata comes
+from ASTs and selected interpreter-owned builtins. Included source buffers
+use their enclosing library's compiler context where it can be resolved.
+The LSP worker builds bounded snapshots and cursor queries from these
+identities, with source caches and dependency stamps. The server translates
+them to UTF-16 protocol positions and serves stdio JSON-RPC.
+See [Language server](lsp.md) for supported editor features and limits.
+
 ## Repository layout
 
 ```text
 ocotillo/
-  lang/              the reader, macro expander, and compiler
+  lang/              the reader, macro expander, compiler, and source analysis
+  lsp/               language-server protocol and analysis worker
   scheme/            bundled `(scheme ...)` source libraries
   srfi/              bundled `(srfi ...)` source libraries
   net/               bundled `(net ...)` source libraries
@@ -169,5 +188,6 @@ ocotillo/
   console.py         the REPL's console
   test.py            package test runner
 tests/               Scheme/SRFI/compiler test suites
+  lsp/               compiler-analysis and language-server regressions
 benchmarks/          the benchmark runner and its workloads
 ```

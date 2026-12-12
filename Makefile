@@ -3,12 +3,11 @@
 test:
 	uv run python -m ocotillo.test
 	uv run python -m unittest discover -s tests -p 'test_*.py'
+	$(MAKE) test-lsp
 
+# Keep compiler-analysis fixtures isolated from the runtime test process.
 test-lsp:
-	uv run python -m unittest discover -s research/compiler-analysis -p '*_test.py'
-	uv run python research/compiler-analysis/probe.py
-	uv run python research/compiler-analysis/provenance.py
-	uv run python research/compiler-analysis/project.py
+	uv run python -m unittest discover -s tests/lsp -p 'test_*.py'
 
 # Calysto Scheme 2.1.9 depends on yasi, which doesn't build on Python 3.14.
 BENCH_PYTHON ?= 3.12

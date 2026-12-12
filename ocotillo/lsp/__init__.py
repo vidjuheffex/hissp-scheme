@@ -1,1 +1,1 @@
-"""Experimental Ocotillo language server."""
+"""Ocotillo language server."""

@@ -1,4 +1,4 @@
-"""Small stdio transport for the experimental LSP.
+"""Stdio JSON-RPC transport for the language server.
 
 All server output is framed UTF-8 JSON-RPC; logs belong on stderr.
 """

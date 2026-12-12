@@ -1,9 +1,7 @@
-"""Research source provenance through the *existing* syntax-rules expander.
+"""Source provenance and execution compatibility of the shared expander.
 
-Controlled inputs only. The opt-in WrittenIdentifier representation and the
-occurrence-sensitive alias caches are compiler code on this research branch.
-The remaining instrumentation observes bindings and retains macro objects.
-This is not a security sandbox or an implementation of a second scope engine.
+The controlled fixtures check occurrence identity, hygienic aliases,
+and compatibility with ordinary compiler input.
 """
 
 from __future__ import annotations
@@ -19,7 +17,7 @@ from ocotillo.lang.syntax import Alias, Env, Global, Mark, ModuleEnv, SourceSpan
 from ocotillo.runtime.pairs import Pair
 from ocotillo.runtime.symbols import Symbol, string_to_symbol, symbol_q
 
-from probe import Declarations, MACROS
+from test_bindings import Declarations, MACROS
 
 
 @dataclass(frozen=True, slots=True)

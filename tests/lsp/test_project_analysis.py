@@ -1,4 +1,4 @@
-"""End-to-end project research tests: no replacement Scheme scope engine."""
+"""End-to-end compiler-backed source analysis and execution-boundary tests."""
 
 from __future__ import annotations
 

@@ -1,9 +1,9 @@
-"""Compiler-backed source index for the experimental language server.
+"""Compiler-backed source index for the language server.
 
 Drive the real expander with declarations and inert values. Never execute
 the application, load its Python modules, or run its procedural macros.
 Only the compiler's explicitly selected, built-in transformers may run.
-This is not a hostile-input sandbox or a finished editor service.
+This is not a hostile-input sandbox.
 """
 
 from __future__ import annotations

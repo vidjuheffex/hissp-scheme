@@ -1,11 +1,10 @@
-"""Exercise the last two 0.7.0 editor features over real compiler metadata."""
+"""Signature help and import completion over real compiler metadata."""
 
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from completion_test import marked
-from lsp_test import Client
+from lsp_client import Client, marked
 from ocotillo.lang.completion import complete
 from ocotillo.lsp.worker import analyze
 

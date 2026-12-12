@@ -1,7 +1,7 @@
-"""Research: can Ocotillo's existing expander analyze without evaluation?
+"""Verify compiler binding and expansion semantics with inert fixture values.
 
-Controlled fixtures only. Not an editor backend or security sandbox. Do not
-point this harness at arbitrary source. No production compiler changes.
+The fixtures prohibit evaluation and dynamic import discovery while using
+the compiler's real scope and import machinery.
 """
 
 from __future__ import annotations
@@ -105,7 +105,7 @@ class Declarations:
         self.stack.enter_context(patch.object(module, "_import_tables", self.tables))
         # _application normally examines already-loaded Python objects to
         # optimize calls; a module's dynamic attribute hook could execute code.
-        # The experiment declines all such runtime-value probes.
+        # The fixture declines all such runtime-value probes.
         self.stack.enter_context(patch.object(expand, "_python_value", return_value=MISSING))
         return self
 
@@ -145,10 +145,10 @@ class Declarations:
     def analyze(self, source, target=None):
         target = target if target is not None else ModuleType("probe_consumer")
         env = ModuleEnv.of(vars(target))
-        reader = SourceReader(source, "<research>")
+        reader = SourceReader(source, "<binding-fixture>")
         forms = list(reader)
         env.upcoming = expand.written_definitions(forms, {})
-        expander = expand.Expander(env, filename="<research>", positions=reader.positions)
+        expander = expand.Expander(env, filename="<binding-fixture>", positions=reader.positions)
         result = []
         for form in forms:
             for node in expander.toplevel(form):
@@ -318,10 +318,10 @@ class CompilerAnalysisTests(unittest.TestCase):
                       (cond-expand ((library (unknown lib)) (begin))))
                 """)
 
-    def test_source_positions_are_still_the_missing_layer(self):
+    def test_default_reader_preserves_interned_symbols_and_form_positions(self):
         # The reader records a form's opening parenthesis, not an individual
         # Symbol occurrence. Macro-generated pairs don't have positions.
-        reader = SourceReader("(let ((x 42)) x)", "<research>")
+        reader = SourceReader("(let ((x 42)) x)", "<binding-fixture>")
         form = next(reader)
         binder = form.cdr.car.car.car
         reference = form.cdr.cdr.car
