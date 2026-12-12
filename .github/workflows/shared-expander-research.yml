@@ -35,6 +35,9 @@ jobs:
       - name: Exercise LSP through stdio JSON-RPC
         run: uv run --locked python research/compiler-analysis/lsp_test.py
 
+      - name: Test compiler-backed completion via the LSP
+        run: uv run --locked python research/compiler-analysis/completion_test.py
+
       - name: Run existing Scheme and Python regression suites (default reader)
         run: make test
         env:
