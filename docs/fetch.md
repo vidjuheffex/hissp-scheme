@@ -243,7 +243,12 @@ parameters apply to each new fetch:
 | `fetch-max-response-bytes` | `#f` | Nonnegative integer, or `#f` for unlimited |
 
 The response captures the byte limit at fetch time. Both direct port reads
-and whole-body helpers count bytes after decompression.
+and whole-body helpers count bytes after decompression. Native transport
+decodes gzip (including concatenated members) and zlib-wrapped deflate,
+including supported coding chains; an unsupported chain remains encoded.
+Malformed or incomplete compressed streams raise a Fetch error. Received
+Content-Length and Content-Encoding headers are not rewritten. Interim
+HTTP statuses are skipped, and protocol upgrades are unsupported.
 
 ```scheme
 (define (download-asset url max-bytes)

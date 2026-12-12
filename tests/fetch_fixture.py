@@ -1,6 +1,7 @@
 """Loopback HTTP origins for the Scheme Fetch suite."""
 
 import gzip
+import zlib
 import threading
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -61,6 +62,36 @@ class _Handler(BaseHTTPRequestHandler):
                 data = path.removeprefix("/together/").encode()
             except threading.BrokenBarrierError:
                 status, data = 503, b"requests did not overlap"
+        elif path == "/informational":
+            self.wfile.write(b"HTTP/1.1 100 Continue\r\n\r\n"
+                             b"HTTP/1.1 103 Early Hints\r\nLink: </a>\r\n\r\n"
+                             b"HTTP/1.1 102 Processing\r\n\r\n")
+            data = b"final"
+        elif path == "/upgrade":
+            self.wfile.write(b"HTTP/1.1 101 Switching Protocols\r\n"
+                             b"Connection: Upgrade\r\nUpgrade: example\r\n\r\n")
+            self.close_connection = True
+            return
+        elif path == "/deflate":
+            headers, data = [("Content-Encoding", "deflate")], zlib.compress(b"abc" * 1000)
+        elif path == "/stacked":
+            headers = [("Content-Encoding", "gzip, deflate")]
+            data = zlib.compress(gzip.compress(b"abc" * 1000))
+        elif path == "/unsupported-coding":
+            headers = [("Content-Encoding", "gzip, future-coding")]
+            data = b"encoded unchanged"
+        elif path == "/gzip-members":
+            headers = [("Content-Encoding", "gzip")]
+            data = gzip.compress(b"a" * 100000) + gzip.compress(b"b" * 100000)
+        elif path == "/truncated-gzip":
+            headers = [("Content-Encoding", "gzip")]
+            data = gzip.compress(b"abc" * 1000)[:-6]
+        elif path == "/truncated-deflate":
+            headers = [("Content-Encoding", "deflate")]
+            data = zlib.compress(b"abc" * 1000)[:-2]
+        elif path == "/deflate-trailing":
+            headers = [("Content-Encoding", "deflate")]
+            data = zlib.compress(b"abc") + b"trailing"
         elif path in ("/gzip", "/broken-gzip"):
             headers = [("Content-Encoding", "gzip")]
             data = gzip.compress(b"abc" * 1000) if path == "/gzip" else b"invalid gzip"

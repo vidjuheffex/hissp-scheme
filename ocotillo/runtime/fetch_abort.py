@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import math
+from fractions import Fraction
 import socket
 import sys
 import threading
@@ -13,7 +13,7 @@ from contextlib import suppress
 from http.client import HTTPException
 
 import urllib3
-from urllib3.connection import HTTPConnection, HTTPSConnection
+from ocotillo.runtime.fetch_http import HTTPConnection, HTTPSConnection
 
 from ocotillo.runtime.fetch_body import FetchError
 from ocotillo.runtime.pairs import list_to_py
@@ -111,32 +111,28 @@ def timeout_signal(seconds):
     if isinstance(seconds, bool) or not isinstance(seconds, Real) or seconds < 0:
         raise ValueError("expected a finite nonnegative real timeout in seconds")
     try:
-        duration = float(seconds)
-    except OverflowError as error:
-        raise ValueError("timeout exceeds the platform's clock range") from error
-    if not math.isfinite(duration):
-        raise ValueError("expected a finite nonnegative real timeout in seconds")
+        duration = Fraction(seconds)
+    except (ValueError, OverflowError) as error:
+        raise ValueError("expected a finite nonnegative real timeout in seconds") from error
     signal = AbortSignal()
     if duration == 0:
         signal.abort(TimeoutError)
         return signal
     if sys.platform == "emscripten":
         raise FetchError("live timeout signals are not supported in the browser")
-    deadline = time.monotonic() + duration
-    if not math.isfinite(deadline):
-        raise ValueError("timeout exceeds the platform's clock range")
+    deadline = Fraction(time.monotonic()) + duration
 
     # The timer must not keep an otherwise unreachable signal alive.
     ref = weakref.ref(signal)
 
     def schedule():
-        remaining = deadline - time.monotonic()
+        remaining = deadline - Fraction(time.monotonic())
         if remaining <= 0:
             current = ref()
             if current is not None:
                 current.abort(TimeoutError)
             return
-        timer = threading.Timer(min(remaining, threading.TIMEOUT_MAX), schedule)
+        timer = threading.Timer(float(min(remaining, threading.TIMEOUT_MAX)), schedule)
         timer.daemon = True
         # Keep the timer alive through the callback, but cancel it when the
         # signal is collected. Detach completed timers to avoid retaining them.

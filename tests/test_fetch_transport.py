@@ -9,7 +9,7 @@ from unittest.mock import Mock, patch
 
 import urllib3
 
-from ocotillo.runtime import fetch_abort, fetch_runtime
+from ocotillo.runtime import fetch_abort, fetch_runtime, fetch_http, ports
 from ocotillo.runtime.fetch_body import BodyPort, FetchError
 from ocotillo.runtime.fetch_url import parse_http_url, resolve_http_url
 
@@ -117,7 +117,8 @@ class FetchTransportTests(unittest.TestCase):
                     raw.headers = urllib3.HTTPHeaderDict()
                     with (
                         patch.object(fetch_runtime.sys, "platform", platform),
-                        patch.object(urllib3.connection, cls, return_value=conn) as connect,
+                        patch.object(urllib3.connection if platform == "emscripten" else fetch_http,
+                                     cls, return_value=conn) as connect,
                         patch.object(fetch_runtime._pool, "connection_from_host") as pool,
                     ):
                         fetch_runtime.send(target, "GET", urllib3.HTTPHeaderDict(),
@@ -216,11 +217,12 @@ class FetchTransportTests(unittest.TestCase):
     def test_timeout_signal_validation_and_elapsed_time(self):
         import time
         from fractions import Fraction
-        for value in (True, False, -1, float("nan"), float("inf"), "1", 1j, 10**400):
+        for value in (True, False, -1, float("nan"), float("inf"), "1", 1j):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 fetch_abort.timeout_signal(value)
         with self.assertRaises(fetch_abort.TimeoutError):
             fetch_abort.timeout_signal(0).check()
+        self.assertFalse(fetch_abort.timeout_signal(10**400).aborted)
         start = time.monotonic()
         signal = fetch_abort.timeout_signal(Fraction(1, 20))
         with signal.condition:
@@ -234,6 +236,59 @@ class FetchTransportTests(unittest.TestCase):
             with ExitStack() as stack, self.assertRaises(FetchError):
                 fetch_abort.open_response(stack, fetch_abort.AbortSignal(), "GET",
                                           parse_http_url("https://example.test/"), {}, None)
+
+    def test_readiness_lookahead_is_nonblocking_and_shared(self):
+        started, release = threading.Event(), threading.Event()
+        stream = io.BytesIO(b"xyz")
+
+        def read(size):
+            started.set()
+            if not release.wait(5):
+                raise AssertionError("lookahead was not released")
+            return stream.read(size)
+
+        with BodyPort.open(read, stream.close) as port:
+            self.assertFalse(ports.u8_ready_q(port))
+            self.assertTrue(started.wait(5))
+            self.assertFalse(ports.u8_ready_q(port))
+            self.assertFalse(port.used)
+            with port.clone() as clone:
+                release.set()
+                with port.source.changed:
+                    self.assertTrue(port.source.changed.wait_for(lambda: not port.source.reading, 5))
+                self.assertTrue(ports.u8_ready_q(port))
+                self.assertTrue(ports.u8_ready_q(clone))
+                self.assertFalse(port.used)
+                self.assertEqual(port.consume(), b"xyz")
+                self.assertEqual(clone.consume(), b"xyz")
+
+    def test_readiness_error_and_close(self):
+        started, interrupted = threading.Event(), threading.Event()
+        closed = threading.Event()
+
+        def read(size):
+            started.set()
+            if not interrupted.wait(5):
+                raise AssertionError("lookahead was not interrupted")
+            raise FetchError("read interrupted")
+
+        port = BodyPort.open(read, closed.set, interrupt=interrupted.set)
+        self.assertFalse(ports.u8_ready_q(port))
+        self.assertTrue(started.wait(5))
+        port.close()
+        self.assertTrue(closed.wait(5))
+
+        def fail(size):
+            raise FetchError("lookahead failed")
+
+        with BodyPort.open(fail, lambda: None) as port:
+            self.assertFalse(ports.u8_ready_q(port))
+            with port.source.changed:
+                self.assertTrue(port.source.changed.wait_for(lambda: not port.source.reading, 5))
+            self.assertTrue(ports.u8_ready_q(port))
+            self.assertFalse(port.used)
+            with self.assertRaisesRegex(FetchError, "lookahead failed"):
+                port.read(1)
 
     def test_successful_eof_remains_eof_after_abort(self):
         signal = fetch_abort.AbortSignal()
@@ -327,12 +382,12 @@ class FetchTransportTests(unittest.TestCase):
         resources.callback(release)
         signal.abort()
         with self.assertRaises(fetch_abort.AbortError):
-            fetch_runtime._response_port(Mock(), resources, False, signal)
+            fetch_runtime._response_port(Mock(headers=urllib3.HTTPHeaderDict()), resources, False, signal)
         release.assert_called_once()
 
     def test_live_signal_preserves_body_read_failure(self):
         signal = fetch_abort.AbortSignal()
-        raw = Mock()
+        raw = Mock(headers=urllib3.HTTPHeaderDict())
         raw.read1.side_effect = OSError("read failed")
         resources = ExitStack()
         resources.callback(raw.close)
@@ -343,7 +398,7 @@ class FetchTransportTests(unittest.TestCase):
 
     def test_response_without_read1_is_read_with_read(self):
         # urllib3's response in a browser (Emscripten) has read but no read1.
-        raw = Mock()
+        raw = Mock(headers=urllib3.HTTPHeaderDict())
         raw.read1.side_effect = NotImplementedError
         raw.read.side_effect = [b"abc", b"de", b""]
         port = fetch_runtime._response_port(raw, ExitStack(), False, None)

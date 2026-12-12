@@ -17,6 +17,8 @@
   (test-group "net fetch"
     (test-assert "library discovery" (cond-expand ((library (net fetch)) #t) (else #f)))
     (let ((r (get "/gated")))
+      (test-assert "gated body not yet ready" (not (u8-ready? (response-body r))))
+      (test-assert "readiness does not consume" (not (response-body-used? r)))
       (release-body)
       (test-equal "returns after headers, before the body" "ready" (response-text r)))
     (test-equal "fetch and parse a level in a future" '((level . 4) (tiles . #(1 2)))
@@ -335,6 +337,31 @@
       (test-error "invalid file type" #t (make-form-file "x" (bytevector) "text/plain\r\nBad"))
       (test-error "form values must be strings or files" #t (form-data-append! (make-form-data) "x" 1)))
 
+    (test-group "transport details"
+      (for-each
+        (lambda (signal)
+          (let ((r (fetch (url "/informational") `((signal . ,signal)))))
+            (test-equal "interim statuses are skipped" 200 (response-status r))
+            (test-equal "final headers and body" "final" (response-text r)))
+          (test-assert "protocol upgrade is unsupported"
+            (raises-fetch-error? (lambda () (fetch (url "/upgrade") `((signal . ,signal)))))))
+        (list #f (abort-controller-signal (make-abort-controller))))
+      (for-each
+        (lambda (path)
+          (let ((r (get path)))
+            (test-equal "decoded content coding size" 3000 (bytevector-length (response-bytevector r)))))
+        '("/deflate" "/stacked"))
+      (test-equal "unknown coding chain remains encoded" "encoded unchanged"
+        (response-text (get "/unsupported-coding")))
+      (let ((bytes (response-bytevector (get "/gzip-members"))))
+        (test-equal "concatenated gzip members" 200000 (bytevector-length bytes))
+        (test-equal "first gzip member" 97 (bytevector-u8-ref bytes 99999))
+        (test-equal "second gzip member" 98 (bytevector-u8-ref bytes 100000)))
+      (for-each
+        (lambda (path)
+          (test-assert "compressed stream requires complete coding"
+            (raises-fetch-error? (lambda () (response-bytevector (get path))))))
+        '("/truncated-gzip" "/truncated-deflate" "/deflate-trailing")))
     (test-group "cancellation"
       (let ((signal (abort-signal-timeout 0)))
         (test-assert "zero deadline is already aborted" (abort-signal-aborted? signal))

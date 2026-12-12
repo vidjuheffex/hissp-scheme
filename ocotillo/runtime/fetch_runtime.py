@@ -12,7 +12,7 @@ import urllib3
 from urllib3.util.url import _encode_target
 from ocotillo.runtime.pairs import Pair, list_to_py, py_to_list
 
-from ocotillo.runtime import fetch_abort, fetch_form, ports
+from ocotillo.runtime import fetch_abort, fetch_form, fetch_http, ports
 from ocotillo.runtime.fetch_body import BodyPort, FetchError
 from ocotillo.runtime.fetch_url import (
     http_url_string as http_url_string,
@@ -28,7 +28,7 @@ from ocotillo.runtime.srfi180_runtime import (
 from ocotillo.runtime.text import string_q
 from ocotillo.runtime.symbols import Symbol, string_to_symbol
 
-_pool = urllib3.PoolManager()
+_pool = fetch_http.pool_manager()
 _TOKEN = re.compile(r"[!#$%&'*+.^_~|\x60a-zA-Z0-9-]+")
 _REDIRECTS = {301, 302, 303, 307, 308}
 _BODY_HEADERS = (
@@ -151,7 +151,8 @@ def payload(method, body, fields):
         data = bytes(body)
     elif ports.binary_port_q(body) and ports.input_port_open_q(body):
         # The caller owns the upload port, including its Scheme peek buffer.
-        return BodyPort.open(lambda n: ports._read(body, n), lambda: None)
+        return BodyPort.open(lambda n: ports._read(body, n), lambda: None,
+                             ready=lambda: isinstance(body, io.BytesIO) or sys.platform == "emscripten")
     else:
         raise TypeError(
             "expected a string, bytevector, form data, or open binary input port"
@@ -173,21 +174,15 @@ def validate_payload(method, body, fields):
 def _response_port(raw, resources, limit, signal):
     remaining = limit
 
-    read_some = raw.read1
+    read_some = fetch_http.body_reader(raw)
 
     def read(size):
-        nonlocal remaining, read_some
+        nonlocal remaining
         if remaining is not False:
             size = min(size, remaining + 1)
         try:
-            try:
-                data = read_some(size, decode_content=True)
-            except NotImplementedError:
-                # urllib3's response in a browser (Emscripten) has no read1.
-                # The browser has the whole body by then, so read won't wait.
-                read_some = raw.read
-                data = read_some(size, decode_content=True)
-        except (urllib3.exceptions.HTTPError, OSError) as error:
+            data = read_some(size)
+        except (HTTPException, urllib3.exceptions.HTTPError, OSError, FetchError) as error:
             if signal is not None:
                 signal.check()
             raise FetchError(f"could not read response body: {error}") from error
@@ -199,7 +194,9 @@ def _response_port(raw, resources, limit, signal):
             remaining -= len(data)
         return data
 
-    port = BodyPort.open(read, resources.close, signal=signal)
+    port = BodyPort.open(read, resources.close, signal=signal,
+                         ready=lambda: sys.platform == "emscripten",
+                         interrupt=lambda: fetch_http.interrupt_response(raw))
     if signal is not None:
         signal.track(port.source)
     return port
@@ -258,9 +255,7 @@ def send(url, method, fields, body, signal, received,
                             transport.callback(raw.release_conn)
                         else:
                             # Use the same lower-level connection API as cancellation.
-                            cls = (urllib3.connection.HTTPSConnection
-                                   if url.scheme == "https"
-                                   else urllib3.connection.HTTPConnection)
+                            cls = fetch_http.connection_class(url.scheme)
                             connection = cls(url.connection_host, url.port, timeout=None)
                             transport.callback(connection.close)
                             # urllib3 injects its browser connection classes in Pyodide.
@@ -277,18 +272,20 @@ def send(url, method, fields, body, signal, received,
                     raw = fetch_abort.open_response(
                         transport, signal, method, url, fields, upload
                     )
+                if not 200 <= raw.status <= 599:
+                    raise FetchError(f"unsupported final HTTP status {raw.status}")
                 locations = raw.headers.getlist("location")
                 if raw.status in _REDIRECTS and mode == "error":
                     raise FetchError("redirect disallowed by fetch-redirect-mode")
                 if raw.status not in _REDIRECTS or mode == "manual" or not locations:
                     port = False
-                    if method != "HEAD" and raw.status not in (101, 103, 204, 205, 304):
+                    if method != "HEAD" and raw.status not in (204, 205, 304):
                         port = _response_port(
                             raw, transport.pop_all(), size_limit, signal
                         )
                         transport.callback(port.close)
                     response = received(
-                        url.response_url, raw.status, raw.reason, redirects > 0, raw.headers, port
+                        url.response_url, raw.status, raw.reason or "", redirects > 0, raw.headers, port
                     )
                     if port is not False:
                         transport.pop_all()  # The Scheme response now owns the port.
